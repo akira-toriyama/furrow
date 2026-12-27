@@ -25,8 +25,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
 const (
@@ -115,6 +118,12 @@ func (r *Repo) RebaseLeftover(ctx context.Context) (RebaseLeftover, bool) {
 func (r *Repo) ClearRebaseLeftover(ctx context.Context, left RebaseLeftover) (stashed bool, err error) {
 	if left.Autostash != "" && !r.holdsStash(ctx, left.Autostash) {
 		if _, stderr, err := runGit(ctx, r.git, r.top, "stash", "store", "-q", "-m", AutostashSubject, left.Autostash); err != nil {
+			// The words of git 2.54, under the LC_ALL=C that gitEnv pins.
+			if strings.Contains(stderr, "is not a stash-like commit") {
+				return false, gitFailed("its autostash names %s, which is no stash, so git cannot keep it as one and sync left "+
+					"everything as it is. `git -C %s rebase --quit` removes what the rebase left (git says there that it cannot "+
+					"store that commit, and stores nothing); then re-run furrow sync", left.Autostash, core.ShellQuote(r.top))
+			}
 			return false, gitFailed("git stash store: %s", whyFailed(stderr, err))
 		}
 		stashed = true
@@ -232,12 +241,22 @@ func (r *Repo) IndexLocked(ctx context.Context) bool {
 	return r.gitPathExists(ctx, "index.lock")
 }
 
-// HasHook reports whether the repository has a hook of that name, as a file or
-// from the configuration (`git hook list`, whose failure on a git that does not
-// know it reads as "none configured").
+// HasHook reports whether the repository has a hook of that name that git
+// runs, as a file or from the configuration (`git hook list`, whose failure on
+// a git that does not know it reads as "none configured").
+//
+// A file counts only when it is executable: git passes over one that is not,
+// with a hint, and a rebase is never held in it. Counted, it made a rebase that
+// had died look like one that might be running (t-79qd). The bit is asked of
+// the mode and not of access(2), so a file some other user may execute still
+// counts: that errs towards the hook. Windows has no such bit, and git there
+// runs any file of the name.
 func (r *Repo) HasHook(ctx context.Context, name string) bool {
-	if r.gitPathExists(ctx, "hooks/"+name) {
-		return true
+	if out, _, err := runGit(ctx, r.git, r.top, "rev-parse", "--git-path", "hooks/"+name); err == nil {
+		info, err := os.Stat(r.absGitPath(out))
+		if err == nil && (runtime.GOOS == "windows" || info.Mode().Perm()&0o111 != 0) {
+			return true
+		}
 	}
 	_, _, err := runGit(ctx, r.git, r.top, "hook", "list", name)
 	return err == nil

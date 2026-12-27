@@ -63,7 +63,8 @@ func newEpicMoveCmd() *cobra.Command {
 			"furrow never picks the next epic; it proposes. An epic that closes answers\n" +
 			"as `furrow epic done` does (its declared successor, the previous epic, the\n" +
 			"members left open), and one that leaves the active lane open answers with\n" +
-			"the previous epic alone: its \"after\" has not come.\n\n" +
+			"the previous epic alone: its \"after\" has not come. An epic the command\n" +
+			"itself moves is never named as the previous one.\n\n" +
 			"--activate <epic> moves that epic into the active lane in the same command,\n" +
 			"when leaving one and opening the other are one decision. It goes with ONE\n" +
 			"epic and any lane but the active one. The slot the first epic frees is\n" +
@@ -471,6 +472,6 @@ func printPreviousLine(prev *app.PreviousActive, held map[string][]string, passe
 	case len(repos) == 0:
 		fmt.Fprintln(out, "previous: unknown (no task of this epic names a repo, so no epic shares one — pick one with `furrow epic ls`)")
 	default:
-		fmt.Fprintln(out, "previous: unknown (no inactive open epic in its repos was ever activated — pick one with `furrow epic ls`)")
+		fmt.Fprintln(out, "previous: unknown (no other inactive open epic in its repos was ever activated — pick one with `furrow epic ls`)")
 	}
 }

@@ -85,6 +85,37 @@ func stashSummary(entries []StashEntry) string {
 	return strings.Join(parts, "; ")
 }
 
+// strandedInTree words an autostash git could not put back whose re-apply
+// left its conflict in the working tree, and the way out of that; "" when no
+// path is unmerged. The changes are then in the stash alone, and the caller
+// names the `git stash pop`.
+//
+// With the conflict in the tree, that pop is refused ("needs merge"), and the
+// message used to name it all the same, for changes it said were not in the
+// working tree (t-79qd). git has merged what it could by then, so the entry is
+// a copy, except of a file it writes no markers into (a binary one): that one
+// has nothing of the change, and a drop would lose it. Only this pull's entry
+// is named: any other may be the only place its changes are in.
+func (s *syncRun) strandedInTree() string {
+	ctx, r := context.WithoutCancel(s.ctx), s.r
+	unmerged := r.ConflictedPaths(ctx)
+	if len(unmerged) == 0 {
+		return ""
+	}
+	mine := s.strandedEntries(ctx)
+	entry := "<entry>"
+	if len(mine) == 1 {
+		entry = core.ShellQuote(mine[0].Ref)
+	}
+	git := "`git -C " + core.ShellQuote(r.Toplevel())
+	return fmt.Sprintf("git could not put your uncommitted changes back: its re-apply stopped on a conflict, which is in the "+
+		"working tree now (%s), and the stash keeps the changes as they were: %s. `git stash pop` refuses over an unmerged file. "+
+		"Resolve the conflict markers and %s add` each file; %s checkout HEAD -- <path>` discards your change to one, and "+
+		"%s checkout %s -- <path>` takes your version whole, which a file without markers (a binary one) has nothing of. "+
+		"After that, drop the copy with %s stash drop %s`",
+		strings.Join(unmerged, ", "), stashSummary(mine), git, git, git, entry, git, entry)
+}
+
 // ClearedRebase is SyncProgress.ClearedRebase: the commit the dead rebase had
 // stashed the working tree into (absent when it died before that), and whether
 // it is now an entry of the stash, listed in PendingStash too. Stashed is false

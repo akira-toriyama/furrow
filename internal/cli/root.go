@@ -504,10 +504,12 @@ func newRootCmd() *cobra.Command {
 			"                 A write is refused the same way while a git rebase is in\n" +
 			"                 progress in the checkout, which `git rebase --abort` would\n" +
 			"                 take it with: `furrow sync` clears one that died, and says\n" +
-			"                 how to end any other. A read waits for nothing but the\n" +
-			"                 pull of a `sync` in its checkout, whose half-rewritten\n" +
-			"                 files it would answer wrongly from, and runs again when\n" +
-			"                 one began as it read.\n" +
+			"                 how to end any other. The rebase a killed `furrow sync`\n" +
+			"                 left is not retryable: sync-op-in-progress (exit 2), and\n" +
+			"                 the message names the git command that ends it. A read\n" +
+			"                 waits for nothing but the pull of a `sync` in its\n" +
+			"                 checkout, whose half-rewritten files it would answer\n" +
+			"                 wrongly from, and runs again when one began as it read.\n" +
 			"  stale-read     (exit 2) one write can lose what another writer made since\n" +
 			"                 you read: the replacement of a body, or of one --section\n" +
 			"                 of it (`edit --body` / `--body-file`). Pass that read's\n" +

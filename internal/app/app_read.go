@@ -499,6 +499,12 @@ func (o QueryOpts) here() string {
 	return o.ScopeRepo
 }
 
+// HidesByRepo reports whether the repo this read is scoped to keeps t out: a
+// task of other repos, or a draft, which belongs to none.
+func (o QueryOpts) HidesByRepo(t *core.Task) bool {
+	return o.here() != "" && !core.HasRepo(t.Repos, o.here())
+}
+
 // AssignedHere reports whether the repo this read is scoped to is t's
 // assignee repo — the task was handed to this checkout by name. Such a task
 // is in this checkout's next whatever epic it is filed under: the hand-off is
@@ -805,6 +811,51 @@ func (a *App) workedElsewhereIn(idx *core.Index, scope EpicScope, o QueryOpts) (
 		}
 	}
 	return n, nil
+}
+
+// RepoHidden is what the repo scope keeps out of a read of one epic: its drafts,
+// and its tasks of other repos.
+type RepoHidden struct{ Drafts, Outside int }
+
+// NextHiddenByRepo counts the members of the epic a Next read names (-e) that
+// the read's repo scope keeps out, as `ls -e` counts them: every open one the
+// read's other filters let through, actionable or not. The caller asked for an
+// epic, and an epic of other repos answered with nothing at all. A task assigned
+// to the read's repo is in the read, wherever it belongs. Without -e the repo is
+// what next is about, and nothing is counted.
+func (a *App) NextHiddenByRepo(o QueryOpts) (RepoHidden, error) {
+	if o.Epic == "" || o.here() == "" {
+		return RepoHidden{}, nil
+	}
+	idx, err := a.load()
+	if err != nil {
+		return RepoHidden{}, err
+	}
+	return a.hiddenByRepoIn(idx, o)
+}
+
+// hiddenByRepoIn is NextHiddenByRepo over a snapshot the caller holds.
+func (a *App) hiddenByRepoIn(idx *core.Index, o QueryOpts) (h RepoHidden, err error) {
+	if o.Epic == "" || o.here() == "" {
+		return h, nil
+	}
+	w := o
+	w.Repo, w.ScopeRepo, w.ByAssignee, w.Limit, w.OpenOnly = "", "", false, 0, true
+	w.Lane = strings.Join(o.Lanes, ",")
+	members, err := a.matchIn(idx, w)
+	if err != nil {
+		return h, err
+	}
+	for i := range members {
+		switch t := &members[i]; {
+		case !o.HidesByRepo(t) || o.AssignedHere(t):
+		case len(t.Repos) == 0:
+			h.Drafts++
+		default:
+			h.Outside++
+		}
+	}
+	return h, nil
 }
 
 // LaneCount is one lane and the number of tasks a read counted in it.

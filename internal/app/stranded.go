@@ -58,16 +58,9 @@ func strandedPath(dir string) string { return filepath.Join(dir, localDir, stran
 // that sync already does: the next write is then as unguarded as it was.
 func (s *syncRun) recordStranded() {
 	ctx := context.WithoutCancel(s.ctx)
-	mine := func(e StashEntry) bool { return !s.stashBefore[e.Commit] }
-	holding := s.r.StashCommitHolding(ctx, s.snapshot)
-	if holding != "" && slices.ContainsFunc(s.p.PendingStash, func(e StashEntry) bool { return e.Commit == holding }) {
-		mine = func(e StashEntry) bool { return e.Commit == holding }
-	}
 	var b strings.Builder
-	for _, e := range s.p.PendingStash {
-		if mine(e) {
-			b.WriteString(e.Commit + "\n")
-		}
+	for _, e := range s.strandedEntries(ctx) {
+		b.WriteString(e.Commit + "\n")
 	}
 	if b.Len() == 0 || len(s.r.ConflictedPaths(ctx)) > 0 {
 		return
@@ -76,6 +69,21 @@ func (s *syncRun) recordStranded() {
 		s.a.note("could not record that this checkout's uncommitted changes are in the stash (%v): until `git stash pop`, "+
 			"a furrow write here is made on the board without them, and is not refused", err)
 	}
+}
+
+// strandedEntries are the entries of PendingStash that this pull left there:
+// the one that holds its snapshot, else every one that is new since it began.
+func (s *syncRun) strandedEntries(ctx context.Context) (mine []StashEntry) {
+	holding := s.r.StashCommitHolding(ctx, s.snapshot)
+	for _, e := range s.p.PendingStash {
+		if holding != "" && e.Commit == holding {
+			return []StashEntry{e}
+		}
+		if !s.stashBefore[e.Commit] {
+			mine = append(mine, e)
+		}
+	}
+	return mine
 }
 
 // refuseStranded refuses the board lock while the stash still holds an entry

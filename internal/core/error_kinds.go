@@ -31,7 +31,7 @@ const (
 	KindInternal   = "internal"   // an unclassified internal / IO failure (exit 3)
 
 	KindApplyFailed           = "apply-failed"            // `furrow apply` ran and at least one directive failed; stdout's report names each (exit 1)
-	KindBoardBusy             = "board-busy"              // the board is another's for now: another furrow process on this machine held the board's write lock past the wait (or, for a sync, the fetch of its checkout), a git rebase or git am is in progress in the checkout (a write under it goes with `git rebase --abort`), or a sync's pull kept rewriting the files a read was answering from; nothing was written, except by a sync that had committed before its push was refused, and candidates holds the re-run of a command that had read stdin — retryable (exit 3)
+	KindBoardBusy             = "board-busy"              // the board is another's for now: another furrow process on this machine held the board's write lock past the wait (or, for a sync, the fetch of its checkout), a git rebase or git am is in progress in the checkout (a write under it goes with `git rebase --abort`; one a killed furrow sync left is sync-op-in-progress), or a sync's pull kept rewriting the files a read was answering from; nothing was written, except by a sync that had committed before its push was refused, and candidates holds the re-run of a command that had read stdin — retryable (exit 3)
 	KindBodyConflictMarker    = "body-conflict-marker"    // a body still carries git conflict markers; refuse to commit it
 	KindDoctorUnhealthy       = "doctor-unhealthy"        // `furrow doctor` ran and found problems (exit 1)
 	KindEpicActiveClash       = "epic-active-clash"       // the move would take a repo past [epic].max_active_per_repo; details.held names the active epics there (exit 2)
@@ -57,15 +57,15 @@ const (
 	KindSectionNotFound       = "section-not-found"       // `--section` matched no heading of the body; candidates carries its headings, and a write never makes the section (exit 2)
 	KindStaleRead             = "stale-read"              // `edit --expect-updated`: the task's or epic's `updated` is not the stamp the caller read; nothing was written — read it again and redo the edit; details carries {expected, actual} (exit 2)
 	KindSymlinkEscape         = "symlink-escape"          // a file or a directory of the board is a symbolic link that leads out of it (or an absolute one); nothing was read or written through it, and subject names the link — remove it, or restore the file from git (exit 2)
-	KindSyncBusy              = "sync-busy"               // a rebase or git am sync did not start is in progress (a concurrent writer's, mostly), or the checkout's branch changed while sync fetched — retryable
+	KindSyncBusy              = "sync-busy"               // a rebase or git am sync did not start is in progress (a concurrent writer's, mostly; one a killed furrow sync left is sync-op-in-progress), or the checkout's branch changed while sync fetched — retryable
 	KindSyncConflict          = "sync-conflict"           // the pull rebase hit real conflicts; details.paths names them
 	KindSyncDetachedHead      = "sync-detached-head"      // HEAD is not on a branch: a sync commit would be orphaned; check one out
 	KindSyncInterrupted       = "sync-interrupted"        // a signal cancelled the in-flight git — retryable
 	KindSyncLockStale         = "sync-lock-stale"         // a git lock/fetch race outlived the retry budget; remove the stale .git/*.lock
 	KindSyncNoUpstream        = "sync-no-upstream"        // the branch tracks no upstream: nothing to pull from or push to
-	KindSyncOpInProgress      = "sync-op-in-progress"     // a non-rebase git operation (your own merge, say) blocks sync
+	KindSyncOpInProgress      = "sync-op-in-progress"     // a git operation no wait ends blocks sync: a merge, cherry-pick, revert or bisect of yours, or the rebase of a furrow sync that was killed in the middle of its pull, which refuses a write in that checkout too; the message names the git command that ends it (exit 2)
 	KindSyncPushRejected      = "sync-push-rejected"      // co-writers won the push race through every retry — retryable (a push the remote refuses by a rule of its own is git-failed); not retryable when git push goes to another place than the branch pulls from, whose commits no re-run fetches
-	KindSyncStashStranded     = "sync-stash-stranded"     // the autostash could not re-apply; your edits sit in the stash, and until `git stash pop` a write or a sync in that checkout is refused with this kind
+	KindSyncStashStranded     = "sync-stash-stranded"     // the autostash could not re-apply. Its conflict is in the working tree, with a copy in the stash, and the next sync is sync-unmerged; or your edits sit in the stash alone, and until `git stash pop` a write or a sync in that checkout is refused with this kind. The message names the way out of either
 	KindSyncUnmerged          = "sync-unmerged"           // unmerged paths with no operation in progress block sync
 	KindUnknownLane           = "unknown-lane"            // a lane token is outside the configured vocabulary; candidates carries it, the near lanes first
 	KindUnknownSubcommand     = "unknown-subcommand"      // an unknown subcommand; the message lists the known ones, and candidates carries the command to type when the word is near one

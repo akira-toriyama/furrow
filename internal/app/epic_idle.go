@@ -28,12 +28,9 @@ type HaltedEpic struct {
 	Epic core.Epic
 	// Waiting is EpicItem.Waiting. With it Says is "".
 	Waiting *EpicWait
-	// AllDone is epic-all-done, and Empty that no task was ever filed under the
-	// epic (lint's epic-empty); without either, and without Waiting, the epic is
-	// stuck.
-	AllDone, Empty bool
-	// Says is the signal's detail, and for an epic with nothing to do the write
-	// that gives it a task.
+	// Says is what the epic is and what to do about it: its member signal's
+	// sentence (epicSignal.says), or that no task was ever filed under it (lint's
+	// epic-empty).
 	Says string
 }
 
@@ -63,17 +60,13 @@ func (a *App) NextFocus(o QueryOpts) (NextFocus, error) {
 			}
 			h := HaltedEpic{Epic: it.Epic, Waiting: it.Waiting}
 			st := members.stats[it.Epic.ID]
-			r, signaled := signals[it.Epic.ID]
+			s, signaled := signals[it.Epic.ID]
 			switch {
-			case signaled && r.Code == core.RevisitEpicAllDone:
-				h.AllDone = true
-				h.Says = r.Detail + "; or file its next task (`" + addTo(it.Epic.ID, it.Repos.Member) + "`)"
 			case signaled:
-				h.Says = r.Detail
+				h.Says = s.says(addTo(it.Epic.ID, it.Repos.Member))
 			case it.Waiting != nil:
 			case st.Total+st.Dropped == 0:
-				h.Empty = true
-				h.Says = "file its first task (`" + addTo(it.Epic.ID, []string{"<repo>"}) + "`)"
+				h.Says = "empty — file its first task (`" + addTo(it.Epic.ID, []string{"<repo>"}) + "`)"
 			default:
 				continue
 			}
@@ -100,15 +93,41 @@ func (a *App) NextFocus(o QueryOpts) (NextFocus, error) {
 // the tasks no epic holds, are part of the answer.
 func (a *App) planAdvice(r core.IdleRepo, s *ResolvedSuccessor) string {
 	active := core.ShellQuote(a.EpicLanes().Active)
-	work := "add its first task in " + r.Repo + " (`" + addTo(s.ID, []string{r.Repo}) + "`)"
-	if len(r.Unfiled) > 0 {
-		work = "file the repo's open tasks under it (`" + fileUnder(r.Unfiled, s.ID) + "`)"
-	}
-	advice := fmt.Sprintf("%s %q was declared to follow %s, so open it (`furrow epic move %s %s`) and %s", s.ID, s.Title, s.DeclaredBy, s.ID, active, work)
+	advice := fmt.Sprintf("%s %q was declared to follow %s, so open it (`furrow epic move %s %s`) and %s", s.ID, s.Title, s.DeclaredBy, s.ID, active, planWork(r, s.ID))
 	if len(r.Openable) > 0 {
 		advice += fmt.Sprintf("; or pick another with `furrow epic ls -r %s` + `furrow epic move <id> %s`", r.Repo, active)
 	}
 	return advice
+}
+
+// planWork is what gives the declared epic id, which is in no repo yet, its
+// work in r. For the whole board the task's repo is the reader's to name.
+func planWork(r core.IdleRepo, id string) string {
+	switch {
+	case r.Repo == "":
+		return "add its first task (`" + addTo(id, []string{"<repo>"}) + "`)"
+	case len(r.Unfiled) > 0:
+		return "file the repo's open tasks under it (`" + fileUnder(r.Unfiled, id) + "`)"
+	}
+	return "add its first task in " + r.Repo + " (`" + addTo(id, []string{r.Repo}) + "`)"
+}
+
+// epicSignal is an active epic's member signal: epic-all-done or epic-stuck.
+type epicSignal struct {
+	core.RevisitReason
+	epic *core.Epic
+}
+
+// says is the signal as `next` and lint's epic-no-active word it after "<epic> is",
+// with the command for it; file is the write that gives a finished epic its next
+// task. It is one sentence because `next -r` reaches a stuck epic by two roads:
+// a waiting member holds the epic's slot in the repo, and a shelved one does not.
+// Each road had its own wording and its own command (t-dwnn).
+func (s epicSignal) says(file string) string {
+	if s.Code == core.RevisitEpicAllDone {
+		return "finished — " + s.Detail + "; or file its next task (`" + file + "`)"
+	}
+	return "stuck — " + s.Detail + "; `furrow ls -e " + s.epic.ID + " --tree --all-repos` shows what is in the way"
 }
 
 // activeSignals is the member signal of each active epic that has one, as
@@ -116,12 +135,13 @@ func (a *App) planAdvice(r core.IdleRepo, s *ResolvedSuccessor) string {
 // answer and never a count made beside it: `next` once made its own, and the two
 // disagreed about an epic with only shelved members (t-3x8f). A window of 0
 // leaves epic-stale out: an epic's age is not the question here.
-func (a *App) activeSignals(epics []core.Epic, members epicMembers) map[string]core.RevisitReason {
+func (a *App) activeSignals(epics []core.Epic, members epicMembers) map[string]epicSignal {
 	lanes := a.EpicLanes()
-	out := map[string]core.RevisitReason{}
+	out := map[string]epicSignal{}
 	for _, it := range a.revisitEpicsFrom(epics, members, QueryOpts{}, 0) {
 		if it.Epic.IsActive(lanes) {
-			out[it.Epic.ID] = it.Reasons[0] // all-done and stuck exclude each other, and an active epic has no dep-done
+			// all-done and stuck exclude each other, and an active epic has no dep-done
+			out[it.Epic.ID] = epicSignal{RevisitReason: it.Reasons[0], epic: &it.Epic}
 		}
 	}
 	return out
@@ -138,7 +158,7 @@ func (a *App) activeSignals(epics []core.Epic, members epicMembers) map[string]c
 //
 // For the whole board (r.Repo "") one of the last two is the answer, or an epic
 // to pick: every open epic is one there.
-func (a *App) idleAdvice(r core.IdleRepo, signals map[string]core.RevisitReason) (subject, advice string) {
+func (a *App) idleAdvice(r core.IdleRepo, signals map[string]epicSignal) (subject, advice string) {
 	where, list, repos := r.Repo, "furrow epic ls -r "+r.Repo, []string{r.Repo}
 	if r.Repo == "" {
 		where, list, repos = "this board", "furrow epic ls", nil
@@ -160,19 +180,16 @@ func (a *App) idleAdvice(r core.IdleRepo, signals map[string]core.RevisitReason)
 		if !ok {
 			continue // at work in another repo, or waiting for a date
 		}
-		say := fmt.Sprintf("%s is active: %s", id, s.Detail)
 		if s.Code == core.RevisitEpicAllDone {
 			closable = true
-			next := addTo(id, []string{r.Repo})
-			if len(r.Unfiled) > 0 {
-				next = fileUnder(r.Unfiled, id)
-			}
-			say += "; or file its next task (`" + next + "`)"
 		} else {
 			stuck = true
-			say += fmt.Sprintf("; unstick it (`furrow epic show %s` lists its members)", id)
 		}
-		says = append(says, say)
+		file := addTo(id, []string{r.Repo})
+		if len(r.Unfiled) > 0 {
+			file = fileUnder(r.Unfiled, id)
+		}
+		says = append(says, fmt.Sprintf("%s %q is %s", id, s.epic.Title, s.says(file)))
 	}
 	advice = strings.Join(says, "; ")
 
@@ -186,16 +203,16 @@ func (a *App) idleAdvice(r core.IdleRepo, signals map[string]core.RevisitReason)
 		file := " (`" + fileUnder(r.Unfiled, "<epic>") + "`)"
 		switch {
 		case stuck:
-			advice += ", or file the repo's open tasks under another epic" + file
+			advice += "; or file the repo's open tasks under another epic" + file
 		case len(r.Active) > 0:
 			advice = "no other open epic has work there, so file its open tasks under one" + file
 		default:
 			advice = "no open epic has work there, so file its open tasks under one" + file + bareActive(r.Bare)
 		}
 	case stuck && len(r.Openable) == 0:
-		advice += ", or add the repo's next task under another epic" + add
+		advice += "; or add the repo's next task under another epic" + add
 	case stuck:
-		advice += ", or pick another epic " + pick
+		advice += "; or pick another epic " + pick
 	case len(r.Openable) == 0:
 		// Belongs: the tasks another repo handed over are still listed beside this.
 		advice = "no task that belongs there is left to work on, so add the next one under an epic" + add + bareActive(r.Bare)

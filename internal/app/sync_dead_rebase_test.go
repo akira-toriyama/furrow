@@ -57,6 +57,17 @@ func writeFiles(t *testing.T, dir string, files map[string]string) {
 	}
 }
 
+// hookDir points clone's hooks at a new directory holding one hook, name, with
+// that mode: git runs it only when it is executable.
+func hookDir(t *testing.T, git, clone, name string, mode os.FileMode) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"), mode); err != nil {
+		t.Fatal(err)
+	}
+	gittest.RunGit(t, git, clone, "config", "core.hooksPath", dir)
+}
+
 func readFile(t *testing.T, dir, name string) string {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(name)))
@@ -109,10 +120,17 @@ func TestSyncClearsARebaseThatDiedBeforeItBegan(t *testing.T) {
 			writeFiles(t, clone, map[string]string{".git/rebase-merge/interactive": "", ".git/rebase-merge/head-name": "refs/heads/main\n"})
 		}, notes: notes, plan: plan, noAutostash: true},
 		{name: "amid its state, its hook long done", died: func(t *testing.T, git, clone string) {
-			dir := t.TempDir()
-			writeFiles(t, dir, map[string]string{"pre-rebase": "#!/bin/sh\n"})
-			gittest.RunGit(t, git, clone, "config", "core.hooksPath", dir)
+			hookDir(t, git, clone, "pre-rebase", 0o755)
 			writeFiles(t, clone, map[string]string{".git/rebase-merge/interactive": ""})
+		}, notes: notes, plan: plan},
+		// git passes over a hook file that is not executable, so no rebase is
+		// held in one: the answer was sync-busy for as long as the file was
+		// there (t-79qd).
+		{name: "with a hook file git does not run", died: func(t *testing.T, git, clone string) {
+			if runtime.GOOS == "windows" {
+				t.Skip("no executable bit: git runs any file of the name")
+			}
+			hookDir(t, git, clone, "pre-rebase", 0o644)
 		}, notes: notes, plan: plan},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -241,19 +259,13 @@ func TestSyncLeavesALookalikeOfADeadRebaseAlone(t *testing.T) {
 			writeFiles(t, clone, map[string]string{".git/index.lock": ""})
 		}, says: "index.lock"},
 		{name: "a pre-rebase hook file", before: func(t *testing.T, git, clone string) {
-			dir := t.TempDir()
-			writeFiles(t, dir, map[string]string{"pre-rebase": "#!/bin/sh\n"})
-			gittest.RunGit(t, git, clone, "config", "core.hooksPath", dir)
+			hookDir(t, git, clone, "pre-rebase", 0o755)
 		}, says: "rebase --quit"},
 		{name: "a post-index-change hook", before: func(t *testing.T, git, clone string) {
-			dir := t.TempDir()
-			writeFiles(t, dir, map[string]string{"post-index-change": "#!/bin/sh\n"})
-			gittest.RunGit(t, git, clone, "config", "core.hooksPath", dir)
+			hookDir(t, git, clone, "post-index-change", 0o755)
 		}, says: "a post-index-change hook"},
 		{name: "a reference-transaction hook", before: func(t *testing.T, git, clone string) {
-			dir := t.TempDir()
-			writeFiles(t, dir, map[string]string{"reference-transaction": "#!/bin/sh\n"})
-			gittest.RunGit(t, git, clone, "config", "core.hooksPath", dir)
+			hookDir(t, git, clone, "reference-transaction", 0o755)
 		}, says: "a reference-transaction hook"},
 		{name: "a pre-rebase hook in the configuration", before: func(t *testing.T, git, clone string) {
 			gittest.RunGit(t, git, clone, "config", "hook.slow.event", "pre-rebase")
