@@ -56,7 +56,7 @@ const selectionHelp = "A selection: -q '<query>' names the tasks instead of ids.
 // own text (addQueryFlag) is long, and three writes would each repeat it.
 func addSelectorFlags(cmd *cobra.Command, s *writeSelector) {
 	cmd.Flags().StringArrayVarP(&s.query, "query", "q", nil,
-		"select the tasks with a typed query instead of ids, e.g. 'label:bug lane:inbox' (repeated, the queries are ANDed; the grammar: furrow ls --help)")
+		"select the tasks with a typed query instead of ids, e.g. 'label:bug lane:inbox' (repeated -q ANDs the queries; the grammar: furrow ls --help)")
 	// Worded for a write: here the flag widens a selection, and alone it
 	// names no target (guard).
 	addAllReposFlag(cmd, "widen a -q selection from the board's repo scope to the whole board (needs -q)")
