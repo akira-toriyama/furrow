@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/store/fsstore"
 )
 
 // A board is not one store: once anything has been archived it is TWO — the hot
@@ -23,6 +24,13 @@ import (
 // nothing is misread, and an archive one stale clone pushed would stop every
 // other clone. This file is the one place that folds the stores together, so
 // the answer cannot diverge between the commands that report it.
+//
+// A symbolic link that leads out of the hot store makes `writable` false too:
+// a write that meets it is refused whoever retries it, and one in .local/ or
+// tasks/ refuses them all (t-ayjw). One link to a body refuses only the writes
+// of that body, and counts the same: such a link is never a board's normal
+// state, `doctor` names it, and removing it is one command. A link in archive/
+// is archive/'s, as its layout is.
 
 // storeVersion is one store of a board and the layout version it declares.
 type storeVersion struct {
@@ -81,6 +89,21 @@ func (a *App) boardStores() []storeVersion {
 // whether a write can land (sync's shard merge).
 func (a *App) Writable() error { return a.Store.Writable() }
 
+// linksOut is the refusals that wait in the store s at the links out of it
+// (fsstore's LinksOut), the hot store's .local/ included; nil for a store with
+// no files.
+func (a *App) linksOut(s storeVersion) []*core.Error {
+	st, ok := s.Store.(*fsstore.Store)
+	if !ok {
+		return nil
+	}
+	links := st.LinksOut()
+	if !s.Archive {
+		links = append(links, fsstore.LinksOutIn(a.Dir, localDir)...)
+	}
+	return links
+}
+
 // schemaState folds the board's stores into the one answer `furrow board` and
 // `doctor` print: the WORST state across them, the version to
 // report with it (the oldest store's — that is the one holding the board back),
@@ -94,6 +117,9 @@ func (a *App) schemaState() SchemaTriple {
 	hot := stores[0].refusal() == nil
 	out := schemaTriple(core.SchemaVersion, SchemaCurrent, nil)
 	out.Writable = hot
+	if links := a.linksOut(stores[0]); len(links) > 0 {
+		out.Writable, out.LinkErr = false, links[0]
+	}
 	worst := func(s storeVersion, state string) {
 		out.SchemaVersion, out.SchemaState, out.SchemaErr = s.Version, state, s.refusal()
 		out.ArchiveOnly = hot

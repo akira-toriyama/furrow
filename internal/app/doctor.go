@@ -52,6 +52,7 @@ var doctorCodes = map[string]bool{
 	"schema-too-new":           true,
 	"scope-missing":            true,
 	"scope-shadowed":           true,
+	"symlink-escape":           true,
 }
 
 // doctorCodeList returns the known doctor finding codes, sorted — the machine
@@ -273,16 +274,16 @@ func doctorBoards(ctx context.Context, r *DoctorReport, cfgPath string, global *
 
 	// The 2026-07-16 hole itself: a machine with furrow installed but no usable
 	// [[board]] — every checkout without its own .furrow/pointer is bare exit 2,
-	// and nothing on the machine says why. FURROW_BOARD substitutes for it; a
-	// FURROW_DIR board (now probed above) does NOT — it is a per-invocation
-	// redirect, and the config is still empty — and while FURROW_DIR is set
-	// FURROW_BOARD substitutes for nothing (it has no effect at all).
+	// and nothing on the machine says why. FURROW_BOARD substitutes for it, but
+	// for nothing while FURROW_DIR is set (it has no effect at all).
 	//
-	// It is a warn only where it can be the cause of something: a cwd that its
-	// own .furrow or a pointer resolves needs no [[board]], so there the same
-	// fact is INFO (t-nkeh). The README's Quickstart board used to be reported
-	// unhealthy, exit 1, with a fix that — followed inside that repo — turned
-	// its board into the central board of every sibling checkout.
+	// It is a warn only where it can be the cause of something. Under a
+	// FURROW_DIR that names a board every invocation resolves, and a cwd that
+	// its own .furrow or a pointer resolves needs no [[board]] either: there the
+	// same fact is INFO. As a warn it failed doctor in CI, where FURROW_DIR is
+	// all the setup there is (t-ayjw), and on the README's Quickstart board, with
+	// a fix that — followed inside that repo — turned its board into the central
+	// board of every sibling checkout (t-nkeh).
 	if len(configured) == 0 && (r.EnvBoard == "" || r.EnvDir != "") {
 		detail := ""
 		if _, err := os.Stat(cfgPath); err != nil {
@@ -290,7 +291,10 @@ func doctorBoards(ctx context.Context, r *DoctorReport, cfgPath string, global *
 		}
 		p := core.Problem{Severity: core.SevWarn, Code: "no-boards", ID: "config",
 			Msg: fmt.Sprintf("no usable [[board]] is configured%s — checkouts without a local .furrow/pointer resolve to no board (bare exit 2); run `furrow config init`, then add a [[board]] with path (the central .furrow), repo = \"auto\", and scopes covering your checkouts", detail)}
-		if res, ok := cwdResolvedNearby(r); ok {
+		if envDirAnswers(r) {
+			p.Severity = SevInfo
+			p.Msg = fmt.Sprintf("no [[board]] is configured%s, and none is needed while %s is set. Without it, a checkout with no .furrow or pointer of its own needs one — a central board, declared as a [[board]] entry in %s", detail, EnvDir, cfgPath)
+		} else if res, ok := cwdResolvedNearby(r); ok {
 			p.Severity = SevInfo
 			p.Msg = fmt.Sprintf("no [[board]] is configured%s, and this directory needs none: it resolves to %s (%s). Only a checkout with no .furrow or pointer of its own needs one — a central board, declared as a [[board]] entry in %s", detail, res.Store, res.Source, cfgPath)
 		}
@@ -299,11 +303,17 @@ func doctorBoards(ctx context.Context, r *DoctorReport, cfgPath string, global *
 	return ps
 }
 
+// envDirAnswers reports whether FURROW_DIR is set and names a board, which
+// every invocation then resolves to: envOverrideProblems' own finding, so the
+// two cannot disagree about the value.
+func envDirAnswers(r *DoctorReport) bool {
+	return slices.ContainsFunc(r.Problems, func(p core.Problem) bool { return p.Code == "env-override" && p.ID == EnvDir })
+}
+
 // cwdResolvedNearby returns the cwd's resolution when the walk answered it — a
-// local .furrow or a pointer, the two arms that need no user config. An env
-// override is not one: it answers for one invocation, not for the directory.
-// And not while a dir the caller asserted resolves to nothing: there the
-// missing [[board]] is the cause of the error beside it.
+// local .furrow or a pointer, the two arms that need no user config. Not while a
+// dir the caller asserted resolves to nothing: there the missing [[board]] is
+// the cause of the error beside it.
 func cwdResolvedNearby(r *DoctorReport) (DoctorResolution, bool) {
 	var cwd DoctorResolution
 	ok := false
@@ -466,6 +476,10 @@ func schemaProblems(db *DoctorBoard) []core.Problem {
 // each that stops them. The layout says nothing about it: one shard with a
 // conflict marker in it fails every read, and doctor called that board healthy
 // (t-mh2d). A store whose layout is refused is schemaProblems' to report.
+//
+// Before the loads it names every link that leads out of the store. A load stops
+// at the first, and none of them opens a body or .local/, so doctor called a
+// board healthy that refused every write (t-ayjw).
 func shardProblems(db *DoctorBoard) []core.Problem {
 	if db.app == nil || (db.SchemaState != SchemaCurrent && !db.ArchiveOnly) {
 		return nil
@@ -475,11 +489,19 @@ func shardProblems(db *DoctorBoard) []core.Problem {
 		if s.Archive && db.ArchiveOnly {
 			continue
 		}
+		links := db.app.linksOut(s)
+		for _, link := range links {
+			ps = append(ps, core.Problem{Severity: core.SevError, Code: "symlink-escape", ID: db.Store,
+				Msg: fmt.Sprintf("board %q holds a link that leads out of it, and every command that meets the link is refused — %v", db.Store, link)})
+		}
 		_, taskErr := s.Store.Load()
 		_, epicErr := s.Store.LoadEpics()
 		for _, err := range []error{taskErr, epicErr} {
 			if err == nil {
 				continue
+			}
+			if ce := core.AsError(err); len(links) > 0 && ce != nil && ce.Kind == core.KindSymlinkEscape {
+				continue // named above, with every other link
 			}
 			if s.Archive {
 				err = inArchive(err)

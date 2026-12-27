@@ -298,6 +298,62 @@ func (t *tree) leaves(name string, err error) error {
 	}
 }
 
+// LinksOut returns the refusal that waits at each symbolic link out of the
+// store: one of the directories that hold its shards, bodies and assets, or a
+// file in one that the store opens. It is for a caller that must say so before
+// a read or a write meets one. It opens no file, and what it cannot list, it
+// leaves to the call that will read it.
+func (s *Store) LinksOut() []*core.Error {
+	t, err := s.open()
+	if err != nil {
+		if ce := core.AsError(err); ce != nil {
+			return []*core.Error{ce}
+		}
+		return nil
+	}
+	defer t.close()
+	named := func(ext string) func(string) bool {
+		return func(name string) bool { return strings.HasSuffix(name, ext) }
+	}
+	out := t.linksOut(core.TaskShards.Dir, named(".json"))
+	out = append(out, t.linksOut(core.EpicShards.Dir, named(".json"))...)
+	bodies := t.linksOut(bodiesDir, named(".md"))
+	out = append(out, bodies...)
+	if len(bodies) > 0 && bodies[0].Subject == join(t.in, bodiesDir) {
+		return out // bodies/ itself: its assets/ would name the same link again
+	}
+	return append(out, t.linksOut(assetsDir, func(string) bool { return true })...)
+}
+
+// LinksOutIn is LinksOut for name, a directory under dir that no Store holds.
+func LinksOutIn(dir, name string) []*core.Error {
+	t, err := openIn(dir)
+	if err != nil {
+		return nil
+	}
+	defer t.close()
+	return t.linksOut(name, func(string) bool { return true })
+}
+
+// linksOut is the refusal of the directory dir when it leaves t, else of each
+// link in it that does, in name order, among the names opens accepts.
+func (t *tree) linksOut(dir string, opens func(name string) bool) []*core.Error {
+	entries, err := t.readDir(dir)
+	if ce := core.AsError(err); ce != nil {
+		return []*core.Error{ce}
+	}
+	var out []*core.Error
+	for _, e := range entries {
+		if e.Type()&os.ModeSymlink == 0 || !opens(e.Name()) {
+			continue
+		}
+		if _, err := t.stat(join(dir, e.Name())); core.AsError(err) != nil {
+			out = append(out, core.AsError(err))
+		}
+	}
+	return out
+}
+
 // pathEscapes is the text of the error an os.Root returns for a name that
 // leaves it. The os package does not export the value, so the text is what
 // there is to compare; TestALinkOutOfTheStoreIsRefused fails if it changes.

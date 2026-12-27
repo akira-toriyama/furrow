@@ -475,6 +475,10 @@ func TestDoctorEnvOverrides(t *testing.T) {
 	if r.Healthy {
 		t.Error("a broken env override must be unhealthy")
 	}
+	// It answers nothing, and an empty config is what unsetting it leads to.
+	if n := findProblems(r, "no-boards"); len(n) != 1 || r.Problems[n[0]].Severity != core.SevWarn {
+		t.Errorf("a broken FURROW_DIR keeps the no-boards warn: %+v", r.Problems)
+	}
 
 	// A working override is deliberate setup: INFO, so it never reddens, but it
 	// must be said — it shadows every configured board.
@@ -484,13 +488,16 @@ func TestDoctorEnvOverrides(t *testing.T) {
 	if n := findProblems(r, "env-override"); len(n) != 1 || r.Problems[n[0]].Severity != SevInfo {
 		t.Fatalf("want one env-override info, got %+v", r.Problems)
 	}
-	if len(findProblems(r, "no-boards")) != 1 {
-		t.Errorf("FURROW_DIR does not substitute for board config — no-boards still warns: %+v", r.Problems)
+	// Every invocation resolves to it, so no [[board]] is missing: a note, and a
+	// CI job whose whole setup is FURROW_DIR passes (t-ayjw).
+	if n := findProblems(r, "no-boards"); len(n) != 1 || r.Problems[n[0]].Severity != SevInfo || !r.Healthy {
+		t.Errorf("no-boards must be info under a working FURROW_DIR, and the report healthy: %+v", r.Problems)
 	}
 }
 
 // FURROW_BOARD substitutes for a configured [[board]] (it IS a board), so
-// no-boards must NOT fire — unlike FURROW_DIR, which bypasses boards entirely.
+// no-boards must NOT fire — unlike FURROW_DIR, which bypasses boards entirely
+// and leaves it a note.
 func TestDoctorEnvBoardSuppressesNoBoards(t *testing.T) {
 	testutil.UserConfig(t, "")
 	board := mustInitBoard(t, filepath.Join(t.TempDir(), "projects"))
@@ -595,8 +602,7 @@ func TestDoctorEnvBoardLinesMatchDiscovery(t *testing.T) {
 	if p := envLine(r); p.Code != "env-override" || !strings.Contains(p.Msg, "has no effect") {
 		t.Errorf("with FURROW_DIR set the override has no effect and must say so: %+v", p)
 	}
-	// An override with no effect substitutes for no [[board]] either: the
-	// board-less machine must still warn, or a broken setup reads healthy.
+	// An override with no effect substitutes for no [[board]] either.
 	if len(findProblems(r, "no-boards")) != 1 {
 		t.Errorf("FURROW_BOARD outranked by FURROW_DIR must not suppress no-boards: %+v", r.Problems)
 	}
@@ -799,12 +805,12 @@ func TestDoctorNoBoardsIsInfoWhereTheWalkAnswers(t *testing.T) {
 			t.Errorf("a cwd with no board keeps the warn: %+v", r.Problems)
 		}
 	})
-	t.Run("FURROW_DIR answers one invocation, not the directory: still a warn", func(t *testing.T) {
+	t.Run("FURROW_DIR answers everywhere: info", func(t *testing.T) {
 		t.Setenv(EnvDir, store)
-		r := mustDoctor(t, repo)
+		r := mustDoctor(t, t.TempDir())
 		hits := findProblems(r, "no-boards")
-		if len(hits) != 1 || r.Problems[hits[0]].Severity != core.SevWarn {
-			t.Errorf("FURROW_DIR does not make the directory resolve: %+v", r.Problems)
+		if len(hits) != 1 || r.Problems[hits[0]].Severity != SevInfo || !r.Healthy || !strings.Contains(r.Problems[hits[0]].Msg, EnvDir) {
+			t.Errorf("want an info that names FURROW_DIR, in a healthy report: %+v", r.Problems)
 		}
 	})
 }
