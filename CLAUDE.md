@@ -167,11 +167,11 @@ command の `--json` の schema（`furrow schema <command>`）は、view の str
   ときに要ることと、どの `--help` も単独では言わないことを持つ。だから、コマンドの振る舞いは README ではなく、その
   `--help` に書く。ユーザーに見える変更では、README と docs/ の層（architecture/glossary/non-goals）をコードと一致
   させ、**同じ変更の中で docs/ の層を見渡して直す**: drift は、ちょうどガードの見ていないところに溜まる。見ている
-  ガードは 3 つあり、何を守るかはそれぞれの header にある。
+  ガードは 4 つあり、何を守るかはそれぞれの header にある。
   [`scripts/check-readme-parity.sh`](scripts/check-readme-parity.sh) は、README の workflow の pin、literal と文章の
   両方の schema の版、Go の path の module major を見る。[`scripts/check-docs-vocab.sh`](scripts/check-docs-vocab.sh) も
-  その 1 つである。[`scripts/check-docs-budget.sh`](scripts/check-docs-budget.sh) は、README を除く文書ごとの分量の上限を
-  見る。
+  その 1 つである。`scripts/check-docs-budget.sh` は README を除く文書ごとの、`scripts/check-help-budget.sh` は
+  `--help` ごとの分量の上限を見る。
   **閉じた語彙（コマンド、`[section]`、revisit の signal、`-q` の qualifier）に要素を足したら、
   `check-docs-vocab.sh` の claims の表が名指す文書の範囲にも列挙しなければならない。しなければ CI が失敗する。**
 - README のコマンドの表は、`scripts/gen-command-table.sh` が**生成する**（手順はその header にある）: `internal/cli` の

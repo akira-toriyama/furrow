@@ -1,9 +1,11 @@
 #!/bin/sh
 # check-live.sh — every guard that interrogates a BUILT furrow binary: the
 # schema drift diffs (task, meta, epic, and one per read), the two
-# config-template drift diffs, README parity, the generated command table, the docs command-list and vocabulary guards, the
-# sync-task-lane pre-flight, Apply and publish steps, scripts/pre-epic-done.sh, and the CLI smoke. ONE list, called
-# by BOTH scripts/check.sh and CI (build.yml), so the two can never disagree about what
+# config-template drift diffs, README parity, the generated command table, the
+# docs command-list and vocabulary guards, the cap on each --help, the
+# sync-task-lane pre-flight, Apply and publish steps, scripts/pre-epic-done.sh,
+# and the CLI smoke. ONE list, called by BOTH scripts/check.sh and CI
+# (build.yml), so the two can never disagree about what
 # "the guard set" is — they used to be hand-copied twins, and the copies had
 # already drifted twice: CI diffed only 3 of the 4 schemas (epic drift shipped
 # green), and CI's smoke had lost the next/done leg and the two 2026-07-13
@@ -122,6 +124,9 @@ FURROW_BIN="$BIN" sh scripts/check-docs-commands.sh
 # a green run on the real docs.
 echo "→ docs vocabulary drift guard"
 FURROW_BIN="$BIN" sh scripts/check-docs-vocab.sh
+
+echo "→ help size-budget guard"
+FURROW_BIN="$BIN" sh scripts/check-help-budget.sh
 
 echo "→ sync-task-lane pre-flight and Apply step guard (the steps' own scripts under bash -e)"
 FURROW_BIN="$BIN" sh scripts/check-apply-step.sh
