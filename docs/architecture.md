@@ -514,7 +514,7 @@ Sections and their defaults:
 own items on a task or an epic, and the top-level `mode` and `default_repo`. The keys and per-key reasoning live in the repo-root
 [`config.toml`](../config.toml), which `furrow init` writes with the machine's
 `[due].timezone` added and check.sh diffs; `scripts/check-docs-vocab.sh` holds
-this list to `config.TopLevelKeys()`.
+this list to `config.BoardKeys()`.
 
 `lane` is just a name from `[lanes].order` — the lane enum and the sort
 rank at once. `mode` is presentation-only (no schema gate, no byte), so it lives

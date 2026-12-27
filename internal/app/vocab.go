@@ -21,7 +21,7 @@ import (
 // literal list) and a claim line in scripts/check-docs-vocab.sh.
 func Vocabularies() map[string][]string {
 	return map[string][]string{
-		"config-keys":          config.TopLevelKeys(),
+		"config-keys":          config.KeyVocabulary(config.BoardKeys()),
 		"modes":                config.Modes(),
 		"layouts":              Layouts(),
 		"doctor-codes":         doctorCodeList(),
