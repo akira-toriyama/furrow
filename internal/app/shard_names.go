@@ -60,7 +60,10 @@ func epicShardsHeld(s core.Store, archived bool) ([]core.ShardName, error) {
 			return nil, inStore(err)
 		}
 		if ok {
-			names = append(names, core.ShardName{Stem: stem, ID: e.ID})
+			// Its bytes as a save would write them, which a copy's are too:
+			// what tells a copy from another epic (core's duplicate refusal).
+			data, _ := core.MarshalEpic(e)
+			names = append(names, core.ShardName{Stem: stem, ID: e.ID, Data: data})
 		}
 	}
 	return names, nil

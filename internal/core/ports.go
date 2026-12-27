@@ -27,8 +27,9 @@ type Store interface {
 	// ForUpgrade returns this store with the older-board read refusal off, for
 	// `furrow upgrade` alone: its loads (tasks, epics) answer on a board
 	// below this binary's layout, in that layout's shape, which only the
-	// upgrade's conversion may read. A newer board is still refused, and writes
-	// are gated as ever.
+	// upgrade's conversion may read. A newer board is still refused. Its
+	// writes take a board the upgrade converts from, which writes the shards
+	// before it raises the version.
 	ForUpgrade() Store
 	// Save writes each task as its own shard (via core.MarshalTask) and deletes
 	// the shards this index loaded and no longer holds — all atomically and

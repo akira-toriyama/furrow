@@ -29,11 +29,11 @@ func (t *Task) ConvertV14() TaskV14Step {
 // V13Keys names the keys this task still carries in the v13 spelling: the
 // ones ConvertV14 would consume, sorted, and nil for a task in the v14 shape.
 // It is the test for a v13-shaped shard on a board that already declares v14
-// (an unpushed write that arrived after the upgrade, a branch merged later, an
-// upgrade killed part-way), asked by `furrow upgrade`, `furrow lint` and
-// `furrow tidy`. The answer is ConvertV14's own, run on a copy of the parked
-// keys, so the two cannot disagree: a key the conversion leaves parked is not
-// named, and a task is never reported as unconverted after the conversion ran.
+// (an unpushed write that arrived after the upgrade, a branch merged later),
+// asked by `furrow upgrade`, `furrow lint` and `furrow tidy`. The answer is
+// ConvertV14's own, run on a copy of the parked keys, so the two cannot
+// disagree: a key the conversion leaves parked is not named, and a task is
+// never reported as unconverted after the conversion ran.
 func (t *Task) V13Keys() []string {
 	if len(t.extras) == 0 {
 		return nil

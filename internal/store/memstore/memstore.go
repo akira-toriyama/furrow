@@ -86,8 +86,15 @@ func (s *Store) PruneMetaExtras() ([]string, error) { return nil, nil }
 // gateWrite mirrors fsstore's: every mutating method refuses a board that does
 // not declare this binary's exact layout, so the fake is faithful where it
 // matters most — the app layer's tests exercise the SAME refusal the real store
-// performs.
-func (s *Store) gateWrite() error { return s.Writable() }
+// performs. The ForUpgrade view's writes take a board the upgrade converts
+// from, as fsstore's do.
+func (s *Store) gateWrite() error {
+	v := s.schemaVersion
+	if s.upgrading && v > 0 && v < core.SchemaVersion && core.CheckUpgradable(v) == nil {
+		return nil
+	}
+	return s.Writable()
+}
 
 // Load folds the per-id task entries into one Index, in id order (deterministic;
 // the app canonicalizes into display order afterward), mirroring fsstore's
@@ -315,7 +322,9 @@ func (s *Store) SaveEpic(e *core.Epic) error {
 func (s *Store) heldEpics() ([]core.ShardName, error) {
 	names := make([]core.ShardName, 0, len(s.epics))
 	for _, id := range slices.Sorted(maps.Keys(s.epics)) {
-		names = append(names, core.ShardName{Stem: id, ID: s.epics[id].ID})
+		e := s.epics[id] // canonical as stored, so the encoder changes nothing in it
+		data, _ := core.MarshalEpic(&e)
+		names = append(names, core.ShardName{Stem: id, ID: e.ID, Data: data})
 	}
 	return names, nil
 }
