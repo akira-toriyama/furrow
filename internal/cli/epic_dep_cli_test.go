@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -122,6 +123,39 @@ func TestEpicSetDepsAndShowBothWays(t *testing.T) {
 		if fe == nil || fe.Code != core.CodeValidation {
 			t.Errorf("`furrow %s` want exit 2, got %+v", strings.Join(gone, " "), fe)
 		}
+	}
+}
+
+// A comma list is several deps, as `set --add-dep` reads one: it was one
+// unknown epic. The write stays all-or-nothing, and an epic whose title holds a
+// comma is named by its id.
+func TestEpicSetDepsSplitOnAComma(t *testing.T) {
+	initStore(t)
+	waits, one, two, comma := addEpic(t, "waits"), addEpic(t, "alpha"), addEpic(t, "beta"), addEpic(t, "gamma, delta")
+	deps := func() []string {
+		t.Helper()
+		var e epicEdges
+		if err := json.Unmarshal([]byte(mustRun(t, "--json", "epic", "show", waits)), &e); err != nil {
+			t.Fatal(err)
+		}
+		slices.Sort(e.Deps)
+		return e.Deps
+	}
+	want := func(ids ...string) []string { slices.Sort(ids); return ids }
+
+	if fe, _ := runErr(t, "epic", "set", waits, "--add-dep", one+",nosuch"); fe == nil || fe.Kind != core.KindEpicNotFound || !strings.Contains(fe.Msg, `"nosuch"`) {
+		t.Errorf("want epic-not-found naming the one that missed, got %+v", fe)
+	}
+	if got := deps(); len(got) != 0 {
+		t.Errorf("a refused list wrote %v", got)
+	}
+	mustRun(t, "epic", "set", waits, "--add-dep", one+",beta", "--add-dep", comma)
+	if got := deps(); !slices.Equal(got, want(one, two, comma)) {
+		t.Errorf("--add-dep a,b --add-dep c = %v, want %v", got, want(one, two, comma))
+	}
+	mustRun(t, "epic", "set", waits, "--rm-dep", one+","+two)
+	if got := deps(); !slices.Equal(got, want(comma)) {
+		t.Errorf("--rm-dep a,b left %v, want %v", got, want(comma))
 	}
 }
 

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v11/internal/app"
@@ -49,22 +50,55 @@ func firstOf(vs []string) string {
 // a second occurrence silently replaced the first: `ls -r o/a -r o/b` listed
 // o/b alone, and a write selector `-r a -r b` previewed — and with --yes
 // applied — a narrower set than the operator had asked for. One repo and one
-// epic is what a read scopes to; an OR over several is -q's job, and the
-// refusal names that spelling where the command has -q. Where it has none
-// (brief, epic ls, epic search) a -q remedy is exit 2 again, so a repeated -r
-// names --all-repos instead.
-func singleFlag(cmd *cobra.Command, name, short string, vals []string, qualifier string) error {
+// epic is what a read scopes to (severalRemedy).
+func singleFlag(cmd *cobra.Command, name, short string, vals []string) error {
 	if len(vals) <= 1 {
 		return nil
 	}
-	remedy := ""
+	return core.Validationf("", "-%s given %d times — %s", short, len(vals), severalRemedy(cmd, name, vals))
+}
+
+// severalMiss words err, the miss of the one value -r or -e takes, when that
+// value is a comma list: --lane, -l and `add -r` split on a comma, so
+// `ls -r a,b` is a natural first try and "no known repo" did not say what to
+// type instead. The value is resolved whole first, since an epic's title may
+// hold a comma; the kind and the candidates stay the miss's own.
+func severalMiss(cmd *cobra.Command, name, val string, err error) error {
+	miss, vals := core.AsError(err), splitCSV([]string{val})
+	if miss == nil || len(vals) < 2 {
+		return err
+	}
+	worded := *miss
+	switch miss.Kind {
+	case core.KindRepoUnknown:
+		// Not the miss's own words: they ask for the full owner/repo form,
+		// which each half of the list may already have.
+		worded.Msg = fmt.Sprintf("repo %q matches no known repo", val)
+	case core.KindEpicNotFound:
+	default:
+		return err
+	}
+	worded.Msg += " — " + severalRemedy(cmd, name, vals)
+	return &worded
+}
+
+// severalRemedy says what to type for several repos or epics on a read that
+// takes one: -q's OR where the command has -q. Where it has none (brief, epic
+// ls, epic search) a -q remedy is exit 2 again, so -r names --all-repos instead.
+func severalRemedy(cmd *cobra.Command, name string, vals []string) string {
+	says := "a read scopes to one " + name
 	switch {
 	case cmd.Flags().Lookup("query") != nil:
-		remedy = fmt.Sprintf("; for an OR over several use -q '%s:%s'", qualifier, strings.Join(vals, ","))
+		// A quoted -q value is an epic's whole title, not the part of one that
+		// -e takes, so a value -q reads only in quotes is named by its id.
+		if slices.ContainsFunc(vals, func(v string) bool { return strings.ContainsAny(v, " \t\"':") }) {
+			vals = []string{"<id>", "<id>"}
+		}
+		says += fmt.Sprintf("; for an OR over several use -q '%s:%s'", name, strings.Join(vals, ","))
 	case name == "repo":
-		remedy = "; --all-repos reads the whole board"
+		says += "; --all-repos reads the whole board"
 	}
-	return core.Validationf("", "-%s given %d times — a read scopes to one %s%s", short, len(vals), name, remedy)
+	return says
 }
 
 // filterFlag selects one shared flag, optionally overriding the canonical
@@ -91,7 +125,9 @@ const (
 	usageLabel    = "filter by label (OR; comma-separated or repeated -l, e.g. -l bug,urgent or -l bug -l urgent); a pure tag that ANDs with the board scope"
 	usageRepo     = "filter by repo (owner/repo or a unique short name) instead of the board's repo scope"
 	usageAllRepos = "lift the board's repo scope: the whole board"
+	usageEpicLane = "filter by epic lane, a closed one too (OR; comma-separated or repeated --lane)"
 	usageEpic     = "only that epic's members (id, unique id prefix, or unique title substring; strict — no unfiled carve-out)"
+	usageOneEpic  = "read one epic explicitly, active or not (id, unique id prefix, or unique title substring; strict — no unfiled carve-out)"
 	usageEpics    = "read only this epic (id, unique id prefix, or unique title substring); repeat -e to read several"
 	usageLimit    = "max rows (0 = all)"
 	usageArchived = "read from the archive store (.furrow/archive/) instead of the hot board"
@@ -121,11 +157,11 @@ func addFilterFlags(cmd *cobra.Command, f *filterFlags, flags ...filterFlag) {
 			// answers to "which repos", so one registration carries both.
 			cmd.Flags().StringArrayVarP(&f.repo, "repo", "r", nil, use(usageRepo))
 			addAllReposFlag(cmd, usageAllRepos)
-			guardSingle(cmd, "repo", "r", &f.repo, "repo")
+			guardSingle(cmd, "repo", "r", &f.repo)
 			guardRepoFlags(cmd)
 		case "epic":
 			cmd.Flags().StringArrayVarP(&f.epic, "epic", "e", nil, use(usageEpic))
-			guardSingle(cmd, "epic", "e", &f.epic, "epic")
+			guardSingle(cmd, "epic", "e", &f.epic)
 		case "epics":
 			// -e on a read OF epics: it names the epics read, not an epic whose
 			// members are read, and it repeats — such a read has no -q for
@@ -160,7 +196,7 @@ func addFilterFlags(cmd *cobra.Command, f *filterFlags, flags ...filterFlag) {
 }
 
 // guardSingle chains singleFlag into cmd's PreRunE (the -n guard's shape).
-func guardSingle(cmd *cobra.Command, name, short string, vals *[]string, qualifier string) {
+func guardSingle(cmd *cobra.Command, name, short string, vals *[]string) {
 	prev := cmd.PreRunE
 	cmd.PreRunE = func(c *cobra.Command, args []string) error {
 		if prev != nil {
@@ -168,7 +204,7 @@ func guardSingle(cmd *cobra.Command, name, short string, vals *[]string, qualifi
 				return err
 			}
 		}
-		return singleFlag(c, name, short, *vals, qualifier)
+		return singleFlag(c, name, short, *vals)
 	}
 }
 

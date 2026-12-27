@@ -39,12 +39,24 @@ func TestEachQueryFlagIsReadAlone(t *testing.T) {
 func TestLsReverseNeedsASort(t *testing.T) {
 	initStore(t)
 	addTask(t, "a")
-	for _, args := range [][]string{{"ls", "--reverse"}, {"ls", "--tree", "--reverse"}, {"ls", "--archived", "--reverse"}} {
-		fe, _ := runErr(t, args...)
-		if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "furrow ls --sort updated --reverse") {
-			t.Errorf("%v: want exit 2 with an example that names a sort, got %+v", args, fe)
+	// The example is the line as typed with the sort added: one that dropped
+	// --tree or --archived answered another question.
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"ls", "--reverse"}, "`furrow ls --sort updated --reverse`"},
+		{[]string{"ls", "--tree", "--reverse"}, "`furrow ls --tree --sort updated --reverse`"},
+		{[]string{"ls", "--reverse", "--archived"}, "`furrow ls --sort updated --reverse --archived`"},
+		{[]string{"ls", "-q", "title:a value:>=1", "-n3", "--reverse=true"}, "`furrow ls -q 'title:a value:>=1' -n3 --sort updated --reverse=true`"},
+	} {
+		fe, _ := runErr(t, c.args...)
+		if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, c.want) {
+			t.Errorf("%v: want exit 2 with %s, got %+v", c.args, c.want, fe)
 		}
 	}
+	mustRun(t, "ls", "--tree", "--sort", "updated", "--reverse")
+	mustRun(t, "ls", "--sort", "updated", "--reverse", "--archived")
 	mustRun(t, "ls", "--sort", "updated", "--reverse")
 	mustRun(t, "ls", "--reverse=false")
 }

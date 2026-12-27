@@ -209,6 +209,9 @@ func (a *App) revisitEpicsFrom(epics []core.Epic, members epicMembers, o QueryOp
 	var out []EpicRevisitItem
 	for i := range epics {
 		e := &epics[i]
+		if o.Epic != "" && e.ID != o.Epic { // brief -e
+			continue
+		}
 		// The scope asks which epics BELONG to the repo (core.EpicRepos.Member),
 		// as `epic ls -r` does: epic-all-done is about an epic whose every
 		// member is done, and such an epic uses no repo.
@@ -249,6 +252,9 @@ type RevisitItem struct {
 // scope and any repo filter, so open drafts surface (as no-repo) regardless of
 // scope. staleDays of 0 disables the stale signal (the rest still fire).
 func (a *App) Revisit(o QueryOpts, staleDays int) ([]RevisitItem, error) {
+	if err := a.validateRevisitLanes(o.Lane); err != nil {
+		return nil, err
+	}
 	idx, err := a.load()
 	if err != nil {
 		return nil, err
@@ -318,6 +324,32 @@ func (a *App) revisitBlindLanes() map[string]bool {
 		}
 	}
 	return blind
+}
+
+// validateRevisitLanes is validateLaneFilter for `revisit --lane`. It refuses a
+// lane this read turns away too, as `next --lanes` refuses a terminal one: the
+// empty list at exit 0 would say that nothing in that lane is worth a look.
+func (a *App) validateRevisitLanes(filter string) error {
+	if err := a.validateLaneFilter(filter); err != nil {
+		return err
+	}
+	var unread, reads []string
+	blind := a.revisitBlindLanes()
+	for _, l := range a.Cfg.Lanes {
+		switch {
+		case !blind[l]:
+			reads = append(reads, l)
+		case namesLane(filter, l):
+			unread = append(unread, l)
+		}
+	}
+	if len(unread) == 0 {
+		return nil
+	}
+	named := strings.Join(unread, ",")
+	err := core.Validationf("", "--lane names a lane revisit does not read (%s): it reads the open lanes, and the parked ones in [revisit].watch_lanes; list what it holds with `furrow ls --lane %s`", named, core.ShellQuote(named))
+	err.Candidates = reads
+	return err
 }
 
 // revisitEnv is what one revisit pass knows about the board around a task.

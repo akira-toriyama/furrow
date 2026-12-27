@@ -54,10 +54,6 @@ var sharedFlagTypes = map[string]struct{ types, why string }{
 	"repo":  {"stringArray stringSlice", "add attaches repos and archive sweeps several (comma list); a read scopes to one"},
 	"lane":  {"string stringArray", "add / epic add / set write one lane; a read filters by several"},
 	"epic":  {"string stringArray", "add / set file under one epic; a read of tasks takes one epic (a list, so a repeat is refused by name) and epic search names several epics"},
-	// One meaning, two value grammars: a task dep is an id (no comma inside),
-	// an epic dep is a reference that may be a title substring holding one.
-	"add-dep": {"stringArray stringSlice", "set takes task ids (comma-separated); epic set takes epic references (verbatim, repeated)"},
-	"rm-dep":  {"stringArray stringSlice", "as add-dep"},
 	// One meaning, the section of the body under a heading, named one way
 	// (core.FindSection): a read prints several, a write goes to one.
 	"section": {"string stringArray", "show / epic show print several sections; note and edit write to one"},
@@ -78,7 +74,7 @@ var sharedFlagWordings = map[string]int{
 	"anchor":    2,                                                                                // epic add declares the day, epic set moves it
 	"body":      2,                                                                                // add / epic add seed it, edit replaces it
 	"due":       2, "effort": 2, "follows": 2, "priority": 2, "repeat": 2, "start": 2, "value": 2, // add declares, set changes
-	"epic":    5, // add, set, the member filter, next's one epic, epic search's epics
+	"epic":    5, // add, set, the member filter, next's and brief's one epic, epic search's epics
 	"epics":   2, // revisit's epics / their schema
 	"goal":    2, // epic add / epic set
 	"label":   2, // attach / filter
