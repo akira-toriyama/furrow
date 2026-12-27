@@ -45,9 +45,10 @@ func (a *App) Get(id string) (*core.Task, string, error) {
 // rides in Epic.Deps beside EpicDetail.Deps.
 //
 // Every field here is derived from the index the task was found in, so it costs
-// map lookups, not IO — with two exceptions, each filled only by the callers
-// that own the extra read: EpicRef and AnchorRef (the epic store) and
-// HandedOnTo (one body per candidate).
+// map lookups, not IO — with three exceptions, each filled only by the callers
+// that own the extra read: EpicRef and AnchorRef (the epic store), HandedOnTo
+// (one body per candidate), and for an archived task the deps that are still on
+// the board (GetBatchArchived).
 type ShowItem struct {
 	Task core.Task
 	Body string
@@ -92,39 +93,26 @@ func (a *App) GetBatch(ids []string, withBody bool) ([]ShowItem, []string, error
 	if err != nil {
 		return nil, nil, err
 	}
-	return a.getBatchFrom(idx, nil, a.Store.LoadBody, ids, withBody)
+	return a.getBatchFrom(idx, a.doneSet(idx), a.Store.LoadBody, ids, withBody)
 }
 
 // getBatchFrom resolves ids in input order (duplicates collapse to their first
 // occurrence, misses collected), loading each found task's body via loadBody
 // when withBody. It is the shared core of the hot GetBatch and the archive
-// GetBatchArchived, so the two reads differ only in the indexes handed to it.
-//
-// findIdx is the store the REQUESTED ids are looked up in; resolveIdx is what
-// their dep edges are resolved against. They are the same index on the hot path
-// and differ for `show --archived`, where the requested task must come from the
-// archive alone (asking for an archived id must not hand back a live task) while
-// its deps may legitimately live in either store — an edge from a retired task
-// into live work is ordinary, and resolving it against the archive alone would
-// render a real task as `[?]`, which is the spelling reserved for an id naming
-// nothing. Pass nil for resolveIdx to resolve in findIdx.
-//
-// doneIDs is hoisted out of the loop — one pass over the index per batch, not
-// per id.
-func (a *App) getBatchFrom(findIdx, resolveIdx *core.Index, loadBody func(string) (string, error), ids []string, withBody bool) ([]ShowItem, []string, error) {
-	if resolveIdx == nil {
-		resolveIdx = findIdx
-	}
+// GetBatchArchived. The ids and their edges are looked up in idx alone: asking
+// for an archived id must not hand back a live task. doneIDs is the read's done
+// set (readDone), one for the batch.
+func (a *App) getBatchFrom(idx *core.Index, doneIDs map[string]bool, loadBody func(string) (string, error), ids []string, withBody bool) ([]ShowItem, []string, error) {
 	items, missing := []ShowItem{}, []string{}
 	seen := map[string]bool{}
-	doneIDs, now := a.doneSet(resolveIdx), a.Clock.Now()
+	now := a.Clock.Now()
 	for _, id := range ids {
-		id = findIdx.ResolveID(id)
+		id = idx.ResolveID(id)
 		if seen[id] {
 			continue
 		}
 		seen[id] = true
-		t, i := findIdx.Find(id)
+		t, i := idx.Find(id)
 		if i < 0 {
 			missing = append(missing, id)
 			continue
@@ -137,7 +125,7 @@ func (a *App) getBatchFrom(findIdx, resolveIdx *core.Index, loadBody func(string
 			}
 			body = b
 		}
-		items = append(items, a.showItem(resolveIdx, t, body, doneIDs, now))
+		items = append(items, a.showItem(idx, t, body, doneIDs, now))
 	}
 	return items, missing, nil
 }
@@ -626,7 +614,7 @@ func (a *App) listMatched(o QueryOpts) ([]core.Task, *core.Index, error) {
 func (a *App) matchIn(idx *core.Index, o QueryOpts) ([]core.Task, error) {
 	var doneIDs map[string]bool
 	if o.Blocked {
-		doneIDs = a.doneSet(idx)
+		doneIDs = a.readDone(idx, o.Archived)
 	}
 	// Compile -q once (against the loaded index) into a per-task predicate; a
 	// parse/validation fault fails the whole read with exit 2 before any output.
@@ -695,7 +683,7 @@ func (a *App) ListItems(o QueryOpts) ([]ListItem, error) {
 	if err != nil {
 		return nil, err
 	}
-	return a.listItemsIn(idx, tasks, a.doneSet(idx), a.Clock.Now()), nil
+	return a.listItemsIn(idx, tasks, a.readDone(idx, o.Archived), a.Clock.Now()), nil
 }
 
 // listItemsIn enriches tasks with the derived facts against the snapshot they

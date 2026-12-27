@@ -160,11 +160,12 @@ func newLsCmd() *cobra.Command {
 			"own deps, so only the former; else details.outside); anything else is exit 2\n" +
 			"with details.missing, and where the other store knows the id, details.archived\n" +
 			"/ details.live / details.carried_elsewhere and the read that sees it. An edge\n" +
-			"into the other store dangles: on the live board it is lint's dep-missing, the\n" +
-			"dependent's blocked_by still lists it and next withholds it, and the walks\n" +
-			"stop there — blocks:<a task whose only dep is archived> is empty,\n" +
-			"descendant-of:/ancestor-of: never cross, as `show --archived` renders such a\n" +
-			"dep [?]. Reach the far end with `show <id> --archived`, and the archived tasks\n" +
+			"from the board into the archive dangles: it is lint's dep-missing, the\n" +
+			"dependent's blocked_by still lists it and next withholds it. An archived\n" +
+			"task's dep still on the board is ordinary, and blocked_by lists it only while\n" +
+			"it is not done. The walks stop at either edge — blocks:<a task whose only dep\n" +
+			"is archived> is empty, descendant-of:/ancestor-of: never cross.\n" +
+			"Reach the far end with `show <id> --archived`, and the archived tasks\n" +
 			"that wait on a live id with `ls --archived -q 'depends-on:<id>'`. The one read\n" +
 			"over both snapshots is `stats --since/--until`'s window: it resolves refs\n" +
 			"against both and walks the union's edges, while its distributions stay the hot\n" +
@@ -443,10 +444,9 @@ func newShowCmd() *cobra.Command {
 			"plain read never opens the archive, so a successor archived ahead of its\n" +
 			"predecessor is not named.\n" +
 			"\n" +
-			"Under --archived the deps and the epic both answer from the ARCHIVE SNAPSHOT\n" +
-			"alone, so they agree with `furrow ls --archived`: a dep still in the live\n" +
-			"store is outside that snapshot and reads [?]. The epic title resolves on both\n" +
-			"reads, since epics are never archived.",
+			"Under --archived a dep still on the board is named, with its lane there, and\n" +
+			"counts as done when it is done there, as in `furrow ls --archived`; `[?]` is\n" +
+			"an id neither store holds. `blocks` lists archived tasks alone.",
 		Example: "  furrow show t-4fq1v\n" +
 			"  furrow show t-4fq1v --json | jq -r .title        # one id, one object\n" +
 			"  furrow show t-4fq1v --no-body --json              # the lean metadata read\n" +
