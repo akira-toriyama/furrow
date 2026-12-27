@@ -483,13 +483,7 @@ func (a *App) epicSetFieldsErr(idx *core.Index, ids []string, o SetOpts) error {
 
 // asEpicUse is the `set` o asks, as epicRemedy reads it.
 func (o SetOpts) asEpicUse() epicUse {
-	u := epicUse{cmd: "set"}
-	for _, f := range o.requested() {
-		if f.set {
-			u.flags = append(u.flags, f.name)
-		}
-	}
-	return u
+	return epicUse{cmd: "set", flags: givenFlags(o.requested())}
 }
 
 // vetSet is validateSetOpts for a write that knows its ids. An epic's lanes are
@@ -556,20 +550,15 @@ func (a *App) otherKind(ids []string, wantTask bool) []string {
 // epicSubjectMiss completes the epic resolver's miss on an epic COMMAND's own
 // operand that is a task's id, archived or not, notFoundTask's twin. Only there:
 // a `-e <ref>` names the epic of a task write, where the task commands are no
-// remedy. read is true for a command that only reads the epic (`epic show`),
-// whose remedy is the task's read, not its writes.
-func (a *App) epicSubjectMiss(ref string, read bool, err error) error {
+// remedy. u is what the epic command was asked, for taskRemedy.
+func (a *App) epicSubjectMiss(ref string, u taskUse, err error) error {
 	ce := core.AsError(err)
 	if ce == nil || ce.Kind != core.KindEpicNotFound {
 		return err
 	}
 	c := *ce
 	if len(a.otherKind([]string{ref}, false)) > 0 {
-		if read {
-			c.Msg += fmt.Sprintf(" (it is a task — read it with `furrow show %s`)", ref)
-		} else {
-			c.Msg += " (it is a task — use `furrow set|done|…`)"
-		}
+		c.Msg += " (it is a task" + a.taskRemedy(ref, u) + ")"
 		return &c
 	}
 	arch, unread := a.ArchivedContains([]string{ref})
@@ -578,6 +567,49 @@ func (a *App) epicSubjectMiss(ref string, read bool, err error) error {
 	}
 	c.Msg += " (it is an archived task" + archivedWay(unread, fmt.Sprintf(" — read it with `furrow show %s --archived`", ref)) + ")"
 	return &c
+}
+
+// taskUse is epicUse the other way round: the epic command a miss on a task's
+// id came from.
+type taskUse struct {
+	cmd   string   // show, set, move, rm; "" = a write that names no task command
+	lane  string   // move: the lane the epics were to go to
+	flags []string // set: the flags given, in EpicSetOpts.requested order
+}
+
+// taskRemedy is epicRemedy the other way round: the clause a miss on a task's
+// id ends with, what u does to a task. A move to the lane of finished epics is
+// a close (`furrow done`); a lane tasks have too is passed on, any other is a
+// placeholder beside the task lanes.
+func (a *App) taskRemedy(id string, u taskUse) string {
+	id = core.ShellQuote(id)
+	switch u.cmd {
+	case "":
+		return ""
+	case "show":
+		return fmt.Sprintf(" — read it with `furrow show %s`", id)
+	case "set":
+		shared := SetOpts{}.requested()
+		var missing []string
+		for _, f := range u.flags {
+			if !slices.ContainsFunc(shared, func(s optFlag) bool { return s.name == f }) {
+				missing = append(missing, f)
+			}
+		}
+		if len(missing) > 0 {
+			return " — `furrow set` takes no " + strings.Join(missing, " / ")
+		}
+		return fmt.Sprintf(" — use `furrow set %s %s …`", id, strings.Join(u.flags, " … "))
+	case "move":
+		switch {
+		case u.lane == a.EpicLanes().Done:
+			return fmt.Sprintf(" — use `furrow done %s`", id)
+		case a.Cfg.IsLane(u.lane):
+			return fmt.Sprintf(" — use `furrow move %s %s`", id, core.ShellQuote(u.lane))
+		}
+		return fmt.Sprintf(" — use `furrow move %s <lane>` with a task lane (%s)", id, strings.Join(a.Cfg.Lanes, ", "))
+	}
+	return fmt.Sprintf(" — use `furrow %s %s`", u.cmd, id)
 }
 
 // archiveLookup is the index behind "is this id in archive/?": the loaded one,

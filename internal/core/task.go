@@ -594,9 +594,10 @@ func (t *Task) Undated() bool { return t.Start == nil && t.Due == nil }
 
 // StartAfterDue reports whether the task may only begin once its deadline has
 // passed, the pair of dates no write may leave behind. The same instant for
-// both is legal.
+// both is legal, and instants are compared to the second, as a shard holds
+// them: a typed `…:00.5Z` lands on disk as `…:00Z`.
 func (t *Task) StartAfterDue() bool {
-	return t.Start != nil && t.Due != nil && t.Start.After(*t.Due)
+	return t.Start != nil && t.Due != nil && t.Start.Unix() > t.Due.Unix()
 }
 
 // ROI is the derived return-on-investment, Value/Effort — the signal an agent

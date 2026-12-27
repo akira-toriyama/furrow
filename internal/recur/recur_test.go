@@ -1246,6 +1246,66 @@ func TestAStoredRulesNumberIsRefusedInFurrowsWords(t *testing.T) {
 	}
 }
 
+// A BY… part whose value cannot be read is refused in furrow's words, typed or
+// stored, as a COUNT and an INTERVAL are: which part, and what it must be. The
+// library said `strconv.Atoi: parsing "TWO": invalid syntax`, naming no part
+// and in capitals nobody typed (t-s000). A number out of the part's bounds is
+// the same mistake, and reads as the same sentence.
+func TestAByPartsValueIsRefusedInFurrowsWords(t *testing.T) {
+	const big = "99999999999999999999"
+	const several = ", or several with commas between them"
+	list := func(bounds string) string { return "must be a whole number " + bounds + several }
+	const weekday = "must be a weekday (MO, TU, WE, TH, FR, SA, SU), alone or after a whole number from 1 to 53 or from -1 to -53 (2TU, -1FR)" + several
+	anchor := time.Date(2026, 12, 1, 23, 59, 59, 0, jst)
+	for _, c := range []struct {
+		part   string
+		values []string
+		why    string
+	}{
+		{"BYMONTH", []string{"jan", "", big, "0", "13", "-1", "1,x"}, list("from 1 to 12")},
+		{"BYMONTHDAY", []string{"two", "", big, "-" + big, "0", "32", "-32", "1,,2", "1, 2", "1.5"}, list("from 1 to 31 or from -1 to -31")},
+		{"BYYEARDAY", []string{"x", "", big, "0", "367", "-367"}, list("from 1 to 366 or from -1 to -366")},
+		{"BYWEEKNO", []string{"x", "", big, "0", "54", "-54"}, list("from 1 to 53 or from -1 to -53")},
+		{"BYSETPOS", []string{"x", "", big, "0", "367", "-367"}, list("from 1 to 366 or from -1 to -366")},
+		{"BYEASTER", []string{"x", "", big, "1,x"}, list("from -80 to 250")},
+		{"BYDAY", []string{"xx", "", "f", "2", "friday", "+afr", big + "fr", "mo,,fr", "mo, fr", "2.5fr"}, weekday},
+	} {
+		for _, v := range c.values {
+			line := "freq=yearly;" + strings.ToLower(c.part) + "=" + v
+			want := fmt.Sprintf("the %s in %q %s", c.part, line, c.why)
+			if got, err := Compile(line, nil); err == nil || err.Error() != want {
+				t.Errorf("Compile(%q) = %q, %v; want %q", line, got, err, want)
+			}
+			want = fmt.Sprintf("stored recurrence rule %q: the %s %s", line, c.part, c.why)
+			if err := Valid(line, anchor, DayEnds, jst); err == nil || err.Error() != want {
+				t.Errorf("Valid(%q) = %v; want %q", line, err, want)
+			}
+		}
+	}
+	// No value of these is taken, so the refusal does not ask for another one.
+	for _, part := range []string{"BYHOUR", "BYMINUTE", "BYSECOND"} {
+		for _, v := range []string{"x", "", big, "9", "99"} {
+			line, want := "FREQ=DAILY;"+part+"="+v, part+" makes a rule fire more than once a day"
+			if got, err := Compile(line, nil); err == nil || !strings.HasPrefix(err.Error(), want) {
+				t.Errorf("Compile(%q) = %q, %v; want %q", line, got, err, want)
+			}
+			if err := Valid(line, anchor, DayEnds, jst); err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("Valid(%q) = %v; want %q", line, err, want)
+			}
+		}
+	}
+	// Each bound, and each spelling the library takes, is still taken.
+	for _, line := range []string{
+		"FREQ=YEARLY;BYMONTH=1,12", "FREQ=MONTHLY;BYMONTHDAY=1,+31,-1,-31", "FREQ=YEARLY;BYYEARDAY=1,366,-1,-366",
+		"FREQ=YEARLY;BYWEEKNO=1,53,-1,-53", "FREQ=YEARLY;BYDAY=MO;BYSETPOS=1,366,-1,-366", "FREQ=YEARLY;BYEASTER=-80,0,250",
+		"FREQ=YEARLY;BYDAY=MO,TU,WE,TH,FR,SA,SU,53MO,+1TU,-53SU",
+	} {
+		if _, err := Compile(line, nil); err != nil {
+			t.Errorf("Compile(%q) = %v, want it taken", line, err)
+		}
+	}
+}
+
 // Valid's refusals used to live in Valid alone, so lint called these stored
 // rules errors while Next and CountBetween expanded them for the close — which
 // handed the rule on to a new occurrence (t-4qy8). Every expansion refuses the

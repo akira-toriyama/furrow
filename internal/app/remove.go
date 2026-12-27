@@ -351,7 +351,7 @@ func (a *App) referencesTo(idx *core.Index, targets map[string]bool, linkRe *reg
 func (a *App) RemoveEpic(ref string, o RemoveOpts) (*RemoveEpicReport, error) {
 	e, err := a.resolveEpicRecord(ref)
 	if err != nil {
-		return nil, a.epicSubjectMiss(ref, false, err)
+		return nil, a.epicSubjectMiss(ref, taskUse{cmd: "rm"}, err)
 	}
 	id := e.ID
 	// The removal deletes the epic's shard and rewrites the epics that point

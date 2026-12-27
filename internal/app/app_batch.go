@@ -265,6 +265,17 @@ func anyRequested(fs []optFlag) bool {
 	return false
 }
 
+// givenFlags names the ones of fs a write was given.
+func givenFlags(fs []optFlag) []string {
+	var names []string
+	for _, f := range fs {
+		if f.set {
+			names = append(names, f.name)
+		}
+	}
+	return names
+}
+
 // flagNames renders the vocabulary for a refusal message: `a / b / c`.
 func flagNames(fs []optFlag) string {
 	names := make([]string, 0, len(fs))

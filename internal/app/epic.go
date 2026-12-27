@@ -323,7 +323,7 @@ func (a *App) EpicShow(ref string) (*EpicDetail, error) {
 	}
 	id, err := a.resolveEpicIn(ref, epics)
 	if err != nil {
-		return nil, a.epicSubjectMiss(ref, true, err)
+		return nil, a.epicSubjectMiss(ref, taskUse{cmd: "show"}, err)
 	}
 	idx, err := a.load()
 	if err != nil {
@@ -539,7 +539,7 @@ func (a *App) epicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic,
 		spliceTo   string
 		spliced    *EpicSplice
 	)
-	before, after, err := a.mutateEpicStamping(ref, false, func(e *core.Epic) error {
+	before, after, err := a.mutateEpicStamping(ref, taskUse{cmd: "set", flags: givenFlags(o.requested())}, false, func(e *core.Epic) error {
 		boxID, titleWas = e.ID, e.Title
 		handOver := e.Successor
 		refs := epicFieldRefs{successor: successor, epics: epics, lanes: a.EpicLanes(), meta: meta}
@@ -1299,19 +1299,20 @@ func epicsByWholeID(ref string, epics []core.Epic) []string {
 // mutateEpic is the single write funnel: load, apply, stamp `updated` when the
 // edit changed the epic's shard, save.
 func (a *App) mutateEpic(ref string, fn func(*core.Epic) error) (*core.Epic, *core.Epic, error) {
-	return a.mutateEpicStamping(ref, false, fn, nil)
+	return a.mutateEpicStamping(ref, taskUse{}, false, fn, nil)
 }
 
-// mutateEpicStamping is the one epic write skeleton. beforeSave, when given,
+// mutateEpicStamping is the one epic write skeleton. u is the write, for the
+// miss on a ref that is a task's id (epicSubjectMiss). beforeSave, when given,
 // runs after fn and the guards and BEFORE the epic is written: the place for a
 // write the epic's edit entails on another store (the followers an anchor move
 // re-dates) — its refusal must leave the epic untouched, or a re-run computes
 // a delta of zero against a day that already landed and the followers never
 // catch up (t-r6vt).
-func (a *App) mutateEpicStamping(ref string, alwaysStamp bool, fn func(*core.Epic) error, beforeSave func() error) (*core.Epic, *core.Epic, error) {
+func (a *App) mutateEpicStamping(ref string, u taskUse, alwaysStamp bool, fn func(*core.Epic) error, beforeSave func() error) (*core.Epic, *core.Epic, error) {
 	e, err := a.resolveEpicRecord(ref)
 	if err != nil {
-		return nil, nil, a.epicSubjectMiss(ref, false, err)
+		return nil, nil, a.epicSubjectMiss(ref, u, err)
 	}
 	if err := a.checkEpicIDs(); err != nil {
 		return nil, nil, err

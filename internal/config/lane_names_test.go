@@ -10,33 +10,38 @@ import (
 // it, DoneLane is a stand-in for reads, and the warning is one lint reports as
 // an error. Unset, it is "done": an order without that lane has no done lane
 // either, where it once closed into the order's last lane (the init
-// template's is bin) without a word.
+// template's is bin) without a word. So it is when the file has the key and no
+// lane in it, and the warning, which names the key's own line, says which: it
+// called `done = ""` and `done = 5` unset (t-s000).
 func TestDoneLaneNotInTheOrder(t *testing.T) {
 	for name, c := range map[string]struct {
 		doc           string
 		done, missing string
-		unset         bool
+		unnamed       string
 		warned        string
 	}{
-		"written, not in the order": {"[lanes]\norder = [\"inbox\", \"完了\", \"bin\"]\ndone = \"done\"\n", "bin", "done", false,
+		"written, not in the order": {"[lanes]\norder = [\"inbox\", \"完了\", \"bin\"]\ndone = \"done\"\n", "bin", "done", "",
 			`config.toml:3: lanes.done "done" is not in lanes.order, so the board has no done lane: a write that closes or archives a task is refused, and reads take "bin" for it`},
-		"written, not in the order, done is": {"[lanes]\norder = [\"inbox\", \"done\", \"bin\"]\ndone = \"完了\"\n", "done", "完了", false,
+		"written, not in the order, done is": {"[lanes]\norder = [\"inbox\", \"done\", \"bin\"]\ndone = \"完了\"\n", "done", "完了", "",
 			`config.toml:3: lanes.done "完了" is not in lanes.order, so the board has no done lane: a write that closes or archives a task is refused, and reads take "done" for it`},
-		"written, in the order":   {"[lanes]\norder = [\"inbox\", \"完了\", \"bin\"]\ndone = \"完了\"\n", "完了", "", false, ""},
-		"unset, with a done lane": {"[lanes]\norder = [\"inbox\", \"done\", \"bin\"]\n", "done", "", false, ""},
-		"unset, with none": {"[lanes]\norder = [\"inbox\", \"完了\", \"bin\"]\n", "bin", "done", true,
+		"written, in the order":   {"[lanes]\norder = [\"inbox\", \"完了\", \"bin\"]\ndone = \"完了\"\n", "完了", "", "", ""},
+		"unset, with a done lane": {"[lanes]\norder = [\"inbox\", \"done\", \"bin\"]\n", "done", "", "", ""},
+		"empty, with a done lane": {"[lanes]\norder = [\"inbox\", \"done\", \"bin\"]\ndone = \"\"\n", "done", "", "", ""},
+		"unset, with none": {"[lanes]\norder = [\"inbox\", \"完了\", \"bin\"]\n", "bin", "done", "unset",
 			`config.toml:1: lanes.done is unset, and its default "done" is not in lanes.order, so the board has no done lane: a write that closes or archives a task is refused, and reads take "bin" for it`},
-		"unset, with none, in a later table": {"[ids]\nwidth = 4\n\n[lanes]\norder = [\"inbox\", \"finished\"]\n", "finished", "done", true,
+		"unset, with none, in a later table": {"[ids]\nwidth = 4\n\n[lanes]\norder = [\"inbox\", \"finished\"]\n", "finished", "done", "unset",
 			`config.toml:4: lanes.done is unset, and its default "done" is not in lanes.order, so the board has no done lane: a write that closes or archives a task is refused, and reads take "finished" for it`},
-		"no [lanes] at all": {"[ids]\nwidth = 4\n", "done", "", false, ""},
+		"empty, with none": {"[lanes]\norder = [\"inbox\", \"完了\", \"bin\"]\ndone = \"\"\n", "bin", "done", "empty",
+			`config.toml:3: lanes.done is empty, and its default "done" is not in lanes.order, so the board has no done lane: a write that closes or archives a task is refused, and reads take "bin" for it`},
+		"no [lanes] at all": {"[ids]\nwidth = 4\n", "done", "", "", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg, warn, err := LoadBytes([]byte(c.doc), "config.toml")
 			if err != nil {
 				t.Fatal(err)
 			}
-			if cfg.DoneLane != c.done || cfg.DoneLaneMissing != c.missing || cfg.DoneLaneUnset != c.unset {
-				t.Errorf("DoneLane = %q, DoneLaneMissing = %q, DoneLaneUnset = %v; want %q, %q and %v", cfg.DoneLane, cfg.DoneLaneMissing, cfg.DoneLaneUnset, c.done, c.missing, c.unset)
+			if cfg.DoneLane != c.done || cfg.DoneLaneMissing != c.missing || cfg.DoneLaneUnnamed != c.unnamed {
+				t.Errorf("DoneLane = %q, DoneLaneMissing = %q, DoneLaneUnnamed = %q; want %q, %q and %q", cfg.DoneLane, cfg.DoneLaneMissing, cfg.DoneLaneUnnamed, c.done, c.missing, c.unnamed)
 			}
 			if c.warned == "" {
 				if len(warn) != 0 || len(cfg.Errors) != 0 {
@@ -48,6 +53,22 @@ func TestDoneLaneNotInTheOrder(t *testing.T) {
 				t.Errorf("warn = %q\nerrors = %q\nwant both [%q]", warn, cfg.Errors, c.warned)
 			}
 		})
+	}
+}
+
+// A lanes.done of the wrong type is warned about as any such key is, and that
+// it leaves the board with no done lane is an error of its own.
+func TestDoneLaneOfTheWrongTypeIsNotCalledUnset(t *testing.T) {
+	cfg, warn, err := LoadBytes([]byte("[lanes]\norder = [\"inbox\", \"完了\", \"bin\"]\ndone = 5\n"), "config.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	missing := `config.toml:3: lanes.done is of the wrong type, and its default "done" is not in lanes.order, so the board has no done lane: a write that closes or archives a task is refused, and reads take "bin" for it`
+	if want := []string{`config.toml:3: key "lanes.done" has the wrong type (done = 5); using the default`, missing}; !slices.Equal(warn, want) {
+		t.Errorf("warn = %q\nwant %q", warn, want)
+	}
+	if !slices.Equal(cfg.Errors, []string{missing}) || cfg.DoneLaneUnnamed != "of the wrong type" {
+		t.Errorf("errors = %q, DoneLaneUnnamed = %q; want [%q]", cfg.Errors, cfg.DoneLaneUnnamed, missing)
 	}
 }
 

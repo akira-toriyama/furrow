@@ -1238,6 +1238,9 @@ func TestATypedRulesNumberIsRefusedInOneSentence(t *testing.T) {
 		{"daily for " + big + " times", `the count in "daily for ` + big + ` times" must be at most 9223372036854775807`},
 		{"FREQ=DAILY;COUNT=-1", `the count in "FREQ=DAILY;COUNT=-1" must be a positive whole number`},
 		{"daily for -1 times", `the count in "daily for -1 times" must be a positive whole number`},
+		{"FREQ=MONTHLY;BYMONTHDAY=two", `the BYMONTHDAY in "FREQ=MONTHLY;BYMONTHDAY=two" must be a whole number from 1 to 31 or from -1 to -31, or several with commas between them`},
+		{"rrule:freq=monthly;bysetpos=x", `the BYSETPOS in "rrule:freq=monthly;bysetpos=x" must be a whole number from 1 to 366 or from -1 to -366, or several with commas between them`},
+		{"FREQ=MONTHLY;BYDAY=" + big + "FR", `the BYDAY in "FREQ=MONTHLY;BYDAY=` + big + `FR" must be a weekday (MO, TU, WE, TH, FR, SA, SU), alone or after a whole number from 1 to 53 or from -1 to -53 (2TU, -1FR), or several with commas between them`},
 	} {
 		fe, _ := runErr(t, "add", "x", "--due", "2027-01-05", "--repeat", c.rule)
 		if fe == nil || fe.Code != 2 || !strings.Contains(fe.Msg, c.want) {

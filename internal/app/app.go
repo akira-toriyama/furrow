@@ -435,8 +435,8 @@ func (a *App) noDoneLane(id string) error {
 		return nil
 	}
 	said := fmt.Sprintf("lanes.done %q in the board's config.toml is", missing)
-	if a.Cfg.DoneLaneUnset {
-		said = fmt.Sprintf("lanes.done is unset in the board's config.toml, and its default %q is", missing)
+	if why := a.Cfg.DoneLaneUnnamed; why != "" {
+		said = fmt.Sprintf("lanes.done is %s in the board's config.toml, and its default %q is", why, missing)
 	}
 	return core.Validationf(id, "%s not in lanes.order, so %q only stands in for the done lane: no task is closed there or archived from it. Nothing was written: name the done lane (`furrow config set lanes.done <lane>`), or add %q to lanes.order", said, a.Cfg.DoneLane, missing)
 }
