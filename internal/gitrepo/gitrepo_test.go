@@ -478,57 +478,119 @@ func TestRunGitForcesCLocale(t *testing.T) {
 	}
 }
 
-// A push blocked by a pre-push hook: the hook's block reason (multi-line, none
-// of it matching errorLine's error:/fatal:/! scan) must ride the error's
-// Details verbatim, while the message stays git's one-liner. Before this, the
-// reason died in runGit's buffer and the operator saw only pushed=false
-// (t-7kvj, measured on the projects board whose only gate is this hook).
-func TestPushCarriesHookStderrInDetails(t *testing.T) {
+// A push a pre-push hook refused says why in the hook's own words, which match
+// none of errorLine's error:/fatal:/! prefixes: all of them in the details, on
+// whichever stream the hook wrote, and the last three in the message. The
+// reason once died in runGit's buffer and the operator saw only pushed=false
+// (t-7kvj, measured on the projects board whose only gate is this hook). Then
+// the details had it and the message was git's "failed to push some refs", and
+// a hook that wrote to stdout was heard nowhere (t-hqp5).
+func TestPushSaysWhyAHookRefused(t *testing.T) {
 	git := gittest.GitOrSkip(t)
-	origin := t.TempDir()
-	gittest.RunGit(t, git, origin, "init", "-q", "--bare", "-b", "main")
+	for name, tc := range map[string]struct {
+		hook string
+		want string // the message after "git push: "; "" for git's own closing line
+		all  []string
+	}{
+		"on stderr": {
+			hook: "{ echo 'error  epic-required: t-xxxxx is filed under no epic'; echo; echo 'pre-push: projects lint found errors'; echo 'escape hatch: git push --no-verify'; } >&2",
+			want: "error  epic-required: t-xxxxx is filed under no epic; pre-push: projects lint found errors; escape hatch: git push --no-verify",
+		},
+		"on stdout, at length": {
+			hook: "for n in 1 2 3 4 5; do echo \"epic-required: t-$n\"; done",
+			want: "… (2 more in details.stderr); epic-required: t-3; epic-required: t-4; epic-required: t-5",
+			all:  []string{"epic-required: t-1\nepic-required: t-2\n"},
+		},
+		"on both, in the order written": {
+			hook: "echo 'checked 3 shards'; echo 'lint: 1 error' >&2; echo 'bypass: git push --no-verify'",
+			want: "checked 3 shards; lint: 1 error; bypass: git push --no-verify",
+		},
+		// Its child's "fatal:" was the whole message: the first such line.
+		"after a git of its own failed": {
+			hook: "echo 'fatal: Not a valid commit name 0123' >&2; echo 'non-fast-forward push: pull first' >&2",
+			want: "fatal: Not a valid commit name 0123; non-fast-forward push: pull first",
+		},
+		"without a word": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, origin := pushClone(t, git)
+			if err := os.WriteFile(filepath.Join(dir, ".git", "hooks", "pre-push"), []byte("#!/bin/sh\n"+tc.hook+"\nexit 1\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			r, err := Open(context.Background(), dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pushErr := r.Push(context.Background(), "main", r.Head(context.Background()), 0)
+			var fe *core.Error
+			if !errors.As(pushErr, &fe) || fe.Kind != core.KindGitFailed || fe.Retryable {
+				t.Fatalf("push = %v, want kind git-failed, not retryable", pushErr)
+			}
+			closing := "error: failed to push some refs to '" + origin + "'"
+			want := tc.want
+			if want == "" {
+				want = closing
+			}
+			if fe.Msg != "git push: "+want {
+				t.Errorf("message = %q\nwant      %q", fe.Msg, "git push: "+want)
+			}
+			m, _ := fe.Details.(map[string]any)
+			said, _ := m["stderr"].(string)
+			if m["command"] != CommandPush || !strings.HasSuffix(said, closing) {
+				t.Errorf("details = %#v; want the command and all that the push printed, down to git's closing line", fe.Details)
+			}
+			for _, part := range append(tc.all, strings.Split(strings.TrimPrefix(tc.want, "… (2 more in details.stderr); "), "; ")...) {
+				if !strings.Contains(said, part) {
+					t.Errorf("details.stderr lacks %q:\n%s", part, said)
+				}
+			}
+		})
+	}
+}
 
+// A git that died before the push began says why in its "fatal:" line and puts
+// advice after it, so the end of what it printed is no reason. A push with
+// no closing line keeps errorLine's pick.
+func TestPushWordsOfAGitThatDiedBeforeThePush(t *testing.T) {
+	for said, want := range map[string]string{
+		"fatal: unable to access 'https://x/': Could not resolve host: x\n":                                          "fatal: unable to access 'https://x/': Could not resolve host: x",
+		"git@x: Permission denied (publickey).\nfatal: Could not read from remote repository.\n\nPlease make sure\n": "fatal: Could not read from remote repository.",
+		"lint: 1 error\n" + pushClosing + "'x'\n":                                                                    "lint: 1 error",
+		pushClosing + "'x'\n": pushClosing + "'x'",
+	} {
+		if got := pushWords(said, errors.New("exit status 1")); got != want {
+			t.Errorf("pushWords(%q) = %q, want %q", said, got, want)
+		}
+	}
+}
+
+// A commit a hook of the repository refused says why as a push does. git sends
+// a commit hook's stdout to stderr, and the message was the first line of
+// that: what the hook set out to check.
+func TestCommitSaysWhyAHookRefused(t *testing.T) {
+	git := gittest.GitOrSkip(t)
 	dir := initRepo(t, git)
-	gittest.RunGit(t, git, dir, "remote", "add", "origin", origin)
-	gittest.RunGit(t, git, dir, "push", "-q", "-u", "origin", "main")
-
-	hook := filepath.Join(dir, ".git", "hooks", "pre-push")
-	script := "#!/bin/sh\n" +
-		"echo 'error  epic-required: t-xxxxx is filed under no epic' >&2\n" +
-		"echo 'pre-push: projects lint found errors' >&2\n" +
-		"echo 'escape hatch: git push --no-verify' >&2\n" +
-		"exit 1\n"
-	if err := os.WriteFile(hook, []byte(script), 0o755); err != nil {
+	hook := "#!/bin/sh\necho 'hook: checking...'\necho\necho 'bad message: needs ticket id'\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(dir, ".git", "hooks", "commit-msg"), []byte(hook), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// Something to push, or git skips the hook entirely.
-	if err := os.WriteFile(filepath.Join(dir, "b.txt"), []byte("b\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "README"), []byte("changed\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	gittest.RunGit(t, git, dir, "add", "-A")
-	gittest.RunGit(t, git, dir, "commit", "-q", "-m", "blocked")
-
 	r, err := Open(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	pushErr := r.Push(context.Background(), "main", r.Head(context.Background()), 0)
-	var fe *core.Error
-	if !errors.As(pushErr, &fe) || fe.Kind != core.KindGitFailed {
-		t.Fatalf("push = %v, want kind git-failed", pushErr)
+	fe := core.AsError(r.Commit(context.Background(), "no ticket", "README"))
+	if fe == nil || fe.Kind != core.KindGitFailed || fe.Retryable {
+		t.Fatalf("commit = %+v, want kind git-failed, not retryable", fe)
 	}
-	if strings.Contains(fe.Msg, "\n") {
-		t.Errorf("message must stay one line, got %q", fe.Msg)
+	if want := "git commit: hook: checking...; bad message: needs ticket id"; fe.Msg != want {
+		t.Errorf("message = %q\nwant      %q", fe.Msg, want)
 	}
-	m, ok := fe.Details.(map[string]any)
-	if !ok {
-		t.Fatalf("details = %#v, want a map carrying stderr", fe.Details)
-	}
-	stderr, _ := m["stderr"].(string)
-	for _, want := range []string{"epic-required", "projects lint found errors", "--no-verify"} {
-		if !strings.Contains(stderr, want) {
-			t.Errorf("details.stderr %q should carry the hook line %q", stderr, want)
-		}
+	m, _ := fe.Details.(map[string]any)
+	if m["command"] != CommandCommit || m["stderr"] != "hook: checking...\n\nbad message: needs ticket id" {
+		t.Errorf("details = %#v; want the command and all the hook printed", fe.Details)
 	}
 }
 
@@ -557,6 +619,11 @@ func TestClassifyPushWordings(t *testing.T) {
 		{" ! [remote rejected] main -> main (refusing to allow an OAuth App to create or update workflow `.github/workflows/ci.yml` without `workflow` scope)", pushRefused},
 		{" ! [remote rejected] main -> main (branch is currently checked out)", pushRefused},
 		{" ! [remote rejected] main -> main (deny updating a hidden ref)", pushRefused},
+
+		// Nobody won a race here, and no re-run stores the pack.
+		{"error: remote unpack failed: unable to create temporary object directory\n ! [remote rejected] main -> main (unpacker error)", pushUnstored},
+		{" ! [remote rejected] main -> main (unpacker error)\n ! [remote rejected] dev -> dev (unpacker error)", pushUnstored},
+		{" ! [rejected]        main -> main (unpacker error)", pushRaced},
 
 		// Two refs in one push: the one that raced can still go through.
 		{" ! [remote rejected] main -> main (hook declined)\n ! [rejected]        dev -> dev (fetch first)", pushRaced},
@@ -612,6 +679,41 @@ func TestPushQuotesTheRemoteThatRefused(t *testing.T) {
 	}
 	if m, _ := fe.Details.(map[string]any); !strings.Contains(fmt.Sprint(m["stderr"]), "ask the owner") {
 		t.Errorf("details = %v; want all the remote said", fe.Details)
+	}
+}
+
+// A remote that cannot store what it is sent refuses every ref with git's
+// "unpacker error". No co-writer is behind that, so it is neither the race it
+// was read as nor a rule of the remote's, and the message has git's own line
+// on why the unpacking failed.
+func TestPushSaysTheRemoteCouldNotStoreIt(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a directory this user may not write")
+	}
+	git := gittest.GitOrSkip(t)
+	dir, origin := pushClone(t, git)
+	objects := filepath.Join(origin, "objects")
+	if err := os.Chmod(objects, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(objects, 0o755) })
+
+	r, err := Open(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := r.Head(context.Background())
+	pushErr := r.Push(context.Background(), "main", head, 0)
+	fe := core.AsError(pushErr)
+	if !errors.Is(pushErr, ErrRemoteUnpack) || errors.Is(pushErr, ErrNonFastForward) || errors.Is(pushErr, ErrRemoteRefused) ||
+		fe == nil || fe.Kind != core.KindGitFailed || fe.Retryable {
+		t.Fatalf("push = %+v; want ErrRemoteUnpack around a git-failed that is not retryable", pushErr)
+	}
+	if want := "git push: ! [remote rejected] " + head + " -> main (unpacker error); error: remote unpack failed: "; !strings.HasPrefix(fe.Msg, want) {
+		t.Errorf("message = %q\nwant it to begin %q", fe.Msg, want)
+	}
+	if m, _ := fe.Details.(map[string]any); m["command"] != CommandPush || !strings.Contains(fmt.Sprint(m["stderr"]), "unpacker error") {
+		t.Errorf("details = %v; want all that the push printed", fe.Details)
 	}
 }
 
