@@ -610,6 +610,15 @@ func (r *Repo) pullWrote(ctx context.Context, path, holds string, blobs []string
 	if slices.Contains(blobs, holds) {
 		return true
 	}
+	// The blob a commit would hold need not be the one git wrote the file from:
+	// under core.autocrlf the index says whether a CRLF is converted (fileBlobs).
+	// The file is git's when it is one of blobs as it is, or with its line ends
+	// converted and no index asked (t-x8t5's second review).
+	for _, args := range [][]string{{"hash-object", "--", path}, {"hash-object", "--no-filters", "--", path}} {
+		if out, _, err := runGit(ctx, r.git, r.top, args...); err == nil && slices.Contains(blobs, strings.TrimSpace(out)) {
+			return true
+		}
+	}
 	data, err := os.ReadFile(r.abs(path)) // #nosec G304 -- a path git named, under the toplevel
 	if err != nil {
 		return false
