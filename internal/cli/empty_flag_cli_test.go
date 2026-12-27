@@ -187,6 +187,40 @@ func TestSpaceAroundACommaIsDropped(t *testing.T) {
 	}
 }
 
+// A line break in a comma-separated value is refused on every such flag, in
+// quotes too: pflag's string slice reads the first line alone, so
+// `--add-label "$(command)"` added the first line of the output, dropped the
+// rest and exited 0. One at an end drops nothing, and is space like any other.
+func TestALineBreakInAListIsRefused(t *testing.T) {
+	eachFlag(newRootCmd(), func(path string, _ *cobra.Command, f *pflag.Flag) {
+		if f.Value.Type() != "stringSlice" {
+			return
+		}
+		for _, s := range []string{"a\nb", "a\r\nb", "a,\nb", "a\n\nb,c", "\"a\nb\",c"} {
+			fe := core.AsError(f.Value.Set(s))
+			if fe == nil || fe.Code != core.CodeValidation || fe.Msg != flagSpelling(f)+" was given more than one line; pass its values on one line, separated by commas" {
+				t.Errorf("%s --%s %q: want a validation error, got %+v", path, f.Name, s, fe)
+			}
+		}
+		if err := f.Value.Set("\na, b\r\n"); err != nil {
+			t.Errorf("%s --%s: a line break at an end: %v", path, f.Name, err)
+		}
+		if got, want := f.Value.(pflag.SliceValue).GetSlice(), []string{"a", "b"}; !slices.Equal(got, want) {
+			t.Errorf("%s --%s reads %q, want %q: a refused value left nothing", path, f.Name, got, want)
+		}
+	})
+
+	initStore(t)
+	id := addTask(t, "one")
+	fe, _ := runErr(t, "set", id, "--add-label", "a\nb")
+	if fe == nil || exitOf(fe) != 2 || fe.Kind != core.KindValidation || !strings.Contains(fe.Msg, "--add-label was given more than one line") {
+		t.Errorf("want validation (exit 2), got %+v", fe)
+	}
+	if got := mustRun(t, "--json", "show", id); !strings.Contains(got, `"labels": []`) {
+		t.Errorf("a refused set wrote the task:\n%s", got)
+	}
+}
+
 // What the refusal tells the caller to do has to exist: every entry of
 // emptyRemedies is about a flag some command has, and a --flag it offers is one
 // of that command's.
