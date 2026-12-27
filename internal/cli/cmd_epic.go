@@ -311,7 +311,7 @@ func newEpicLsCmd() *cobra.Command {
 	addFilterFlags(cmd, &f,
 		// A closed lane named here is listed without --all, which the canonical
 		// line (its example names task lanes) does not say.
-		wantUsage("lane", "filter by epic lane, a closed one too (OR; comma-separated or repeated --lane)"),
+		wantUsage("lane", usageEpicLane),
 		want("label"), want("repo"), want("limit"))
 	return cmd
 }
@@ -385,8 +385,9 @@ func newEpicShowCmd() *cobra.Command {
 
 // newEpicSearchCmd is `search` for epics, a command of its own rather than
 // rows mixed into `search`: tasks and epics are different entities (revisit
-// --epics' rule), search's --lane, -q and --archived mean nothing for an epic, and
-// its -e filters an epic's members, not the epics this read returns.
+// --epics' rule), search's -q and --archived mean nothing for an epic, its
+// --lane names task lanes, and its -e filters an epic's members, not the epics
+// this read returns.
 func newEpicSearchCmd() *cobra.Command {
 	var (
 		f          filterFlags
@@ -422,17 +423,19 @@ func newEpicSearchCmd() *cobra.Command {
 			"board's repo scope applies as on `epic ls` — a bare `epic search` reads\n" +
 			"this repo's epics, --all-repos reads the whole board, and a stderr note\n" +
 			"counts the hits the scope hid. -e reads only the epic it names, resolved as\n" +
-			"`epic show` resolves one; repeat it to read several.\n\n" +
+			"`epic show` resolves one; repeat it to read several. --lane reads only the\n" +
+			"epics in the epic lanes it names, as on `epic ls`.\n\n" +
 			"A second note counts the tasks that also hold the term, over the whole\n" +
-			"hot board under -l alone (`furrow search ... --all-repos`). -e, which names\n" +
-			"the epics the reader asks about, leaves it out. Neither `search` nor `epic\n" +
-			"search` reads an asset (a file `furrow attach` copied into\n" +
+			"hot board under -l alone (`furrow search ... --all-repos`). -e and --lane,\n" +
+			"which name the epics the reader asks about, leave it out. Neither `search`\n" +
+			"nor `epic search` reads an asset (a file `furrow attach` copied into\n" +
 			".furrow/bodies/assets/), even a text file, and no note counts one.",
 		Example: "  furrow epic search handover\n" +
 			"  furrow epic search --regex 'handover|hand-off' --all-repos   # both spellings, whole board\n" +
 			"  furrow epic search origin= --json                             # a meta key, as key=value\n" +
 			"  furrow epic search handover --all-matches                     # each hit's matches, under their headings\n" +
-			"  furrow epic search sync -e e-k3m9p                            # only that epic",
+			"  furrow epic search sync -e e-k3m9p                            # only that epic\n" +
+			"  furrow epic search sync --lane active                         # only the epics being worked",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
@@ -448,7 +451,7 @@ func newEpicSearchCmd() *cobra.Command {
 			if repo == "" {
 				repo = scope
 			}
-			o := app.EpicSearchOpts{Label: joinOrFilter(f.label), Repo: repo, Epics: f.epics, AllMatches: allMatches}
+			o := app.EpicSearchOpts{Lane: joinOrFilter(f.lane), Label: joinOrFilter(f.label), Repo: repo, Epics: f.epics, AllMatches: allMatches}
 			// One run answers the read and every note's count, so they load
 			// each store once and read each body once (t-rc81). Resolving -r
 			// before the run is a load of its own.
@@ -457,7 +460,7 @@ func newEpicSearchCmd() *cobra.Command {
 				return err
 			}
 			var tasks *count
-			if len(f.epics) == 0 { // -e names the epics the reader asks about
+			if len(f.epics) == 0 && len(f.lane) == 0 { // they name the epics the reader asks about
 				tasks = startEpicSearchTasks(run, o.Label)
 				defer tasks.wait()
 			}
@@ -465,7 +468,7 @@ func newEpicSearchCmd() *cobra.Command {
 			// second search.
 			matched, err := run.Epics(o)
 			if err != nil {
-				return err
+				return severalEpicsMiss(a, f.epics, err)
 			}
 			hits := matched
 			if f.limit > 0 && len(hits) > f.limit {
@@ -484,11 +487,38 @@ func newEpicSearchCmd() *cobra.Command {
 			return emitEpicSearch(hits, allMatches)
 		},
 	}
-	addFilterFlags(cmd, &f, want("label"), want("repo"), want("limit"), want("epics"))
+	addFilterFlags(cmd, &f,
+		wantUsage("lane", usageEpicLane), // an epic lane, as on epic ls
+		want("label"), want("repo"), want("limit"), want("epics"))
 	cmd.Flags().BoolVar(&regex, "regex", false, usageRegex)
 	cmd.Flags().BoolVar(&allMatches, "all-matches", false, usageAllMatches)
 	hintDashText(cmd, 0, "a term starting with '-' needs a `--` separator: furrow epic search -- \"<term>\"")
 	return cmd
+}
+
+// severalEpicsMiss is severalMiss for epic search's -e, which repeats: err, the
+// miss of one of refs, says so when that ref is a comma list.
+func severalEpicsMiss(a *app.App, refs []string, err error) error {
+	miss := core.AsError(err)
+	if miss == nil || miss.Kind != core.KindEpicNotFound {
+		return err
+	}
+	for _, ref := range refs {
+		vals := splitCSV([]string{ref})
+		if len(vals) < 2 {
+			continue
+		}
+		if _, rerr := a.ResolveEpic(ref); rerr == nil || rerr.Error() != err.Error() {
+			continue // a title that holds a comma, or another ref's miss
+		}
+		worded := *miss
+		worded.Msg += " — repeat -e to read several:"
+		for _, v := range vals {
+			worded.Msg += " -e " + core.ShellQuote(v)
+		}
+		return &worded
+	}
+	return err
 }
 
 func newEpicSetCmd() *cobra.Command {
@@ -526,8 +556,9 @@ func newEpicSetCmd() *cobra.Command {
 			"(`furrow set --help`): a key config.toml defines, a value of its type, and a\n" +
 			"key in both ends with the new value.\n\n" +
 			"--add-dep <epic> makes the epic wait on another: \"open this epic after that\n" +
-			"one closes\". --rm-dep drops the edge. Both repeat, the write is\n" +
-			"all-or-nothing, and each argument resolves like any epic reference\n" +
+			"one closes\". --rm-dep drops the edge. Both take several, comma-separated or\n" +
+			"repeated, so an epic with a comma or a quote in its title is named by id. The\n" +
+			"write is all-or-nothing, and each value resolves like any epic reference\n" +
 			"(`furrow epic --help` says in what order; --rm-dep also takes\n" +
 			"a dangling edge's literal id). An added dep must not be the epic itself,\n" +
 			"close a cycle, or leave an open epic, this one or any other, waiting on the\n" +
@@ -590,7 +621,7 @@ func newEpicSetCmd() *cobra.Command {
 			"so has no \"after\" (`epic move` refuses the reverse). Allowed on purpose:\n" +
 			"an active target (resolved at the\n" +
 			"close), several epics declaring the same successor (the first to close\n" +
-			"proposes it; a real join is B's --add-dep A1 --add-dep A2), and a standing target\n" +
+			"proposes it; a real join is B's --add-dep A1,A2), and a standing target\n" +
 			"(a permanent epic can be what opens next). --clear-successor drops the plan.\n" +
 			"--splice with --successor puts the named epic INTO the chain: when this\n" +
 			"epic already declares a successor S, the same write declares S on the\n" +
@@ -610,7 +641,7 @@ func newEpicSetCmd() *cobra.Command {
 			"  furrow epic set e-v0zdq --anchor 2026-11-28              # the day moved: preview every follower's old → new dates\n" +
 			"  furrow epic set e-v0zdq --anchor 2026-11-28 --yes        # apply, one write\n" +
 			"  furrow epic set e-v0zdq --clear-anchor                   # drop the day (followers keep their pointer, disclosed)\n" +
-			"  furrow epic set e-k3m9p --add-dep e-a1b2c --add-dep e-d4e5f   # open after both close, one write\n" +
+			"  furrow epic set e-k3m9p --add-dep e-a1b2c,e-d4e5f        # open after both close, one write\n" +
 			"  furrow epic set e-k3m9p --rm-dep e-a1b2c\n" +
 			"  furrow epic set e-k3m9p --successor e-a1b2c             # after this epic closes, propose that one\n" +
 			"  furrow epic set e-k3m9p --successor e-x7y8z --splice    # put an epic between this one and its successor, one write\n" +
@@ -703,10 +734,8 @@ func newEpicSetCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&rmMeta, "rm-meta", nil, rmMetaFlagUsage)
 	cmd.Flags().StringSliceVar(&addLabels, "add-label", nil, "add a label (repeatable; comma-separated)")
 	cmd.Flags().StringSliceVar(&rmLabels, "rm-label", nil, "remove a label (repeatable; comma-separated)")
-	// StringArray: an epic reference may be a title substring, and a title may
-	// carry a comma.
-	cmd.Flags().StringArrayVar(&addDeps, "add-dep", nil, "wait on this epic: open after it closes (an epic reference; repeatable)")
-	cmd.Flags().StringArrayVar(&rmDeps, "rm-dep", nil, "stop waiting on this epic (an epic reference, or a stored edge's literal id; repeatable)")
+	cmd.Flags().StringSliceVar(&addDeps, "add-dep", nil, "wait on this epic: open after it closes (an epic reference, by id when the title holds a comma or a quote; repeatable; comma-separated)")
+	cmd.Flags().StringSliceVar(&rmDeps, "rm-dep", nil, "stop waiting on this epic (as --add-dep, or a stored edge's literal id; repeatable; comma-separated)")
 	cmd.Flags().StringVar(&anchor, "anchor", "", "set or move the epic's calendar day (YYYY-MM-DD); a move shifts every follower's start and due by the day delta, previewed until --yes")
 	cmd.Flags().BoolVar(&clearAnchor, "clear-anchor", false, "drop the epic's day (followers keep their pointer and are disclosed)")
 	cmd.Flags().StringVar(&successor, "successor", "", "declare the epic to open after this one closes (an epic reference; epic done proposes it, and opens it only when --activate names it)")

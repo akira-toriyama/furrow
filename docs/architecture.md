@@ -470,7 +470,7 @@ or in the README, whose table is generated from this tree:
   CLI JSON uses the shards' encoding, null for each key they omit.
 - **Read filters resolve through one path.** Every filtering read (`ls`, `next`,
   `revisit`, `stats`, `search`) takes the same `-l`/`-r`/`-q`/`-e` (`--lane` all but
-  `next`/`revisit`, `-n` all but `stats`), and the
+  `next`, `-n` all but `stats`), and the
   batch mutators (`set`/`done`/`move`) take `-q` (with `--all-repos`) as a
   write-side selector resolved through that very path, so `ls --all -q …`
   previews exactly what the write would touch. `-r` is the scope control (`--all-repos` lifts the

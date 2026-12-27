@@ -32,6 +32,7 @@ func TestFilterFlagUsagesAreUniform(t *testing.T) {
 	overridden := map[string]bool{
 		"furrow ls/limit":    true, // top N of the --sort'ed set
 		"furrow next/epic":   true, // swaps the active-epic scope, not a member filter
+		"furrow brief/epic":  true, // next's -e, for brief's next band
 		"furrow brief/limit": true, // caps body-attached picks; next_total uncapped
 		"furrow stats/since": true, // adds the created/closed flow section
 		"furrow stats/until": true, // the flow window's other bound

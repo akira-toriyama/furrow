@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -54,6 +55,33 @@ func TestCLIRevisitJSONReasons(t *testing.T) {
 	}
 	if !codes[core.RevisitValueUnset] || !codes[core.RevisitEffortUnset] {
 		t.Errorf("expected value-unset + effort-unset, got %+v", got.Revisit)
+	}
+}
+
+// --lane keeps the flagged tasks of the lanes it names, a watched parked lane
+// included. A lane revisit never reads is exit 2, as on `next --lanes`: an empty
+// list would say that nothing in it needs a look.
+func TestCLIRevisitLane(t *testing.T) {
+	initStore(t)
+	inbox, ready := addTask(t, "in the inbox", "--lane", "inbox"), addTask(t, "ready", "--lane", "ready")
+	addTask(t, "backlog", "--lane", "backlog")
+	if got := qIDs2(t, "revisit", "--lane", "ready"); !slices.Equal(got, []string{ready}) {
+		t.Errorf("--lane ready = %v, want %s", got, ready)
+	}
+	if got := qIDs2(t, "revisit", "--lane", "inbox,ready"); !slices.Equal(got, []string{inbox, ready}) {
+		t.Errorf("--lane inbox,ready = %v, want %s then %s", got, inbox, ready)
+	}
+	if fe, _ := runErr(t, "revisit", "--lane", "nosuch,done"); fe == nil || fe.Kind != core.KindUnknownLane {
+		t.Errorf("an unknown lane is named first, got %+v", fe)
+	}
+	mustRun(t, "config", "set", "revisit.watch_lanes", "waiting")
+	mustRun(t, "revisit", "--lane", "waiting")
+	fe, _ := runErr(t, "revisit", "--lane", "done,ready,icebox,waiting")
+	if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "`furrow ls --lane done,icebox`") {
+		t.Fatalf("want exit 2 naming the lanes revisit does not read, got %+v", fe)
+	}
+	if slices.Contains(fe.Candidates, "done") || !slices.Contains(fe.Candidates, "waiting") || !slices.Contains(fe.Candidates, "ready") {
+		t.Errorf("candidates = %v, want the lanes revisit reads", fe.Candidates)
 	}
 }
 

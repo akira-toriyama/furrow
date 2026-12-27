@@ -359,7 +359,7 @@ func cloneIntp(p *int) *int {
 // filter into an OR-set: an empty filter (or one that trims to no tokens) is no
 // constraint; otherwise lane must equal one of the trimmed, non-empty tokens.
 // Unknown tokens are rejected upstream (validateLaneFilter, called by
-// List/Stats/Search), so
+// List/Stats/Search/Revisit), so
 // this membership pass never has to distinguish "unknown" from "no match".
 // Re-splitting per task is negligible at furrow's board scale.
 func matchAnyLane(filter, lane string) bool {
@@ -439,7 +439,7 @@ func (a *App) noDoneLane(id string) error {
 // validateLaneFilter checks each comma token of a --lane filter against the
 // configured lanes, returning unknownLaneErr on the first unknown token.
 // Empty/whitespace tokens are dropped (no constraint). Every read that exposes
-// --lane (ls, stats, search) calls this first, so
+// --lane (ls, stats, search, revisit) calls this first, so
 // this is its fail-fast guard: a lane is a closed vocabulary, so a typo'd --lane
 // must not silently return [] (clamp-don't-reject is a config-file policy, not
 // for an explicit CLI argument — that is symmetric with move/add). Labels stay

@@ -15,6 +15,10 @@ import (
 // existing reads' inner halves over ONE snapshot, so its answers can never
 // diverge from the commands it summarizes, nor from each other.
 type BriefData struct {
+	// Epic is the id of the one epic the read is of (-e), "" without the flag.
+	// Active then holds that epic alone, in whatever lane it is, because Next
+	// reads it whatever its lane.
+	Epic string
 	// Active is the epic(s) in the active lane for the scope — the focus Next scopes to,
 	// with the member roll-up. EpicsDeclared distinguishes the two empty cases a
 	// reader must tell apart: false = the board never declared an epic (the scope
@@ -30,7 +34,8 @@ type BriefData struct {
 	// active (plannedSuccessor): the declared successor that can simply be
 	// activated, or, where there is none, one that is all done and waits for its
 	// close (Reason, SuccessorAllDone). nil when an epic is active (the plan was
-	// taken, or the human chose otherwise) or when no declaration resolves to an
+	// taken, or the human chose otherwise), when the read names its epic (-e), or
+	// when no declaration resolves to an
 	// open, inactive epic with a free slot. The one line that lets a fresh session read "B
 	// opens after A" off the board after A closed, since `epic done`'s
 	// proposal is printed once and the closed epic leaves the default
@@ -114,7 +119,8 @@ type DelegatedItem struct {
 	EpicTitle string
 }
 
-// Brief assembles BriefData under the query's scope (repo/label). nextLimit
+// Brief assembles BriefData under the query's scope (repo/label/epic; an Epic
+// narrows every task band to its members, as `ls -e` does). nextLimit
 // caps how many next picks carry a body (0 = uncapped); NextTotal always
 // reports the uncapped count. staleDays feeds the revisit summary (0 disables
 // the stale signal, Revisit's contract).
@@ -260,15 +266,19 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 	}
 	lanes := a.EpicLanes()
 	var active []EpicItem
-	for _, it := range a.epicListIn(all, members, EpicQueryOpts{Repo: repoScope}) {
-		if it.Epic.IsActive(lanes) {
+	header := EpicQueryOpts{Repo: repoScope}
+	if o.Epic != "" {
+		header = EpicQueryOpts{All: true}
+	}
+	for _, it := range a.epicListIn(all, members, header) {
+		if it.Epic.ID == o.Epic || (o.Epic == "" && it.Epic.IsActive(lanes)) {
 			active = append(active, it)
 		}
 	}
 	var successor *ResolvedSuccessor
 	var planned time.Time
 	unheld := ""
-	if len(active) == 0 {
+	if len(active) == 0 && o.Epic == "" {
 		idle, _ := core.IdleRepoOf(repoScope, idx.Tasks, all, repos, a.Cfg.Terminal, a.noSlotLanes(), lanes)
 		if len(idle.Openable) == 0 {
 			_, unheld = a.idleAdvice(idle, nil)
@@ -293,6 +303,7 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 	}
 	return &BriefData{
 		OutsideNext:      outside,
+		Epic:             o.Epic,
 		Active:           active,
 		EpicsDeclared:    len(all) > 0,
 		Unheld:           unheld,

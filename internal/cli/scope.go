@@ -25,7 +25,7 @@ func repoScope(cmd *cobra.Command, a *app.App, flagRepo string) (scope, repo str
 	}
 	if cmd.Flags().Changed("repo") {
 		if repo, err = a.ResolveRepo(flagRepo); err != nil {
-			return "", "", err
+			return "", "", severalMiss(cmd, "repo", flagRepo, err)
 		}
 		return "", repo, nil
 	}
@@ -53,7 +53,7 @@ func scopedQuery(cmd *cobra.Command, a *app.App, flagLabel, flagRepo, flagEpic s
 	if flagEpic != "" {
 		id, err := a.ResolveEpic(flagEpic)
 		if err != nil {
-			return o, err
+			return o, severalMiss(cmd, "epic", flagEpic, err)
 		}
 		o.Epic = id
 	}
