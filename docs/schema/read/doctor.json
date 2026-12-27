@@ -92,7 +92,7 @@
         "required": ["severity","code","id","message"],
         "properties": {
           "severity": { "type": "string", "enum": ["error","warn","info"] },
-          "code": { "type": "string", "enum": ["board-ahead","board-behind","board-duplicate-path","board-mid-operation","board-missing","board-unreadable","dir-unresolved","env-override","env-override-broken","global-config-clamp","global-config-unreadable","no-boards","no-body-union-merge","schema-outdated","schema-too-new","scope-missing","scope-shadowed"] },
+          "code": { "type": "string", "enum": ["board-ahead","board-behind","board-duplicate-path","board-mid-operation","board-missing","board-unreadable","dir-unresolved","env-override","env-override-broken","global-config-clamp","global-config-unreadable","no-boards","no-body-union-merge","schema-outdated","schema-too-new","scope-missing","scope-shadowed","symlink-escape"] },
           "id": { "type": "string" },
           "message": { "type": "string" }
         }

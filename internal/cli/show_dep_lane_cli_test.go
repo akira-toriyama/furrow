@@ -190,15 +190,11 @@ func TestCLIShowReportsADanglingDepRatherThanDroppingIt(t *testing.T) {
 	}
 }
 
-// `show --archived` answers from the ARCHIVE SNAPSHOT ALONE, so it agrees with
-// `ls --archived` about the same task. Resolving dep edges across both stores
-// was built first and measured: with an archived task whose only dep was done
-// and still hot, `ls --archived` said blocked_by [that dep] while
-// `show --archived` said [], and the human block printed `deps: 1/1 done`
-// where the archive alone says 0/1. Two reads disagreeing about one task is the
-// defect this change exists to close, so `[?]` is the accepted cost — the
-// honest answer for a snapshot read (it
-// will not resolve an archived id at all).
+// An archived task's dep that is still on the board is named from there, and is
+// done when it is done there. Answered from the archive alone it was `[?]` and
+// in blocked_by for ever, and a reader of the JSON took a finished task for a
+// stuck one (t-ayjw). Every archived read says the same: show, ls, its tree and
+// -q is:blocked.
 func TestCLIShowArchivedAgreesWithLsArchived(t *testing.T) {
 	initStore(t)
 	hotDep := addTask(t, "still hot", "-r", "o/r")
@@ -212,11 +208,20 @@ func TestCLIShowArchivedAgreesWithLsArchived(t *testing.T) {
 	if out, code := run(t, "archive", retired, "--yes"); code != 0 {
 		t.Fatalf("archive exit %d:\n%s", code, out)
 	}
-	// The dep stays hot AND becomes done — the shape that split the two reads.
+	// While the dep is open, it is what the task still waits on.
+	if got := mustRun(t, "ls", "--archived", "-q", "is:blocked", "--json"); !strings.Contains(got, retired) {
+		t.Errorf("a dep open on the board blocks the archived task:\n%s", got)
+	}
+	if got := mustRun(t, "show", retired, "--archived"); !strings.Contains(got, "deps:     0/1 done\n  "+hotDep+"  [inbox]  still hot\n") {
+		t.Errorf("the open dep is named with its lane on the board:\n%s", got)
+	}
+
 	if out, code := run(t, "set", hotDep, "--lane", "done"); code != 0 {
 		t.Fatalf("set dep done exit %d:\n%s", code, out)
 	}
-
+	if got := mustRun(t, "ls", "--archived", "-q", "is:blocked", "--json"); strings.Contains(got, retired) {
+		t.Errorf("a dep done on the board blocks nothing:\n%s", got)
+	}
 	type facts struct {
 		ID         string   `json:"id"`
 		Actionable bool     `json:"actionable"`
@@ -252,18 +257,37 @@ func TestCLIShowArchivedAgreesWithLsArchived(t *testing.T) {
 		t.Errorf("show --archived and ls --archived disagree about %s: show %+v vs ls %+v", retired, got, *want)
 	}
 
-	// And the human block's tally is the same answer, not a second one: the dep
-	// is outside this snapshot, so it is unresolved and unsatisfied.
-	human, _ := run(t, "show", retired, "--archived")
-	if !strings.Contains(human, "deps:     0/1 done\n") {
-		t.Errorf("the tally counts from the archive snapshot, like blocked_by:\n%s", human)
+	var tree []struct {
+		Tasks []facts `json:"tasks"`
 	}
-	if !strings.Contains(human, "  "+hotDep+"  [?]  \n") {
-		t.Errorf("a dep outside the snapshot reads [?]:\n%s", human)
+	treeOut := mustRun(t, "ls", "--archived", "--tree", "--json")
+	if err := json.Unmarshal([]byte(treeOut), &tree); err != nil {
+		t.Fatalf("parse ls --archived --tree: %v\n%s", err, treeOut)
+	}
+	if len(tree) != 1 || len(tree[0].Tasks) != 1 || !slices.Equal(tree[0].Tasks[0].BlockedBy, want.BlockedBy) {
+		t.Errorf("the tree's row and the flat one disagree about %s: %+v vs %+v", retired, tree, *want)
+	}
+	if len(got.BlockedBy) != 0 {
+		t.Errorf("blocked_by = %v, want [] once the dep is done on the board", got.BlockedBy)
+	}
+
+	// And the human block's tally is the same answer, not a second one.
+	human, _ := run(t, "show", retired, "--archived")
+	if !strings.Contains(human, "deps:     1/1 done\n  "+hotDep+"  [done]  still hot\n") {
+		t.Errorf("the dep is named and counted as the board has it:\n%s", human)
 	}
 	// A live id is still NOT findable through --archived.
 	if _, code := run(t, "show", hotDep, "--archived"); code == 0 {
 		t.Errorf("--archived must not hand back a live task")
+	}
+
+	// `[?]` is left for an id that neither store holds.
+	// `rm --force` would sever the edge, so the shard goes by hand.
+	if err := os.Remove(filepath.Join(os.Getenv(app.EnvDir), "tasks", hotDep+".json")); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustRun(t, "show", retired, "--archived"); !strings.Contains(got, "deps:     0/1 done\n  "+hotDep+"  [?]") {
+		t.Errorf("a dep no store holds reads [?]:\n%s", got)
 	}
 }
 

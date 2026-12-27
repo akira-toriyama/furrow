@@ -130,7 +130,9 @@ type BoardVocab struct {
 //
 // Writable is the pre-flight's one key: false means a write to this store
 // from here is refused, whoever retries it. The layout is one reason
-// (SchemaState says which side is stale). A worktree copy is the other: in
+// (SchemaState says which side is stale). A symbolic link out of the store that
+// halts its writes is another (LinkErr, App.haltingLink). A worktree copy is the
+// third: in
 // one, `board` (BoardInfo.CopyOf) and `doctor`'s row for the store the walk
 // reached answer false on a current layout. A configured entry cannot meet a
 // copy — the store it lists is the configured board itself.
@@ -142,14 +144,16 @@ type SchemaTriple struct {
 	SchemaVersion       int    `json:"schema_version"`        // the declared layout of the store SchemaState is about (0 = absent or unreadable)
 	BinarySchemaVersion int    `json:"binary_schema_version"` // the layout this furrow writes
 	SchemaState         string `json:"schema_state"`          // current|outdated|too-new|unreadable
-	Writable            bool   `json:"writable"`              // the board's own store is on this layout, and is not a worktree copy
+	Writable            bool   `json:"writable"`              // the board's own store is on this layout, no link out of it halts its writes, and it is not a worktree copy
 
 	// For the human lines, which must not word a refusal a second time: the
 	// error a command that loads the store at fault ends with (nil when
 	// current, or when nothing is on disk), and whether that store is archive/
-	// with the board's own in order.
+	// with the board's own in order. LinkErr is the refusal of the link
+	// that halts the writes of the board's own store.
 	SchemaErr   error `json:"-"`
 	ArchiveOnly bool  `json:"-"`
+	LinkErr     error `json:"-"`
 }
 
 // Board layouts — the LAYOUT axis. It is NOT a config key and must not become

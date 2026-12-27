@@ -221,3 +221,16 @@ func TestConfigInitSaysWhatItWrote(t *testing.T) {
 		t.Errorf("a placeholder reports no value and no note:\n%s\n%s", js, se)
 	}
 }
+
+// A FURROW_DIR alone — CI, a throwaway board — is a whole setup: doctor passes.
+// It warned that no [[board]] is configured, and exited 1 (t-ayjw).
+func TestDoctorCLIFurrowDirAloneIsHealthy(t *testing.T) {
+	initStore(t)
+	t.Setenv(app.EnvBoard, "")
+	testutil.ConfigHome(t)
+	t.Chdir(t.TempDir())
+	got, code := run(t, "doctor")
+	if code != 0 || !strings.Contains(got, "info   no-boards") || !strings.Contains(got, "none is needed while FURROW_DIR is set") {
+		t.Errorf("want exit 0 and no-boards as a note (exit %d):\n%s", code, got)
+	}
+}

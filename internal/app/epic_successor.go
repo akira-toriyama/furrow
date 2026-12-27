@@ -145,12 +145,24 @@ func (s *ResolvedSuccessor) Proposed() bool {
 // about, which the computed previous answers for. Every repo when nothing is
 // proposed. derived is every epic's repos; a plan covers the repos its epic
 // BELONGS to (core.EpicRepos.Member), the set the closed epic's own repos are
-// told by.
+// told by — or all of them while it belongs to none (followsDeclarer).
 func (s *ResolvedSuccessor) uncoveredRepos(repos []string, derived map[string]core.EpicRepos) []string {
-	if !s.Proposed() {
+	switch {
+	case !s.Proposed():
 		return repos
+	case s.followsDeclarer(derived):
+		return nil
 	}
 	return ReposOutside(repos, derived[s.ID].Member)
+}
+
+// followsDeclarer reports whether the epic s names belongs to no repo yet, and
+// so is taken to belong where the epic that declared it does. An epic's repos
+// are its tasks', and a plan written ahead often has none: judged by its own
+// repos alone, it was in no repo's `brief` or `next`, which then asked for a
+// task under some epic of the reader's choice (t-ayjw).
+func (s *ResolvedSuccessor) followsDeclarer(derived map[string]core.EpicRepos) bool {
+	return len(derived[s.ID].Member) == 0
 }
 
 // ReposOutside is the subset of repos (the closed epic's) outside covers, the
@@ -177,20 +189,22 @@ func (r *EpicsRead) UncoveredRepos(s *ResolvedSuccessor, repos []string) []strin
 }
 
 // SuccessorSpans reports whether the epic s names belongs to one of repos:
-// whether the plan speaks for any of those freed repos at all. A nil
-// suggestion and a missing epic span none.
+// whether the plan speaks for any of those freed repos at all. repos are the
+// declarer's own, so one that belongs to none yet (followsDeclarer) spans them.
+// A nil suggestion and a missing epic span none.
 func (r *EpicsRead) SuccessorSpans(s *ResolvedSuccessor, repos []string) bool {
-	if s == nil || !r.ok {
+	if s == nil || !r.ok || core.EpicsByID(r.epics)[s.ID] == nil {
 		return false
 	}
-	return core.EpicsByID(r.epics)[s.ID] != nil && anyRepoMatch(r.members.repos[s.ID].Member, repos)
+	return s.followsDeclarer(r.members.repos) || anyRepoMatch(r.members.repos[s.ID].Member, repos)
 }
 
 // plannedSuccessor is brief's "nothing active, but a plan says what opens
 // next": among the closed epics in the repo scope ("" = board-wide) whose
 // declaration resolves to a plain proposal serving that scope, the most
 // recently closed one's successor — the latest decision wins, a same-instant
-// tie to the smaller declarer id. Where no plan can be taken, it is the same
+// tie to the smaller declarer id. A successor with no repo of its own yet serves
+// its declarer's (followsDeclarer). Where no plan can be taken, it is the same
 // answer among those that resolve to an all-done epic (SuccessorAllDone), whose
 // close is what brings the next plan out. It returns the proposal and when its
 // declarer (DeclaredBy) closed; nil when there is neither.
@@ -229,7 +243,10 @@ func (a *App) plannedSuccessor(epics []core.Epic, members epicMembers, repo stri
 		// The proposal must serve THIS scope: a declarer spanning two repos
 		// whose successor belongs to only one of them left the other repo's
 		// brief naming an epic that is none of its own.
-		if s == nil || s.Reason != "" && s.Reason != SuccessorAllDone || !serves(members.repos[s.ID].Member) {
+		if s == nil || s.Reason != "" && s.Reason != SuccessorAllDone {
+			continue
+		}
+		if !s.followsDeclarer(members.repos) && !serves(members.repos[s.ID].Member) {
 			continue
 		}
 		var at time.Time

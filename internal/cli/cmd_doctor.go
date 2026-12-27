@@ -26,11 +26,16 @@ func newDoctorCmd() *cobra.Command {
 			"    (none = the classic half-set-up machine: furrow and even the board are\n" +
 			"    installed, but every checkout resolves to nothing — exit 2 at the moment\n" +
 			"    of use, naming nothing; doctor names it and hands over the fix; where\n" +
-			"    cwd resolves by its own .furrow or pointer it needs none — info)\n" +
+			"    cwd resolves by its own .furrow or pointer, or FURROW_DIR names a\n" +
+			"    board, it needs none — info)\n" +
 			"  - every board is on disk and on this binary's schema\n" +
 			"    (schema-outdated -> `furrow upgrade`; schema-too-new -> update furrow),\n" +
 			"    and its config.toml, task shards and epic shards load, those of archive/\n" +
 			"    too (board-unreadable names the file that does not)\n" +
+			"  - no shard, body, attached file or .local/ of a board is a symbolic link\n" +
+			"    that leads out of it (symlink-escape names each: the kind of the\n" +
+			"    refusal a command meets there). One at tasks/, epics/, bodies/, .local/\n" +
+			"    or a task shard halts writes across the board, and `writable` is false\n" +
 			"  - every scope directory exists\n" +
 			"  - a git-backed board's freshness vs its upstream, from LOCAL knowledge\n" +
 			"    only (as of the last fetch): behind warns \"sync before reading\", ahead\n" +

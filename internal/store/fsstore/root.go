@@ -298,6 +298,83 @@ func (t *tree) leaves(name string, err error) error {
 	}
 }
 
+// LinksOut returns the refusal that waits at each symbolic link out of the
+// store: one of the directories that hold its shards, bodies and assets, or a
+// file in one that the store opens. It is for a caller that must say so before
+// a read or a write meets one. It opens no file, and what it cannot list, it
+// leaves to the call that will read it.
+func (s *Store) LinksOut() []*core.Error {
+	t, err := s.open()
+	if err != nil {
+		if ce := core.AsError(err); ce != nil {
+			return []*core.Error{ce}
+		}
+		return nil
+	}
+	defer t.close()
+	out := t.linksOut(core.TaskShards.Dir, isShard)
+	out = append(out, t.linksOut(core.EpicShards.Dir, isShard)...)
+	bodies := t.linksOut(bodiesDir, func(name string) bool { return strings.HasSuffix(name, ".md") })
+	out = append(out, bodies...)
+	if len(bodies) > 0 && bodies[0].Subject == join(t.in, bodiesDir) {
+		return out // bodies/ itself: its assets/ would name the same link again
+	}
+	return append(out, t.linksOut(assetsDir, func(string) bool { return true })...)
+}
+
+// HaltingLink returns the refusal of the first link out of the store that halts
+// more than what is behind it, nil when there is none: a directory of its shards
+// or its bodies, or a task shard, which every read and write of a task loads. A
+// link at an epic shard, a body or an attached file halts only the commands that
+// open it. It lists tasks/ alone, for a caller that runs before every job.
+func (s *Store) HaltingLink() *core.Error {
+	t, err := s.open()
+	if err != nil {
+		return core.AsError(err)
+	}
+	defer t.close()
+	for _, dir := range []string{core.EpicShards.Dir, bodiesDir} {
+		if _, err := t.stat(dir); core.AsError(err) != nil {
+			return core.AsError(err)
+		}
+	}
+	if links := t.linksOut(core.TaskShards.Dir, isShard); len(links) > 0 {
+		return links[0]
+	}
+	return nil
+}
+
+func isShard(name string) bool { return strings.HasSuffix(name, ".json") }
+
+// LinksOutIn is LinksOut for name, a directory under dir that no Store holds.
+func LinksOutIn(dir, name string) []*core.Error {
+	t, err := openIn(dir)
+	if err != nil {
+		return nil
+	}
+	defer t.close()
+	return t.linksOut(name, func(string) bool { return true })
+}
+
+// linksOut is the refusal of the directory dir when it leaves t, else of each
+// link in it that does, in name order, among the names opens accepts.
+func (t *tree) linksOut(dir string, opens func(name string) bool) []*core.Error {
+	entries, err := t.readDir(dir)
+	if ce := core.AsError(err); ce != nil {
+		return []*core.Error{ce}
+	}
+	var out []*core.Error
+	for _, e := range entries {
+		if e.Type()&os.ModeSymlink == 0 || !opens(e.Name()) {
+			continue
+		}
+		if _, err := t.stat(join(dir, e.Name())); core.AsError(err) != nil {
+			out = append(out, core.AsError(err))
+		}
+	}
+	return out
+}
+
 // pathEscapes is the text of the error an os.Root returns for a name that
 // leaves it. The os package does not export the value, so the text is what
 // there is to compare; TestALinkOutOfTheStoreIsRefused fails if it changes.

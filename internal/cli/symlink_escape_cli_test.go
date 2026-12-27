@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -334,5 +335,119 @@ func TestInitRefusesAGitattributesThatLinksOut(t *testing.T) {
 	mustHold(t, secret, outsideSecret+"\n")
 	if _, err := os.Lstat(filepath.Join(dir, "config.toml")); !os.IsNotExist(err) {
 		t.Errorf("the refused init wrote config.toml (%v)", err)
+	}
+}
+
+// doctor names each link out of the board before a command meets one. Where the
+// link halts more than what is behind it, `writable` is false, in `board` too: a
+// caller asks them whether it may write, and both said yes on a board that
+// refused every write (t-ayjw). Where it does not — one body, one file, one epic
+// shard, or anything in archive/ — `writable` stays true, and the lane move that
+// sync-task-lane.yml makes after asking lands.
+func TestDoctorAndBoardReportALinkOutOfTheBoard(t *testing.T) {
+	type report struct {
+		Healthy bool `json:"healthy"`
+		Boards  []struct {
+			Writable bool `json:"writable"`
+		} `json:"boards"`
+		Problems []struct {
+			Severity string `json:"severity"`
+			Code     string `json:"code"`
+			Message  string `json:"message"`
+		} `json:"problems"`
+	}
+	const id, epic, old = "t-0001", "e-0001", "t-0002"
+	for _, c := range []struct {
+		link, target string
+		code         string
+		writable     bool
+	}{
+		{".local", "../outdir", "symlink-escape", false},
+		{".local/unfinished-write", "../../outside.txt", "symlink-escape", false},
+		{".local/unfinished-pull", "../../outside.txt", "symlink-escape", false},
+		{".local/stranded-stash", "../../outside.txt", "symlink-escape", false},
+		{".local/touched-bodies", "../../outside.txt", "symlink-escape", true},
+		{"tasks", "../outdir", "symlink-escape", false},
+		{"tasks/" + id + ".json", "../../outside.txt", "symlink-escape", false},
+		{"epics", "../outdir", "symlink-escape", false},
+		{"epics/" + epic + ".json", "../../outside.txt", "symlink-escape", true},
+		{"bodies", "../outdir", "symlink-escape", false},
+		{"bodies/" + id + ".md", "../../outside.txt", "symlink-escape", true},
+		{"bodies/assets", "../../outdir", "symlink-escape", true},
+		{"bodies/assets/" + id + "-a.png", "../../../outside.txt", "symlink-escape", true},
+		{"config.toml", "../outside.txt", "board-unreadable", false},
+		{"meta.json", "../outside.txt", "board-unreadable", false},
+		{"archive", "../outdir", "board-unreadable", true},
+		{"archive/tasks/" + old + ".json", "../../../outside.txt", "symlink-escape", true},
+		{"archive/bodies/" + old + ".md", "../../../outside.txt", "symlink-escape", true},
+	} {
+		t.Run(strings.ReplaceAll(c.link, "/", " "), func(t *testing.T) {
+			initStore(t)
+			testutil.ConfigHome(t)
+			retired := addTask(t, "retired", "--lane", "ready")
+			mustRun(t, "done", retired)
+			mustRun(t, "archive", retired, "--yes")
+			live := addTask(t, "one", "--lane", "ready")
+			secret, _ := outsideOfBoard(t)
+			plantLink(t, c.link, c.target)
+
+			_, stdout, stderr := execCLI(t, "", "doctor", "--json")
+			var r report
+			if err := json.Unmarshal([]byte(stdout), &r); err != nil {
+				t.Fatalf("doctor --json: %v\n%s%s", err, stdout, stderr)
+			}
+			at := filepath.Join(os.Getenv(app.EnvDir), filepath.FromSlash(c.link))
+			named := 0
+			for _, p := range r.Problems {
+				if p.Severity != app.SevInfo && strings.Contains(p.Message, at+" leads out of ") {
+					named++
+					if p.Severity != core.SevError || p.Code != c.code {
+						t.Errorf("the link is %s %s, want error %s", p.Severity, p.Code, c.code)
+					}
+				}
+			}
+			if named != 1 || r.Healthy {
+				t.Errorf("doctor names the link %d times (healthy=%v), want once:\n%s", named, r.Healthy, stdout)
+			}
+			if len(r.Boards) != 1 || r.Boards[0].Writable != c.writable {
+				t.Errorf("doctor's writable: %+v, want %v", r.Boards, c.writable)
+			}
+			mustHold(t, secret, outsideSecret+"\n")
+
+			if c.link == "config.toml" {
+				return // no command opens this board, `board` included
+			}
+			var b struct {
+				Writable bool `json:"writable"`
+			}
+			if err := json.Unmarshal([]byte(mustRun(t, "board", "--json")), &b); err != nil || b.Writable != c.writable {
+				t.Errorf("board's writable = %v (%v), want %v", b.Writable, err, c.writable)
+			}
+			if human := mustRun(t, "board"); c.code == "symlink-escape" && !c.writable && !strings.Contains(human, "not writable: "+at+" leads out of ") {
+				t.Errorf("board must say why it is not writable:\n%s", human)
+			}
+			if c.writable {
+				mustRun(t, "move", live, "in-progress")
+			}
+		})
+	}
+}
+
+// A link that stays inside the board is one furrow follows, and a file furrow
+// does not open is none of its business: neither is a finding.
+func TestDoctorPassesALinkFurrowNeverMeetsOrFollows(t *testing.T) {
+	initStore(t)
+	testutil.ConfigHome(t)
+	id := addTask(t, "one", "--lane", "ready")
+	outsideOfBoard(t)
+	body := filepath.Join(os.Getenv(app.EnvDir), "bodies", id+".md")
+	if err := os.Rename(body, filepath.Join(filepath.Dir(body), "real.txt")); err != nil {
+		t.Fatal(err)
+	}
+	plantLink(t, "bodies/"+id+".md", "real.txt")
+	plantLink(t, "bodies/README.txt", "../../outside.txt")
+	plantLink(t, "tasks/README.md", "../../outside.txt")
+	if got, code := run(t, "doctor"); code != 0 || strings.Contains(got, "symlink-escape") || !strings.Contains(got, "writable: true") {
+		t.Errorf("want a healthy, writable board (exit %d):\n%s", code, got)
 	}
 }
