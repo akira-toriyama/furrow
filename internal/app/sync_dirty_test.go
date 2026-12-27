@@ -564,6 +564,85 @@ func archiveWith(t *testing.T, a *App, id, note string) {
 	}
 }
 
+// assertPlainSyncFirst fails unless msg, a pull-only sync's over untracked files
+// of furrow's own, names the plain sync before the move, and no delete.
+func assertPlainSyncFirst(t *testing.T, msg string) {
+	t.Helper()
+	plain, move := strings.Index(msg, "Run `furrow sync` without --pull-only"), strings.Index(msg, "out of the working tree")
+	if plain < 0 || move < plain || strings.Contains(msg, "delete") {
+		t.Errorf("the message must name the plain sync first, then the move, and no delete: %s", msg)
+	}
+}
+
+// The body and the shard of a task both clones unarchived are untracked here,
+// where upstream has them, and a --pull-only sync leaves them to git as it does
+// an attached file. The message told the operator to move them out of the
+// working tree or delete them, and the plain sync it did not name merges them.
+func TestSyncPullOnlyNamesThePlainSyncOverATaskBothClonesUnarchived(t *testing.T) {
+	t.Parallel()
+	_, cloneA, cloneB, id, t1, t2 := mergeClones(t)
+	archiveWith(t, boardAt(t, cloneA, t1), id, "done")
+	syncBodies(t, cloneA)
+	syncBodies(t, cloneB)
+	for clone, at := range map[string]time.Time{cloneA: t1, cloneB: t2} {
+		if _, err := boardAt(t, clone, at.Add(time.Hour)).Unarchive([]string{id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	syncBodies(t, cloneA, id)
+
+	p, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{PullOnly: true})
+	fe := core.AsError(err)
+	if fe == nil || fe.Kind != core.KindGitFailed || !strings.Contains(fe.Msg, "bodies/"+id+".md") || p.Pulled {
+		t.Fatalf("Sync --pull-only = %+v, %v; want git-failed that names the body", p, err)
+	}
+	assertPlainSyncFirst(t, fe.Msg)
+	if p, _ := syncBodies(t, cloneB, id); !p.Complete {
+		t.Fatalf("plain sync = %+v; want it complete", p)
+	}
+}
+
+// A file that is not furrow's stays in the way of the plain sync too, so it is
+// to be moved first, and the message keeps the two apart. Alone, it gets the
+// words a plain sync has for it.
+func TestSyncPullOnlySaysWhichUntrackedFileToMove(t *testing.T) {
+	t.Parallel()
+	for name, attached := range map[string]bool{"beside an attached file": true, "alone": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			git, cloneA, cloneB, id, t1, t2 := mergeClones(t)
+			asset := ""
+			if attached {
+				for clone, at := range map[string]time.Time{cloneA: t1, cloneB: t2} {
+					att, err := boardAt(t, clone, at).Attach(id, "shot.txt", []byte(clone))
+					if err != nil {
+						t.Fatal(err)
+					}
+					asset = DirName + "/bodies/assets/" + att.Name
+				}
+			}
+			writeFiles(t, cloneA, map[string]string{"notes.md": "A's\n"})
+			writeFiles(t, cloneB, map[string]string{"notes.md": "B's\n"})
+			gittest.RunGit(t, git, cloneA, "add", "-A")
+			gittest.RunGit(t, git, cloneA, "commit", "-qm", "a file and the board")
+			gittest.RunGit(t, git, cloneA, "push", "-q")
+
+			_, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{PullOnly: true})
+			fe := core.AsError(err)
+			if fe == nil || fe.Kind != core.KindGitFailed {
+				t.Fatalf("Sync --pull-only = %v; want git-failed", err)
+			}
+			want := "Move it out of the working tree (or delete it), then re-run furrow sync"
+			if attached {
+				want = "Move notes.md out of the working tree (or delete it), then re-run furrow sync without --pull-only: that commits " + asset + " before the pull"
+			}
+			if !strings.Contains(fe.Msg, want) {
+				t.Errorf("message = %s\nwant it to say %q", fe.Msg, want)
+			}
+		})
+	}
+}
+
 // A file both clones attached to one task under one name is untracked here,
 // where upstream has a file. The rebase keeps both, this checkout's under a
 // second name, and writes that name into the link of the body its commit
@@ -597,6 +676,7 @@ func TestSyncPullOnlyHoldsNoAttachedFileOfATaskOnTheBoard(t *testing.T) {
 	if fe == nil || fe.Kind != core.KindGitFailed || !strings.Contains(fe.Msg, asset) || p.Pulled {
 		t.Fatalf("Sync --pull-only = %+v, %v; want git-failed that names %s", p, err, asset)
 	}
+	assertPlainSyncFirst(t, fe.Msg)
 	assertNothingBegun(t, git, cloneB, head)
 	assertNoPullRecord(t, cloneB)
 	if after := gittest.RunGit(t, git, cloneB, "status", "--porcelain", "-uall"); after != before {

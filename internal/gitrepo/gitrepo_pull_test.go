@@ -306,6 +306,16 @@ func TestRebaseUpstreamCarriesTheUntrackedFilesInItsWay(t *testing.T) {
 	if got := UntrackedInTheWay(err); !reflect.DeepEqual(got, []string{"upstream.txt"}) {
 		t.Errorf("UntrackedInTheWay = %v; want upstream.txt", got)
 	}
+	reworded := UntrackedWayOn(err, "Do that")
+	if fe := core.AsError(reworded); fe == nil || fe.Kind != core.KindGitFailed || !strings.HasSuffix(fe.Msg, "nothing was rebased. Do that") {
+		t.Errorf("UntrackedWayOn = %v; want the same failure with the other way on", reworded)
+	}
+	if got := UntrackedInTheWay(reworded); !reflect.DeepEqual(got, []string{"upstream.txt"}) {
+		t.Errorf("UntrackedInTheWay after UntrackedWayOn = %v; want upstream.txt", got)
+	}
+	if plain := errors.New("plain"); UntrackedWayOn(plain, "Do that") != plain || UntrackedWayOn(nil, "Do that") != nil {
+		t.Error("UntrackedWayOn must leave any other failure as it is")
+	}
 	for _, other := range []error{nil, errors.New("plain"), gitFailed("git rebase: anything else"), ErrTransientRace} {
 		if got := UntrackedInTheWay(other); got != nil {
 			t.Errorf("UntrackedInTheWay(%v) = %v; want none", other, got)

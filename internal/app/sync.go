@@ -192,7 +192,7 @@ func interruptError(err error, ctxErr error) error {
 // see nothingToPush). Between the fetch and the rebase
 // a read-only check refuses a forked series (refuseSeriesFork): the one
 // sync-conflict that aborts nothing, because nothing was started.
-// It is a thin git wrapper by design — no daemon, no sync server (see
+// It runs only when it is called: no daemon and no sync server, by design (see
 // docs/non-goals.md).
 //
 // opts.PullOnly keeps the middle step alone: the pre-flights, the fetch and
@@ -1453,7 +1453,7 @@ func (s *syncRun) rebase(before map[string]bool) error {
 // rebaseFrom is the rebase itself, from mine: the ends it begins with.
 func (s *syncRun) rebaseFrom(before map[string]bool, mine gitrepo.RebaseEnds) error {
 	ctx, r := s.ctx, s.r
-	if err := r.RebaseUpstream(ctx, s.upstream); err != nil {
+	if err := s.plainSyncFirst(r.RebaseUpstream(ctx, s.upstream)); err != nil {
 		if errors.Is(err, gitrepo.ErrRebaseAlreadyInProgress) {
 			return rebaseBusy(r.Toplevel())
 		}
@@ -1478,6 +1478,38 @@ func (s *syncRun) rebaseFrom(before map[string]bool, mine gitrepo.RebaseEnds) er
 	}
 	s.pulled(before)
 	return nil
+}
+
+// plainSyncFirst is err, RebaseUpstream's, with the plain sync as the way on
+// where a pull-only sync met untracked files of furrow's own: the ones a plain
+// sync commits unnamed (partitionSync). Once committed, such a file meets
+// upstream's in the rebase, which keeps both sides' or reports a conflict. The
+// way on git's refusal has for any other file, move it away or delete it, put
+// upstream's attachment in the place of this checkout's own (t-x8t5's review).
+func (s *syncRun) plainSyncFirst(err error) error {
+	files := gitrepo.UntrackedInTheWay(err)
+	if !s.pullOnly || len(files) == 0 {
+		return err
+	}
+	changes := make([]gitrepo.Change, len(files))
+	for i, f := range files {
+		changes[i] = gitrepo.Change{Path: f, Untracked: true}
+	}
+	own, _, _, _ := partitionSync(s.spec, changes, SyncOpts{})
+	if len(own) == 0 {
+		return err
+	}
+	others := slices.DeleteFunc(slices.Clone(files), func(f string) bool { return slices.Contains(own, f) })
+	if len(others) > 0 {
+		it := itOrThem(len(others))
+		return gitrepo.UntrackedWayOn(err, fmt.Sprintf("Move %s out of the working tree (or delete %s), then re-run furrow sync "+
+			"without --pull-only: that commits %s before the pull, which then loses neither side's",
+			strings.Join(others, ", "), it, strings.Join(own, ", ")))
+	}
+	it := itOrThem(len(own))
+	return gitrepo.UntrackedWayOn(err, fmt.Sprintf("Run `furrow sync` without --pull-only: that commits %s before the pull, which "+
+		"then loses neither side's. To publish nothing yet, move %s out of the working tree and keep %s, then re-run "+
+		"furrow sync --pull-only", it, it, it))
 }
 
 // refuseSeriesFork stops the pull between its fetch and its rebase when this
@@ -1770,6 +1802,9 @@ func (s *syncRun) upgradeArrived() bool {
 // are modified, the ones furrow wrote included: the ones the operator could
 // have meant.
 func (a *App) guardBodyIDs(spec string, changes []gitrepo.Change, ids []string) error {
+	if err := requireNonBlank("", "--include-body", ids); err != nil {
+		return err
+	}
 	idx, err := a.load()
 	if err != nil {
 		return err
