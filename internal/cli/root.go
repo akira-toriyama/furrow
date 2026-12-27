@@ -536,8 +536,9 @@ func newRootCmd() *cobra.Command {
 			"needs nothing in .local/ (this checkout's own records), and takes a link\n" +
 			"there for no record.\n" +
 			"\n" +
-			"Layout version: a furrow reads and writes only a board on its own layout,\n" +
-			"and an ordinary write never raises a board's version. Only `furrow upgrade`\n" +
+			"Layout version: a furrow reads and writes only a board on its own layout\n" +
+			"(`furrow config set` alone edits the config.toml of a board on another), and\n" +
+			"an ordinary write never raises a board's version. Only `furrow upgrade`\n" +
 			"does, and that is a flag day — afterwards no older furrow, pinned CI\n" +
 			"included, can use the board: read `furrow upgrade --help` before running\n" +
 			"it. Three kinds say which side is stale; branch on the kind, not the exit\n" +

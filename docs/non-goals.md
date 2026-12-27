@@ -53,7 +53,7 @@ commits to the repo and diffs cleanly as plain text" — not "talks to the GitHu
 API."
 
 The boundary, stated once: the two GitHub touchpoints that **do** exist are
-deliberately not API integrations. `furrow sync` is a **thin git wrapper**
+deliberately not API integrations. `furrow sync` talks only to git
 (git is the transport — see *No sync daemon* below), and the task-lane
 GitHub Actions workflow is **PR-event → tracker-board reflection**: it runs
 `furrow apply` over the PR's own text to update the board *in the tracker repo it checks out*,
@@ -64,7 +64,7 @@ calling no Issues/Projects API and mirroring no external state.
 ## What the tracker does not do
 
 ### No sync daemon / server
-Multi-machine use is `furrow sync` — a **thin git wrapper** (scoped
+Multi-machine use is `furrow sync` — one command over git (scoped
 auto-commit, fetch + rebase, push; steps and failure modes:
 `furrow sync --help` and README's
 [Multi-machine: `furrow sync`](../README.md#multi-machine-furrow-sync)) that the
@@ -86,7 +86,7 @@ Pushing the pull-read to a schedule is the OS's job — see
 [scheduling.md](scheduling.md), Recipe 5.
 
 ### No recurrence on a CLOCK
-A task **can** recur (`--repeat`, layout v10), but only a `furrow done`
+A task **can** recur (`--repeat`, schema v10), but only a `furrow done`
 ever makes it happen: the close that settles one occurrence writes the next and
 hands the rule on with it. Nothing
 generates a task while furrow is not running.
@@ -103,7 +103,7 @@ time). The next-date rule is
 `furrow done --help`'s.
 
 ### No stored offset, no cascade
-An epic can carry a calendar day (`epic set --anchor`, layout v11) and a task's
+An epic can carry a calendar day (`epic set --anchor`, schema v11) and a task's
 start and due can **follow** it (`set --follows <epic>`); the reschedule is
 `furrow epic set --help`'s. Each date stays one absolute instant; no
 task stores "D-14" and no read recomputes a date from an offset; nothing
@@ -173,10 +173,10 @@ on what it says; jq reads it. A value something has to act on (rank, filter,
 hold back) gets a field of its own, with the schema bump.
 
 ### No claim on a task
-v13's `claim` marked a task as taken, and v14 drops it: nothing contends for a
-task. Whoever hands work out names the task by id, and the `in-progress` lane
-says that it is being worked. A marker can come back in a minor release, if a
-measured case of two sessions starting one task asks for it.
+`claim` marked a task as taken in schema v13, and schema v14 drops it: nothing
+contends for a task. Whoever hands work out names the task by id, and the
+`in-progress` lane says that it is being worked. A marker can come back in a
+minor release, if a measured case of two sessions starting one task asks for it.
 
 ### No nested epics, no subtasks
 

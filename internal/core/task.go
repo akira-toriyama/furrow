@@ -75,7 +75,7 @@ import (
 //   - an epic gains `activated` (omitempty): the instant it was last
 //     activated, which leaving the active lane reads to name the
 //     previous epic and `sync` reads to name a switch. It was a line in the
-//     epic's body, and `upgrade` carries the newest one into the field. A
+//     epic's body, and v11's `upgrade` carried the newest into the field. A
 //     binary that preserved the key would go on reading bodies, and name as
 //     previous an epic other than the one this furrow names.
 //   - the review record is gone: a task's `reviewed`, an epic's `reviewed`

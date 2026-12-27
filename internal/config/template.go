@@ -59,13 +59,13 @@ const Template = `# furrow — board configuration (.furrow/config.toml).
 #      and in [due], ` + "`watch_lanes`" + ` in [revisit], and ` + "`ignore_task_lanes`" + ` and
 #      ` + "`dropped_task_lanes`" + ` in [epic].
 #   3. Move its tasks:
-#      furrow move -q 'lane:<old>' <new> --all-repos --yes
+#      furrow move -q 'lane:"<old>"' "<new>" --all-repos --yes
 #   4. Take the old name out of ` + "`terminal`" + ` and ` + "`order`" + `, and run ` + "`furrow lint`" + `.
 # Step 2 comes before step 3 for the done lane. While ` + "`done`" + ` still has the old
 # name, a finished task that leaves that lane is reopened, and the time it was
 # closed is lost. Archived tasks are in the done lane too, and step 3 does not
 # reach them. So before you rename that lane, bring them back to the board:
-#      furrow unarchive $(furrow ls --archived --all-repos --ndjson | jq -r .id)
+#      furrow ls --archived --all-repos --ndjson | jq -r .id | xargs -r furrow unarchive
 # and after step 4, archive again the ones that are old enough ([archive]):
 #      furrow archive --all-repos --yes
 order = ["inbox", "backlog", "ready", "in-progress", "waiting", "done", "icebox", "bin"]
