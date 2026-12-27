@@ -493,6 +493,9 @@ func parkedFixture(t *testing.T, a *App) {
 		{ID: "t-frozen", Lane: "icebox", Repos: rr, Updated: old, Deps: []string{"t-closed"}},  // a parked lane nobody named
 		{ID: "t-open", Lane: "ready", Repos: rr, Value: ptr(1), Effort: ptr(1), Updated: now},  // the open dep
 		{ID: "t-closed", Lane: "done", Repos: rr, Updated: now.AddDate(0, 0, -1), Closed: ptr(now.AddDate(0, 0, -1))},
+		// Two deps, one of them closed. The other is open in t-half, frozen in t-stuck.
+		{ID: "t-half", Lane: "waiting", Repos: rr, Updated: old, Deps: []string{"t-closed", "t-open"}},
+		{ID: "t-stuck", Lane: "waiting", Repos: rr, Updated: old, Deps: []string{"t-closed", "t-frozen"}},
 	} {
 		seedTask(t, a, task, "# "+task.ID+"\n")
 	}
@@ -537,6 +540,7 @@ func TestRevisitReadsWatchedLanes(t *testing.T) {
 		"t-late":  {"stale"},
 		"t-freed": {"dep-done", "stale"},
 		"t-iced":  {"stale"}, // its dep will never report back, so it must not hold stale back
+		"t-stuck": {"stale"}, // nor may the one of its two deps that is frozen
 	}
 	if got := codesByID(items); !reflect.DeepEqual(got, want) {
 		t.Errorf("revisit = %v, want %v", got, want)
@@ -546,7 +550,7 @@ func TestRevisitReadsWatchedLanes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"t-event", "t-freed", "t-iced", "t-late"}; !sameIDSet(sum.Stale, want) {
+	if want := []string{"t-event", "t-freed", "t-iced", "t-late", "t-stuck"}; !sameIDSet(sum.Stale, want) {
 		t.Errorf("summary stale = %v, want %v", sum.Stale, want)
 	}
 
@@ -693,14 +697,14 @@ func TestRevisitListsAWatchedParkedDraftUnderAnyScope(t *testing.T) {
 	}
 }
 
-// is:stale is the age test alone. A watched parked task still waiting on a
-// read dep matches it and carries no stale signal: -q narrows which flagged
-// rows come back, it does not add a signal.
+// is:stale is the age test alone. A watched parked task whose start is still
+// ahead matches it and carries no stale signal: -q narrows which flagged rows
+// come back, it does not add a signal.
 func TestRevisitQueryIsStaleIsTheAgeTestAlone(t *testing.T) {
 	a, _ := newAppWith(at(time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)), watchWaiting())
 	parkedFixture(t, a)
 	seedTask(t, a, core.Task{ID: "t-both", Lane: "waiting", Repos: []string{"o/r"},
-		Updated: a.Clock.Now().AddDate(0, 0, -60), Deps: []string{"t-closed", "t-open"}}, "# b\n")
+		Updated: a.Clock.Now().AddDate(0, 0, -60), Start: ptr(a.Clock.Now().AddDate(0, 0, 10)), Deps: []string{"t-closed"}}, "# b\n")
 
 	items, err := a.Revisit(QueryOpts{Query: "is:stale lane:waiting"}, 30)
 	if err != nil {
@@ -712,5 +716,60 @@ func TestRevisitQueryIsStaleIsTheAgeTestAlone(t *testing.T) {
 	}
 	if _, ok := got["t-blocked"]; ok {
 		t.Errorf("t-blocked is is:stale but raises no signal, so it must not be listed: %v", got)
+	}
+}
+
+// dep-done and the ready-blocked refusal are two answers to one question, so
+// they never disagree: a task takes a move to ready exactly when it carries the
+// signal, whatever each of its deps is — done, open, parked in a lane revisit
+// reads or in one it does not, or naming no task.
+func TestDepDoneIsOnTheTasksReadyTakes(t *testing.T) {
+	deps := []string{"t-done1", "t-done2", "t-open", "t-parked", "t-frozen", "t-gone"}
+	for _, lane := range []string{"backlog", "waiting"} {
+		a, _ := newAppWith(at(time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)), watchWaiting())
+		now := a.Clock.Now()
+		seed := func(id, lane string, deps ...string) {
+			seedTask(t, a, core.Task{ID: id, Lane: lane, Repos: []string{"o/r"}, Value: ptr(1), Effort: ptr(1), Updated: now, Deps: deps}, "# "+id+"\n")
+		}
+		seed("t-done1", "done")
+		seed("t-done2", "done")
+		seed("t-open", "ready")
+		seed("t-parked", "waiting")
+		seed("t-frozen", "icebox")
+		waits := map[string][]string{} // one task for every non-empty set of the deps
+		for set := 1; set < 1<<len(deps); set++ {
+			id := fmt.Sprintf("t-w%02d", set)
+			for i, dep := range deps {
+				if set&(1<<i) != 0 {
+					waits[id] = append(waits[id], dep)
+				}
+			}
+			seed(id, lane, waits[id]...)
+		}
+
+		items, err := a.Revisit(QueryOpts{}, 30)
+		if err != nil {
+			t.Fatal(err)
+		}
+		signals := codesByID(items)
+		freed := 0
+		for id, on := range waits {
+			_, err := a.Move(id, "ready")
+			if err != nil && core.AsError(err).Kind != core.KindReadyBlocked {
+				t.Fatalf("%s: moving %s (deps %v): %v", lane, id, on, err)
+			}
+			want := []string{"dep-done"}
+			if err != nil {
+				want = nil
+			} else {
+				freed++
+			}
+			if !slices.Equal(signals[id], want) {
+				t.Errorf("%s: %s (deps %v) carried %v, want %v (move to ready: %v)", lane, id, on, signals[id], want, err)
+			}
+		}
+		if freed != 3 {
+			t.Errorf("%s: ready took %d tasks, want the 3 whose deps are done1, done2 and both", lane, freed)
+		}
 	}
 }

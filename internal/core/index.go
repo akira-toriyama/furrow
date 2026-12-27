@@ -312,18 +312,17 @@ func respace(lane []laneSlot, ins, base, step int) (int, []PriorityChange) {
 // lane, which lives in app because the lane vocabulary is config. A task can be
 // Actionable here and still, correctly, never appear in `next`.
 func (idx *Index) Actionable(t *Task, terminal map[string]bool, doneIDs map[string]bool) bool {
-	if terminal[t.Lane] {
-		return false
-	}
-	for _, dep := range t.Deps {
-		// A dep that is unknown or not-yet-done blocks the task. (lint reports
-		// unknown deps separately; here an unknown dep is conservatively
-		// treated as unsatisfied so `next` never suggests a blocked task.)
-		if !doneIDs[dep] {
-			return false
-		}
-	}
-	return true
+	return !terminal[t.Lane] && DepsDone(t, doneIDs)
+}
+
+// DepsDone reports whether every dep t names is in doneIDs, the tasks in the
+// done lane; a task with no dep has them all. An unknown dep is not done: lint
+// reports it on its own, and `next` never hands out a task that names one.
+// Actionable and revisit's dep-done both ask here, and FindReadyBlocked lists
+// the deps that make it false, so a task revisit calls free is one a write may
+// put in a [next].lanes lane.
+func DepsDone(t *Task, doneIDs map[string]bool) bool {
+	return !slices.ContainsFunc(t.Deps, func(dep string) bool { return !doneIDs[dep] })
 }
 
 // Dependents returns the tasks that depend on id — those naming id in their

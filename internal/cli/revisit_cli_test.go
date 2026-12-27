@@ -183,17 +183,20 @@ func TestCLIRevisitConfigStaleDaysDefault(t *testing.T) {
 // TestCLIRevisitHumanRowsEndWithSignals pins the human table's trailer: every
 // row ends `← code: detail` (several signals joined by `; `), the same reasons
 // --json attaches. The row is still ONE line per task, so `revisit | grep <id>`
-// yields the signal with it. Seven drill runs in a row read a bare `dep-done`
-// row as "every dep is done" and reached for --json to learn it meant one dep;
-// the row now names that dep.
+// yields the signal with it. A dep-done row names the deps, and there is none
+// while one of them is open.
 func TestCLIRevisitHumanRowsEndWithSignals(t *testing.T) {
 	initStore(t)
 	gate := addTask(t, "gate", "--lane", "ready", "--value", "3", "--effort", "2", "-r", "o/r")
 	other := addTask(t, "still open", "--lane", "ready", "--value", "3", "--effort", "2", "-r", "o/r")
-	waits := addTask(t, "waits on gate and other", "--lane", "ready", "--value", "3", "--effort", "2", "-r", "o/r", "--dep", gate, "--dep", other)
-	if _, code := run(t, "done", gate); code != 0 {
-		t.Fatalf("done exit = %d", code)
+	waits := addTask(t, "waits on gate and other", "--lane", "backlog", "--value", "3", "--effort", "2", "-r", "o/r", "--dep", gate, "--dep", other)
+	one := addTask(t, "waits on gate", "--lane", "backlog", "--value", "3", "--effort", "2", "-r", "o/r", "--dep", gate)
+	mustRun(t, "done", gate)
+	if out := mustRun(t, "revisit"); strings.Contains(out, waits) {
+		t.Errorf("%s still waits on %s, so it has no signal:\n%s", waits, other, out)
 	}
+	mustRun(t, "done", other)
+	quiet := addTask(t, "no signal", "--lane", "ready", "--value", "3", "--effort", "2", "-r", "o/r")
 	unest := addTask(t, "needs estimates", "--lane", "ready", "-r", "o/r")
 
 	out, code := run(t, "revisit")
@@ -213,14 +216,19 @@ func TestCLIRevisitHumanRowsEndWithSignals(t *testing.T) {
 		}
 		return hits[0]
 	}
-	if row, want := rowOf(waits), "  ← dep-done: dep "+gate+" is done"; !strings.HasSuffix(row, want) {
-		t.Errorf("dep-done row should end %q (naming the ONE done dep), got:\n%s", want, row)
+	deps := []string{gate, other}
+	slices.Sort(deps)
+	if row, want := rowOf(waits), "  ← dep-done: all 2 deps are done ("+strings.Join(deps, ", ")+")"; !strings.HasSuffix(row, want) {
+		t.Errorf("the row of a task with two done deps should end %q, got:\n%s", want, row)
+	}
+	if row, want := rowOf(one), "  ← dep-done: dep "+gate+" is done"; !strings.HasSuffix(row, want) {
+		t.Errorf("the row of a task with one done dep should end %q, got:\n%s", want, row)
 	}
 	if row, want := rowOf(unest), "  ← value-unset: value estimate missing; effort-unset: effort estimate missing"; !strings.HasSuffix(row, want) {
 		t.Errorf("multi-signal row should end %q, got:\n%s", want, row)
 	}
-	if strings.Contains(out, other) {
-		t.Errorf("a task with no signal must not surface (%s):\n%s", other, out)
+	if strings.Contains(out, quiet) {
+		t.Errorf("a task with no signal must not surface (%s):\n%s", quiet, out)
 	}
 }
 

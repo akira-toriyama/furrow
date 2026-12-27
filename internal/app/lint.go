@@ -216,9 +216,9 @@ func (a *App) lintIndex(idx *core.Index, epics []core.Epic) []core.Problem {
 	}
 	ps = append(ps, a.lintRepoLabels(idx)...)
 	// Reconcile gaps (warn): a task revisit reads whose done dependency closed
-	// after the task was last touched. This is the always-on (hook/CI) twin of
-	// the `dep-done` revisit signal, so a task whose dependency shipped never
-	// silently keeps a body nobody re-read.
+	// after the task was last touched, so a task whose dependency shipped never
+	// silently keeps a body nobody re-read. revisit's `dep-done` waits for the
+	// last dep instead (StaleDepProblems).
 	// It reads the lanes revisit reads (revisitBlindLanes is the rest): a task
 	// parked in a [revisit].watch_lanes lane until its dep closes is told so
 	// here too.
