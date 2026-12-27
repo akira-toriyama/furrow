@@ -13,26 +13,22 @@ import (
 func newInitCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "init [dir]",
-		Short: "Create a .furrow store (at FURROW_DIR/FURROW_BOARD if set, else in dir or the current directory)",
-		Long: "Create a furrow store (config.toml + empty tasks/ + meta.json + bodies/).\n" +
-			"config.toml holds the settings furrow recommends, and the board works with\n" +
-			"them unedited; its comments say what each key does.\n\n" +
-			"init sets one key from the machine it runs on: [due].timezone, the calendar\n" +
-			"the board's dates are read in, to this machine's time zone. A stderr note\n" +
-			"names the zone, and `furrow config set due.timezone <IANA zone>` changes it.\n" +
-			"Where init cannot tell the zone's IANA name (TZ holds a file's path or a rule\n" +
-			"like JST-9; TZ is unset and /etc/localtime is no link, as on Windows), the\n" +
-			"note says that the key is unset, and init still exits 0.\n\n" +
-			"Where it lands follows the same precedence every other command reads by:\n" +
-			"FURROW_DIR (the store directory itself, created verbatim) wins, then\n" +
-			"FURROW_BOARD, then <dir>/.furrow for an explicit argument, then\n" +
-			"./.furrow. An argument that contradicts a set override is exit 2 —\n" +
-			"init never silently creates a board somewhere the next command will\n" +
-			"not look. An existing target is filled only when it is empty or holds only\n" +
-			"dot-entries such as .gitkeep; a git work tree's root (its store belongs in\n" +
-			"its .furrow), a store, or anything else is exit 2.\n\n" +
-			"[dir] is the directory that will hold the store, never the store: `furrow\n" +
-			"init .furrow` is exit 2 with `furrow init` in candidates.",
+		Short: "Create a board: a .furrow store in [dir] or the current directory",
+		Long: "Create a board: a .furrow store with config.toml, tasks/, bodies/ and meta.json.\n\n" +
+			"  furrow init          # ./.furrow\n" +
+			"  furrow init ~/notes  # ~/notes/.furrow\n\n" +
+			"The board works with config.toml as it is, and the comments in it say what each\n" +
+			"key does. init sets one key from this machine: [due].timezone, the calendar the\n" +
+			"board's dates are read in. A stderr note names the zone, or says that init\n" +
+			"could not tell it and left the key unset, which is still exit 0.\n" +
+			"`furrow config set due.timezone <IANA zone>` changes it.\n\n" +
+			"FURROW_DIR, or else FURROW_BOARD, names the store itself and decides where it\n" +
+			"goes. Then a [dir] that says otherwise is exit 2, because the next command would\n" +
+			"not find that board.\n\n" +
+			"The store's directory may exist when it is empty or holds only dot-entries, such\n" +
+			"as .gitkeep. Anything else in it is exit 2, and so is the root of a git work\n" +
+			"tree. [dir] is the directory that will hold the store, so `furrow init .furrow`\n" +
+			"is exit 2 too.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			argStore := ""

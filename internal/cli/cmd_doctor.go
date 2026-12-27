@@ -20,49 +20,24 @@ func newDoctorCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "doctor [dir...]",
 		Short: "Diagnose this machine's board setup: config, boards, scopes, git freshness",
-		Long: "Check the machine's board setup end to end, read-only and network-free (it\n" +
-			"never fetches), independent of cwd:\n\n" +
-			"  - the user-level config parses, and at least one usable [[board]] exists\n" +
-			"    (none = the classic half-set-up machine: furrow and even the board are\n" +
-			"    installed, but every checkout resolves to nothing — exit 2 at the moment\n" +
-			"    of use, naming nothing; doctor names it and hands over the fix; where\n" +
-			"    cwd resolves by its own .furrow or pointer, or FURROW_DIR names a\n" +
-			"    board, it needs none — info)\n" +
-			"  - every board is on disk and on this binary's schema\n" +
-			"    (schema-outdated -> `furrow upgrade`; schema-too-new -> update furrow),\n" +
-			"    and its config.toml, task shards and epic shards load, those of archive/\n" +
-			"    too (board-unreadable names the file that does not)\n" +
-			"  - no shard, body, attached file or .local/ of a board is a symbolic link\n" +
-			"    that leads out of it (symlink-escape names each: the kind of the\n" +
-			"    refusal a command meets there). One at tasks/, epics/, bodies/, .local/\n" +
-			"    or a task shard halts writes across the board, and `writable` is false\n" +
-			"  - every scope directory exists\n" +
-			"  - a git-backed board's freshness vs its upstream, from LOCAL knowledge\n" +
-			"    only (as of the last fetch): behind warns \"sync before reading\", ahead\n" +
-			"    warns \"unpushed writes\", an in-progress rebase/merge warns too\n" +
-			"  - where discovery would NOT pick the board inside its own scopes (a local\n" +
-			"    .furrow or pointer wins — info, never unhealthy: opting out is legitimate)\n" +
-			"  - discovery is simulated at cwd (informational, except that a pointer\n" +
-			"    leading to no board is an error) and at every dir given as an argument\n" +
-			"    (an assertion: a dir that resolves to no board is an error naming the\n" +
-			"    cause and its fix — add it to a board's scopes when nothing answers it,\n" +
-			"    else what the override, pointer or [[board]] that did answer needs)\n\n" +
-			"Every finding carries a stable kebab-case `code` (no-boards, board-behind,\n" +
-			"board-ahead, scope-shadowed, dir-unresolved, …) — branch on it, never on the\n" +
-			"message (the `id` field is contextual: a store path, a scope path, a dir, an\n" +
-			"env var name, or `config`). Severity `info` is a fact worth seeing, not a\n" +
-			"problem to fix.\n\n" +
-			"A board's `repo` is the one its [[board]] entry declares (\"auto\" stays as\n" +
-			"written), or, for a board no entry names, the `default_repo` in the board's\n" +
-			"own config.toml. The scope in effect at a directory is its line under\n" +
-			"`resolution` (`scope_repo` in --json).\n\n" +
-			"Exit: 0 = healthy (info-only findings included) / 1 = problems found (any\n" +
-			"error or warn; kind `doctor-unhealthy`) — so it can sit in shell init or CI.\n" +
-			"--json emits one report object {config, env_furrow_dir, env_furrow_board,\n" +
-			"boards, resolutions, problems, healthy}; --ndjson emits it as one compact line.",
-		Example: "  furrow doctor                       # check the machine, simulate at cwd\n" +
-			"  furrow doctor ~/ws/github.com/me    # assert: this dir must resolve to a board\n" +
-			"  furrow doctor --json | jq -e '.healthy'   # shell-init / CI pre-flight",
+		Long: "Check this machine's furrow setup: the user config, its boards and their scopes.\n\n" +
+			"  furrow doctor                       # this machine, and the board of cwd\n" +
+			"  furrow doctor ~/ws/github.com/me    # also fail if no board answers there\n" +
+			"  furrow doctor --json | jq -e .healthy\n\n" +
+			"doctor reads and never fetches, so a board is ahead or behind as of the last\n" +
+			"fetch. It finds a config, board or shard that does not load, a schema that is\n" +
+			"not this binary's, a missing scope, and a link that leads out of a board.\n" +
+			"It also says which board answers at cwd and at each directory you name.\n\n" +
+			"A finding has a severity (error, warn or info), a `code` to branch on, an `id`,\n" +
+			"and a message with the fix. `furrow vocab doctor-codes` prints the codes. The\n" +
+			"code decides what `id` holds: a path, the name of an environment variable, or\n" +
+			"`config`.\n\n" +
+			"Exit 1, kind `doctor-unhealthy`, means an error or a warn. An info is a fact to\n" +
+			"know, not a problem, and is exit 0.\n\n" +
+			"--json is one object: {config, env_furrow_dir, env_furrow_board, boards,\n" +
+			"resolutions, problems, healthy}. In `resolutions`, `scope_repo` is the repo that\n" +
+			"commands are scoped to in that directory. A board's `repo` is only what its\n" +
+			"[[board]] entry declares, or its own config.toml if it has no entry.",
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// An asserted dir must exist — a typo'd path is bad usage (exit 2,

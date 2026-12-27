@@ -149,7 +149,6 @@ func TestHelpWordingDrifts(t *testing.T) {
 		{[]string{"epic", "--help"}, []string{"move", "done", "rm"}, []string{"deactivate"}},
 		{[]string{"move", "--help"}, []string{"Out of it, a reopen, it clears `closed`"}, nil},
 		{[]string{"next", "--help"}, []string{"REPLACES which lanes qualify"}, []string{"widens"}},
-		{[]string{"doctor", "--help"}, []string{"schema-outdated -> `furrow upgrade`"}, nil},
 		{[]string{"brief", "--help"}, []string{"brief never touches git"}, []string{"sync → next"}},
 		{[]string{"edit", "--help"}, []string{"--body-file plan.md"}, []string{`# rewritten\n`}},
 		{[]string{"rm", "--help"}, []string{"the preview and the delete are both exit 2 (kind"}, nil},

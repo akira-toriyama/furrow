@@ -19,70 +19,35 @@ func newApplyCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "apply --on <open|merge> [--source <src>] [--text-file <path>] [--dry-run]",
 		Short: "Apply SetLane-task directives parsed from PR/commit text",
-		Long: "Parse `SetLane-task: <body-link> [<lane>]` directives from a blob of text\n" +
-			"(a PR body or commit message, via --text-file or stdin) and apply them to the\n" +
-			"store. CI/VCS-agnostic: any GitHub specifics stay in the calling workflow.\n\n" +
-			"<body-link> names the task: its bare id (`t-k3m9p`), or a path or URL that\n" +
-			"contains `/bodies/<id>.md` (`.furrow/bodies/t-k3m9p.md`, or that file's URL\n" +
-			"on the forge).\n\n" +
-			"A directive's lane is the MERGE TARGET: where the task should be once the PR\n" +
-			"lands. Omit it to only annotate the body.\n\n" +
-			"  --on merge  moves the task to the target, except that a task in a terminal\n" +
-			"              lane is not reopened: a non-terminal target leaves it where it\n" +
-			"              is. A terminal target still applies, so a `done` footer closes\n" +
-			"              a task parked (waiting, icebox) while the PR was open.\n" +
-			"  --on open   nudges the task to --open-lane (default in-progress) only when\n" +
-			"              the target says the PR is the task's work: the done lane, or a\n" +
-			"              non-terminal lane at or after --open-lane in [lanes].order. Any\n" +
-			"              other target (a lane before --open-lane, or a parked lane) is a\n" +
-			"              PR that is not the task's work, and the task stays. A terminal\n" +
-			"              task is never nudged, and the target itself never applies at\n" +
-			"              open, so `done` closes a task only at merge.\n\n" +
-			"A task that stays is annotated like any other (given --source), and its outcome\n" +
-			"names why in `kept_reason` (task-terminal | target-before-open-lane |\n" +
-			"target-parked),\n" +
-			"with a `note:` line on stderr outside --json. A kept directive is an expected\n" +
-			"state, not a failure: exit 0.\n\n" +
-			"A line is a directive attempt when its first word starts with `Set`,\n" +
-			"contains `-task` and is followed by a colon (`-`, `*` and `>` markers\n" +
-			"before it, and letter case, are ignored). Only `SetLane-task:` naming a\n" +
-			"task is a directive. Any other such line — `SetLanes-task:`, a blank\n" +
-			"before the colon, no task named — is a failed directive: kind validation,\n" +
-			"no `id`, the line quoted in `message`. Every other line is prose and is\n" +
-			"never read, so a keyword misspelt out of that shape (no colon, no\n" +
-			"`-task`) is still silent: --dry-run shows what was read.\n\n" +
-			"An attempt inside a fenced code block (``` or ~~~) or an HTML comment is an\n" +
-			"example, not a directive: it moves nothing, fails nothing, and is listed in\n" +
-			"`unread` (`line_number`, `text`, `inside`: code-block | html-comment), or as\n" +
-			"a `line <n>  not read` row outside --json. When the block or the comment\n" +
-			"never ends, the attempt may be the real footer below a lost closing line, so\n" +
-			"it is a failed directive (kind validation), and `message` names the line to\n" +
-			"close.\n\n" +
-			"Validation is non-blocking: a failed directive (an unknown id or lane, a\n" +
-			"line that is not a directive, a move to a lane `furrow next` reads of a task\n" +
-			"whose dep is not done — kind ready-blocked, `furrow move --help`) is reported\n" +
-			"in its own outcome while the valid directives still apply. A run with a\n" +
-			"failed directive exits 1 with kind apply-failed, whatever the reasons were;\n" +
-			"each outcome keeps its own reason, spelled as a failed command spells it:\n" +
-			"`kind` to branch on, `message`, and `exit`, the code that error is on its\n" +
-			"own. --json prints the full per-directive report to stdout. Any other\n" +
-			"non-zero exit is an apply that did not get to report.\n\n" +
-			"--dry-run runs the apply itself with its writes absorbed and reports what\n" +
-			"each directive WOULD do (`would move → <lane>`, `would be kept in <lane>`,\n" +
-			"`would annotate`, `no change`, `error`) — the local gate before\n" +
-			"`gh pr create`, where the CI apply is non-blocking and a bad footer would\n" +
-			"otherwise surface only after the merge left the lane untouched. A refusal\n" +
-			"of a directive's move (a refused close, a board that needs\n" +
-			"`furrow upgrade`) is `action: \"error\"` with `kind`, `message` and `exit`, and the\n" +
-			"exit code is the real apply's; a refusal of the annotation aborts the run\n" +
-			"with that error, in the dry run as in the apply. The JSON report is the\n" +
-			"same shape plus `dry_run: true`, except that a close reports\n" +
-			"`will_repeat` / `will_complete` in place of `repeat_report` (the occurrence id a\n" +
-			"dry run draws is not the one the apply will draw). The verdict is as of\n" +
-			"the dry run: whether a bounded rule repeats or completes can change\n" +
-			"before the apply.",
-		Example: "  furrow apply --on merge --dry-run --text-file pr.md   # what the footer in pr.md would do; writes nothing",
-		Args:    cobra.NoArgs,
+		Long: "Apply the SetLane-task directives in the text of a pull request or a commit.\n\n" +
+			"  furrow apply --on merge --dry-run --text-file pr.md   # what pr.md would do\n" +
+			"  furrow apply --on open --source furrow#42 < pr.md\n" +
+			"  furrow apply --on merge --source furrow#42 --text-file pr.md --json\n\n" +
+			"A directive is a line `SetLane-task: <task> [<lane>]`. <task> is a task's id, or\n" +
+			"a path or URL that holds `/bodies/<id>.md`. <lane> is where the task goes at the\n" +
+			"merge; without it, the task stays.\n\n" +
+			"  --on merge  moves the task to <lane>. A task in a terminal lane is not\n" +
+			"              reopened: only another terminal lane moves it.\n" +
+			"  --on open   moves the task to --open-lane if <lane> says that the pull\n" +
+			"              request is the task's work: the done lane, or a non-terminal\n" +
+			"              lane at or after --open-lane in [lanes].order. A task in a\n" +
+			"              terminal lane stays.\n\n" +
+			"--source also records the event in the task's body. A task that stays is no\n" +
+			"failure: `kept_reason` is task-terminal, target-before-open-lane or\n" +
+			"target-parked.\n\n" +
+			"A line whose first word starts with `Set` and holds `-task`, with a colon after\n" +
+			"it, fails when it is not spelled as above. Any other line is prose, so a worse\n" +
+			"misspelling goes unreported: --dry-run shows what was read. A directive in a\n" +
+			"code block or an HTML comment is an example, listed in `unread`. It fails if the\n" +
+			"block or the comment never ends.\n\n" +
+			"One failed directive does not stop the others. In --json each has an outcome:\n" +
+			"`action` is moved, annotated, skipped or error, and an error has the `kind`,\n" +
+			"`message` and `exit` of a failed command. The run is then exit 1, kind\n" +
+			"`apply-failed`. Any other non-zero exit is an apply with no report.\n\n" +
+			"--dry-run writes nothing and exits as the apply would. Its report has\n" +
+			"`dry_run: true`, and a close has `will_repeat` or `will_complete` in place of\n" +
+			"`repeat_report` (`furrow done --help`).",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			mode := app.ApplyMode(on)
 			if mode != app.OnOpen && mode != app.OnMerge {
