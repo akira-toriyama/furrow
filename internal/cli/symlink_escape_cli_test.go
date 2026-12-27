@@ -338,10 +338,12 @@ func TestInitRefusesAGitattributesThatLinksOut(t *testing.T) {
 	}
 }
 
-// doctor names each link out of the board before a command meets one, and
-// `writable` is false there, in `board` too: a caller asks them whether it may
-// write. Both said yes on a board that refused every write (t-ayjw). A link in
-// archive/ stops only what opens archive/, so `writable` stays true.
+// doctor names each link out of the board before a command meets one. Where the
+// link halts more than what is behind it, `writable` is false, in `board` too: a
+// caller asks them whether it may write, and both said yes on a board that
+// refused every write (t-ayjw). Where it does not — one body, one file, one epic
+// shard, or anything in archive/ — `writable` stays true, and the lane move that
+// sync-task-lane.yml makes after asking lands.
 func TestDoctorAndBoardReportALinkOutOfTheBoard(t *testing.T) {
 	type report struct {
 		Healthy bool `json:"healthy"`
@@ -361,14 +363,18 @@ func TestDoctorAndBoardReportALinkOutOfTheBoard(t *testing.T) {
 		writable     bool
 	}{
 		{".local", "../outdir", "symlink-escape", false},
-		{".local/touched-bodies", "../../outside.txt", "symlink-escape", false},
+		{".local/unfinished-write", "../../outside.txt", "symlink-escape", false},
+		{".local/unfinished-pull", "../../outside.txt", "symlink-escape", false},
+		{".local/stranded-stash", "../../outside.txt", "symlink-escape", false},
+		{".local/touched-bodies", "../../outside.txt", "symlink-escape", true},
 		{"tasks", "../outdir", "symlink-escape", false},
 		{"tasks/" + id + ".json", "../../outside.txt", "symlink-escape", false},
-		{"epics/" + epic + ".json", "../../outside.txt", "symlink-escape", false},
+		{"epics", "../outdir", "symlink-escape", false},
+		{"epics/" + epic + ".json", "../../outside.txt", "symlink-escape", true},
 		{"bodies", "../outdir", "symlink-escape", false},
-		{"bodies/" + id + ".md", "../../outside.txt", "symlink-escape", false},
-		{"bodies/assets", "../../outdir", "symlink-escape", false},
-		{"bodies/assets/" + id + "-a.png", "../../../outside.txt", "symlink-escape", false},
+		{"bodies/" + id + ".md", "../../outside.txt", "symlink-escape", true},
+		{"bodies/assets", "../../outdir", "symlink-escape", true},
+		{"bodies/assets/" + id + "-a.png", "../../../outside.txt", "symlink-escape", true},
 		{"config.toml", "../outside.txt", "board-unreadable", false},
 		{"meta.json", "../outside.txt", "board-unreadable", false},
 		{"archive", "../outdir", "board-unreadable", true},
@@ -381,7 +387,7 @@ func TestDoctorAndBoardReportALinkOutOfTheBoard(t *testing.T) {
 			retired := addTask(t, "retired", "--lane", "ready")
 			mustRun(t, "done", retired)
 			mustRun(t, "archive", retired, "--yes")
-			addTask(t, "one", "--lane", "ready")
+			live := addTask(t, "one", "--lane", "ready")
 			secret, _ := outsideOfBoard(t)
 			plantLink(t, c.link, c.target)
 
@@ -419,6 +425,9 @@ func TestDoctorAndBoardReportALinkOutOfTheBoard(t *testing.T) {
 			}
 			if human := mustRun(t, "board"); c.code == "symlink-escape" && !c.writable && !strings.Contains(human, "not writable: "+at+" leads out of ") {
 				t.Errorf("board must say why it is not writable:\n%s", human)
+			}
+			if c.writable {
+				mustRun(t, "move", live, "in-progress")
 			}
 		})
 	}

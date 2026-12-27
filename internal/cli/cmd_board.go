@@ -52,8 +52,8 @@ func newBoardCmd() *cobra.Command {
 			"  binary_schema_version  the layout THIS furrow writes\n" +
 			"  schema_state           current | outdated | too-new | unreadable\n" +
 			"  writable               true only when the board is on this furrow's layout,\n" +
-			"                         holds no symbolic link that leads out of it\n" +
-			"                         (`furrow doctor` names each) and copy_of is empty\n" +
+			"                         copy_of is empty, and no symbolic link that leads\n" +
+			"                         out of the board halts its writes (`furrow doctor`)\n" +
 			"  copy_of                the board this store is a git worktree's copy of\n" +
 			"                         (\"\" = not a copy). Writes here are refused (kind\n" +
 			"                         worktree-copy); FURROW_DIR=<copy_of> reaches the board\n" +

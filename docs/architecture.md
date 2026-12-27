@@ -263,9 +263,9 @@ states that order. `sync-task-lane.yml` pre-flights
 instead of raising: `board` is the last command that works when board and
 binary disagree, which makes it the CI pre-flight. A stale board
 refuses every read, a stale `archive/` only what opens it (`furrow lint`),
-and `writable` stays true. A symbolic link out of the store or a worktree copy
-(`copy_of` names the board) makes it false; `schema_state` stays the layout's
-(`App.Board`).
+and `writable` stays true. A worktree copy (`copy_of`) or a symbolic link out of
+the store that halts writes (`App.haltingLink`) makes it false; `schema_state`
+stays the layout's.
 The same contract makes its `git` key a **state, never an error** — `BoardGit`
 and `boardGit` (same file) give the closed vocabulary and the probes.
 

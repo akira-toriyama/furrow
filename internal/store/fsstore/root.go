@@ -312,18 +312,39 @@ func (s *Store) LinksOut() []*core.Error {
 		return nil
 	}
 	defer t.close()
-	named := func(ext string) func(string) bool {
-		return func(name string) bool { return strings.HasSuffix(name, ext) }
-	}
-	out := t.linksOut(core.TaskShards.Dir, named(".json"))
-	out = append(out, t.linksOut(core.EpicShards.Dir, named(".json"))...)
-	bodies := t.linksOut(bodiesDir, named(".md"))
+	out := t.linksOut(core.TaskShards.Dir, isShard)
+	out = append(out, t.linksOut(core.EpicShards.Dir, isShard)...)
+	bodies := t.linksOut(bodiesDir, func(name string) bool { return strings.HasSuffix(name, ".md") })
 	out = append(out, bodies...)
 	if len(bodies) > 0 && bodies[0].Subject == join(t.in, bodiesDir) {
 		return out // bodies/ itself: its assets/ would name the same link again
 	}
 	return append(out, t.linksOut(assetsDir, func(string) bool { return true })...)
 }
+
+// HaltingLink returns the refusal of the first link out of the store that halts
+// more than what is behind it, nil when there is none: a directory of its shards
+// or its bodies, or a task shard, which every read and write of a task loads. A
+// link at an epic shard, a body or an attached file halts only the commands that
+// open it. It lists tasks/ alone, for a caller that runs before every job.
+func (s *Store) HaltingLink() *core.Error {
+	t, err := s.open()
+	if err != nil {
+		return core.AsError(err)
+	}
+	defer t.close()
+	for _, dir := range []string{core.EpicShards.Dir, bodiesDir} {
+		if _, err := t.stat(dir); core.AsError(err) != nil {
+			return core.AsError(err)
+		}
+	}
+	if links := t.linksOut(core.TaskShards.Dir, isShard); len(links) > 0 {
+		return links[0]
+	}
+	return nil
+}
+
+func isShard(name string) bool { return strings.HasSuffix(name, ".json") }
 
 // LinksOutIn is LinksOut for name, a directory under dir that no Store holds.
 func LinksOutIn(dir, name string) []*core.Error {

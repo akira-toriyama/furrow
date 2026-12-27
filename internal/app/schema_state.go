@@ -25,12 +25,12 @@ import (
 // other clone. This file is the one place that folds the stores together, so
 // the answer cannot diverge between the commands that report it.
 //
-// A symbolic link that leads out of the hot store makes `writable` false too:
-// a write that meets it is refused whoever retries it, and one in .local/ or
-// tasks/ refuses them all (t-ayjw). One link to a body refuses only the writes
-// of that body, and counts the same: such a link is never a board's normal
-// state, `doctor` names it, and removing it is one command. A link in archive/
-// is archive/'s, as its layout is.
+// A symbolic link that leads out of the hot store makes `writable` false too,
+// where it halts more than what is behind it (haltingLink, t-ayjw). A link at
+// one body, one attached file or one epic shard does not: only the commands that
+// open that file are refused, and false would stop the lane sync of every repo
+// on the board for it. `doctor` names each of those links as an error. A link in
+// archive/ is archive/'s, as its layout is.
 
 // storeVersion is one store of a board and the layout version it declares.
 type storeVersion struct {
@@ -121,6 +121,25 @@ func (a *App) linksOut(s storeVersion) []*core.Error {
 	return links
 }
 
+// haltingLink is the refusal of the first link out of the hot store that halts
+// its writes, nil when there is none: the store's own (fsstore's HaltingLink),
+// then .local/ or a record in it that lockBoard reads before any write starts.
+func (a *App) haltingLink() error {
+	st, ok := a.Store.(*fsstore.Store)
+	if !ok {
+		return nil
+	}
+	if link := st.HaltingLink(); link != nil {
+		return link
+	}
+	for _, record := range []string{unfinishedWrite, unfinishedPull, strandedStashRecord} {
+		if _, err := fsstore.StatIn(a.Dir, localName(record)); core.AsError(err) != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // schemaState folds the board's stores into the one answer `furrow board` and
 // `doctor` print: the WORST state across them, the version to
 // report with it (the oldest store's — that is the one holding the board back),
@@ -134,8 +153,8 @@ func (a *App) schemaState() SchemaTriple {
 	hot := stores[0].refusal() == nil
 	out := schemaTriple(core.SchemaVersion, SchemaCurrent, nil)
 	out.Writable = hot
-	if links := a.linksOut(stores[0]); len(links) > 0 {
-		out.Writable, out.LinkErr = false, links[0]
+	if out.LinkErr = a.haltingLink(); out.LinkErr != nil {
+		out.Writable = false
 	}
 	worst := func(s storeVersion, state string) {
 		out.SchemaVersion, out.SchemaState, out.SchemaErr = s.Version, state, s.refusal()

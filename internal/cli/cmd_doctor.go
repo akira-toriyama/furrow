@@ -34,7 +34,8 @@ func newDoctorCmd() *cobra.Command {
 			"    too (board-unreadable names the file that does not)\n" +
 			"  - no shard, body, attached file or .local/ of a board is a symbolic link\n" +
 			"    that leads out of it (symlink-escape names each: the kind of the\n" +
-			"    refusal a command meets there); `writable` is false until it is gone\n" +
+			"    refusal a command meets there). One at tasks/, epics/, bodies/, .local/\n" +
+			"    or a task shard halts writes across the board, and `writable` is false\n" +
 			"  - every scope directory exists\n" +
 			"  - a git-backed board's freshness vs its upstream, from LOCAL knowledge\n" +
 			"    only (as of the last fetch): behind warns \"sync before reading\", ahead\n" +
