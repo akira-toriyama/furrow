@@ -181,7 +181,7 @@ func newSyncCmd() *cobra.Command {
 			pushRetryBounds() + ".\n" +
 			syncWaits() + "\n" +
 			"\n" +
-			"Failures. Branch on the envelope's `kind` and `retryable`. Every message names\n" +
+			"Failures. Branch on the envelope's `kind` and `retryable`. Most messages name\n" +
 			"the way out, with the commands to type. Before anything is committed, exit 2\n" +
 			"unless the row says:\n" +
 			"\n" +
@@ -216,11 +216,13 @@ func newSyncCmd() *cobra.Command {
 			"  sync-stash-stranded   git could not put your uncommitted files back after\n" +
 			"                        the rebase: they are in the stash (`pending_stash`),\n" +
 			"                        and nothing was pushed. Writes and syncs here are\n" +
-			"                        refused until they are back\n" +
+			"                        refused while the stash alone holds them\n" +
 			"  sync-lock-stale       a stale .git/*.lock outlived the retries\n" +
 			"  schema-too-new        upstream is on a newer schema than this furrow knows.\n" +
 			"                        The board here still reads: update furrow, sync again\n" +
-			"  git-failed            git's own failure. details.command names the command\n" +
+			"  git-failed            git's own failure, or a refusal by a hook or the remote:\n" +
+			"                        put right what it says, then sync again. What sync\n" +
+			"                        committed is intact here. details.command is the command\n" +
 			"                        and details.stderr holds all that it printed.\n" +
 			"                        `retryable` is true for a push that kept failing\n" +
 			"                        while the board or the remote moved, and for a fetch\n" +
