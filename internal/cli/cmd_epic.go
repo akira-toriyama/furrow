@@ -469,9 +469,9 @@ func newEpicSetCmd() *cobra.Command {
 			"Any other heading stays as it is (`furrow edit <epic>` changes it).\n\n" +
 			"Meta: the same as a task's (`furrow set --help`).\n\n" +
 			"Deps: this epic is to open after the ones it waits on. A dep is advice: opening\n" +
-			"the epic too early prints a note and is not refused. `furrow brief` and\n" +
-			"`furrow sync` report epic-dep-done once every dep is closed. The deps of tasks\n" +
-			"are not checked against it.\n\n" +
+			"the epic too early prints a note and is not refused. `furrow brief` and `furrow\n" +
+			"revisit --epics` report epic-dep-done once every dep is closed. The deps of\n" +
+			"tasks are not checked against it.\n\n" +
 			"Successor: the epic to open after this one closes, one per epic, so A→B→C is a\n" +
 			"queue. It is a plan: `furrow epic done` proposes it, and opens it only when\n" +
 			"--activate names it. Refused are a closed epic, a loop, an epic that this one\n" +
