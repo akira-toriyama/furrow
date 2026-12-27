@@ -189,6 +189,10 @@ func TestEpicClearAnchorDisclosesFollowers(t *testing.T) {
 	if got := strings.Join(cleared.Anchor.Followers, ","); got != follower+","+cross && got != cross+","+follower {
 		t.Errorf("the envelope's followers must name the two tasks left pointing at the epic, got %q", got)
 	}
+	// A clear with no day to drop said "anchor cleared (was )".
+	if human := mustRun(t, "epic", "set", epic, "--clear-anchor"); !strings.Contains(human, "\nno anchor (unchanged)\n") || strings.Contains(human, "cleared") {
+		t.Errorf("the human line should say there was no day to clear:\n%s", human)
+	}
 	lint, code := run(t, "lint", "--code", "anchor-unset")
 	if code != 0 {
 		t.Fatalf("anchor-unset is a warn, exit %d:\n%s", code, lint)
