@@ -343,8 +343,8 @@ func TestAnchorSelectorsAndRows(t *testing.T) {
 	if show := mustRun(t, "epic", "show", epic, "--no-body"); !strings.Contains(show, "anchor:   2026-11-21") {
 		t.Errorf("epic show:\n%s", show)
 	}
-	if help := mustRun(t, "set", "--help"); !strings.Contains(help, "--follows e-v0zdq") || !strings.Contains(help, "has:due no:follows") {
-		t.Errorf("set --help lost its follows example:\n%s", help)
+	if help := flatHelp(t, "set"); !strings.Contains(help, "Follows: the start and the due move with the epic's day, by as many days") {
+		t.Errorf("set --help does not say what --follows does:\n%s", help)
 	}
 }
 
