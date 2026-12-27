@@ -93,8 +93,8 @@ func TestUpgradeRefusesShardsWithoutMeta(t *testing.T) {
 	}
 	_, err := a.Upgrade(true)
 	fe := core.AsError(err)
-	if fe == nil || fe.Kind != core.KindInternal || !strings.Contains(fe.Msg, "restore it from git") {
-		t.Fatalf("upgrade error = %v, want the answer of a meta.json that does not parse", err)
+	if fe == nil || fe.Kind != core.KindMetaMissing || !strings.Contains(fe.Msg, "restore it from git") {
+		t.Fatalf("upgrade error = %v, want meta-missing", err)
 	}
 	if strings.Contains(fe.Msg, "v0") || strings.Contains(fe.Msg, "release") {
 		t.Errorf("message = %q, want no v0 and no older furrow in it", fe.Msg)

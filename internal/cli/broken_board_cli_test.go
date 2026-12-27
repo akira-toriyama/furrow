@@ -91,8 +91,9 @@ func TestEpicShardWithoutItsListsReadsThemEmpty(t *testing.T) {
 	}
 }
 
-// A meta.json that is gone, or that declares no version, gets the answer of one
-// that does not parse, from every command and for either store. It used to send
+// A meta.json that is gone, or that declares no version, is meta-missing (exit
+// 2), and one that does not parse is internal (exit 3); both ask for the file
+// back from git, from every command and for either store. They used to send
 // the operator to an older furrow, whose `upgrade` refused the board as well.
 func TestLostMetaIsRestoredFromGitNotUpgraded(t *testing.T) {
 	for _, store := range []string{"", "archive"} {
@@ -109,7 +110,10 @@ func TestLostMetaIsRestoredFromGitNotUpgraded(t *testing.T) {
 				} else {
 					putFile(t, meta, text)
 				}
-				prefix := "meta.json is "
+				prefix, kind := "meta.json is ", core.KindMetaMissing
+				if text == "{" {
+					kind = core.KindInternal
+				}
 				if store != "" {
 					prefix = "archive store: meta.json is "
 				}
@@ -119,8 +123,8 @@ func TestLostMetaIsRestoredFromGitNotUpgraded(t *testing.T) {
 				}
 				for _, args := range reads {
 					fe, _ := runErr(t, args...)
-					if fe == nil || fe.Kind != core.KindInternal || !strings.HasPrefix(fe.Msg, prefix) || !strings.HasSuffix(fe.Msg, "restore it from git") {
-						t.Errorf("%v = %+v, want kind internal: %q … restore it from git", args, fe, prefix)
+					if fe == nil || fe.Kind != kind || !strings.HasPrefix(fe.Msg, prefix) || !strings.HasSuffix(fe.Msg, "restore it from git") {
+						t.Errorf("%v = %+v, want kind %s: %q … restore it from git", args, fe, kind, prefix)
 					}
 				}
 				var board struct {
@@ -159,8 +163,8 @@ func TestLostMetaOfABoardOfEpicsAloneIsRestoredFromGit(t *testing.T) {
 	}
 	for _, args := range [][]string{{"epic", "ls"}, {"ls"}, {"lint"}, {"add", "x", "--unfiled"}, {"epic", "add", "y"}, {"upgrade", "--yes"}} {
 		fe, _ := runErr(t, args...)
-		if fe == nil || fe.Kind != core.KindInternal || !strings.HasPrefix(fe.Msg, "meta.json is ") || !strings.HasSuffix(fe.Msg, "restore it from git") {
-			t.Errorf("%v = %+v, want kind internal: meta.json is … restore it from git", args, fe)
+		if fe == nil || fe.Kind != core.KindMetaMissing || fe.Code != core.CodeValidation || !strings.HasPrefix(fe.Msg, "meta.json is ") || !strings.HasSuffix(fe.Msg, "restore it from git") {
+			t.Errorf("%v = %+v, want kind meta-missing, exit 2: meta.json is … restore it from git", args, fe)
 		}
 		if _, err := os.Stat(meta); !os.IsNotExist(err) {
 			t.Fatalf("%v wrote a meta.json over a board whose layout is unknown", args)
