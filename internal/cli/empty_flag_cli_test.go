@@ -148,6 +148,45 @@ func TestCommasAloneAreAnEmptyList(t *testing.T) {
 	})
 }
 
+// Space around a comma is punctuation on every flag that splits on one:
+// `epic set --add-dep 'alpha, beta'` was refused over an epic named " beta",
+// and `set --add-label 'a, b'` stored the label " b". Space inside a member
+// stays, and a blank member is still refused (requireNonBlank).
+func TestSpaceAroundACommaIsDropped(t *testing.T) {
+	eachFlag(newRootCmd(), func(path string, _ *cobra.Command, f *pflag.Flag) {
+		if f.Value.Type() != "stringSlice" {
+			return
+		}
+		for _, s := range []string{"a, b c ,d", " e"} {
+			if err := f.Value.Set(s); err != nil {
+				t.Errorf("%s --%s %q: %v", path, f.Name, s, err)
+			}
+		}
+		if got, want := f.Value.(pflag.SliceValue).GetSlice(), []string{"a", "b c", "d", "e"}; !slices.Equal(got, want) {
+			t.Errorf("%s --%s reads %q, want %q", path, f.Name, got, want)
+		}
+	})
+
+	initStore(t)
+	alpha, beta, gamma := addEpic(t, "alpha"), addEpic(t, "beta"), addEpic(t, "gamma")
+	mustRun(t, "epic", "set", gamma, "--add-dep", "alpha, beta")
+	if got := mustRun(t, "--json", "epic", "show", gamma); !strings.Contains(got, alpha) || !strings.Contains(got, beta) {
+		t.Errorf("gamma waits on both epics:\n%s", got)
+	}
+	id := addTask(t, "one", "-l", "x, two words")
+	for _, args := range [][]string{
+		{"ls", "-l", "zz, two words"}, {"ls", "--lane", "ready, inbox"}, {"next", "--all-epics", "--lanes", "ready, inbox"},
+	} {
+		if got := mustRun(t, args...); !strings.Contains(got, id) {
+			t.Errorf("%q does not list %s:\n%s", args, id, got)
+		}
+	}
+	mustRun(t, "lint", "--code", "dep-cycle, due-overdue", "--exclude-code", "dep-cycle, due-overdue")
+	if fe, _ := runErr(t, "set", id, "--add-label", "a, "); fe == nil || exitOf(fe) != 2 || !strings.Contains(fe.Msg, "a blank value is not allowed") {
+		t.Errorf("a blank member: want exit 2, got %+v", fe)
+	}
+}
+
 // What the refusal tells the caller to do has to exist: every entry of
 // emptyRemedies is about a flag some command has, and a --flag it offers is one
 // of that command's.

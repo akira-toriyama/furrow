@@ -66,6 +66,21 @@ func (v givenValue) Set(s string) error {
 	return v.Value.Set(s)
 }
 
+// Set takes the space around a comma as punctuation, as the OR filters do
+// (splitCSV): a string slice in pflag keeps it, so `--add-dep 'alpha, beta'`
+// asked for an epic named " beta", and `--add-label 'a, b'` stored the label
+// " b", which no -l finds. Space inside a member stays.
+func (v givenList) Set(s string) error {
+	if err := v.givenValue.Set(s); err != nil || v.Type() != "stringSlice" {
+		return err
+	}
+	members := v.GetSlice()
+	for i, m := range members {
+		members[i] = strings.TrimSpace(m)
+	}
+	return v.Replace(members)
+}
+
 // commaSeparated reports whether f splits its value on commas: a string slice
 // does in pflag, and the OR filters do in furrow (joinOrFilter, splitCSV).
 func commaSeparated(f *pflag.Flag) bool {

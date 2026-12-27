@@ -782,7 +782,7 @@ func applyEpicFields(e *core.Epic, o EpicSetOpts, refs epicFieldRefs) error {
 	}
 	// labelDelta is the task-side set editor; reusing it keeps add/remove
 	// semantics (and their edge cases) identical across the two entities.
-	e.Labels = labelDelta(e.Labels, o.AddLabels, o.RmLabels)
+	e.Labels = labelDelta(e.Labels, o.AddLabels, namedLabels(e.Labels, o.RmLabels))
 	return nil
 }
 
