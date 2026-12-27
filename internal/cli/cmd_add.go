@@ -322,7 +322,7 @@ func newEditCmd() *cobra.Command {
 	var replace string
 	cmd := &cobra.Command{
 		Use:   "edit <id>",
-		Short: "Edit the body of a task or an epic: the whole, one section, or some strings",
+		Short: "Edit a task's or an epic's body: all, one section, or some strings",
 		Long: "Edit the body of a task or an epic: the whole, one section, or some strings.\n" +
 			"\n" +
 			"  furrow edit t-k3m9p --body-file plan.md         # replace the whole body\n" +

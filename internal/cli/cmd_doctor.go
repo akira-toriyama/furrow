@@ -19,7 +19,7 @@ import (
 func newDoctorCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "doctor [dir...]",
-		Short: "Diagnose this machine's board setup: config, boards, scopes, git freshness",
+		Short: "Check this machine's setup: config, boards, scopes, git freshness",
 		Long: "Check this machine's furrow setup: the user config, its boards and their scopes.\n\n" +
 			"  furrow doctor                       # this machine, and the board of cwd\n" +
 			"  furrow doctor ~/ws/github.com/me    # also fail if no board answers there\n" +

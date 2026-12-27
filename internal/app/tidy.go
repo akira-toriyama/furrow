@@ -229,7 +229,7 @@ func refuseOutdatedShards(stores []*tidyStore) error {
 	if len(files) > 1 {
 		named = fmt.Sprintf("%s and %d more", files[0], len(files)-1)
 	}
-	return core.UpgradeUnfinished(fmt.Sprintf("%d shard(s) are still in an older layout's shape (%s): the keys they carry from that layout are not unknown keys, and pruning them would delete what they hold for good — nothing was changed; run `furrow upgrade --yes` to convert them, then tidy again",
+	return core.UpgradeUnfinished(fmt.Sprintf("%d shard(s) are still in an older schema's shape (%s): the keys they carry from that schema are not unknown keys, and pruning them would delete what they hold for good — nothing was changed; run `furrow upgrade --yes` to convert them, then tidy again",
 		len(files), named))
 }
 

@@ -18,7 +18,7 @@ func newTidyCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "tidy",
-		Short: "Prune deps on done tasks and unknown shard keys (preview unless --yes)",
+		Short: "Prune deps on done tasks and unknown keys (preview unless --yes)",
 		Long: "Prune two kinds of dead bookkeeping.\n\n" +
 			"  furrow tidy                        # preview both\n" +
 			"  furrow tidy --done-deps --yes\n" +

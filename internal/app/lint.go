@@ -1159,7 +1159,7 @@ func parkedKeyProblems(id, what string, keys, v13 []string) []core.Problem {
 	var ps []core.Problem
 	if len(v13) > 0 {
 		ps = append(ps, core.Problem{Severity: core.SevError, Code: "shard-outdated", ID: id,
-			Msg: fmt.Sprintf("%s is in an older layout's shape (%s) on a board that declares schema v%d: this furrow reads none of those keys — run `furrow upgrade --yes` to convert it",
+			Msg: fmt.Sprintf("%s is in an older schema's shape (%s) on a board that declares schema v%d: this furrow reads none of those keys — run `furrow upgrade --yes` to convert it",
 				what, strings.Join(v13, ", "), core.SchemaVersion)})
 	}
 	var unknown []string

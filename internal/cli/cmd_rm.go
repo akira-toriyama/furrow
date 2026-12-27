@@ -67,7 +67,7 @@ func newEpicRmCmd() *cobra.Command {
 	var force, yes bool
 	cmd := &cobra.Command{
 		Use:   "rm <epic>",
-		Short: "Delete an epic that should not have been filed (preview unless --yes)",
+		Short: "Delete an epic filed by mistake (preview unless --yes)",
 		Long: "Delete an epic that should not have been filed: shard, body and attached files.\n\n" +
 			"  furrow epic rm e-k3m9p                 # preview: what points at it\n" +
 			"  furrow epic rm e-k3m9p --yes\n" +

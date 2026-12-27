@@ -279,7 +279,7 @@ func newEpicShowCmd() *cobra.Command {
 	var read bodyRead
 	cmd := &cobra.Command{
 		Use:   "show <epic>",
-		Short: "Show one epic: goal, meta, progress, member tasks by dep stage, and its body",
+		Short: "Show one epic: goal, meta, progress, tasks by dep stage, and body",
 		Long: "Show one epic: its goal, progress, repos, deps, member tasks and body.\n\n" +
 			"  furrow epic show e-k3m9p\n" +
 			"  furrow epic show e-k3m9p --no-body            # the metadata alone\n" +
@@ -456,7 +456,7 @@ func newEpicSetCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "set <epic>",
-		Short: "Edit an epic's title, goal, meta, labels, deps, anchor day or successor",
+		Short: "Edit an epic's title, goal, meta, labels, deps, successor, anchor",
 		Long: "Edit an epic: its title, goal, meta, labels, deps, successor or anchor day.\n\n" +
 			"  furrow epic set e-k3m9p --title \"make curry\" --goal \"it is on the table\"\n" +
 			"  furrow epic set e-k3m9p --add-dep e-a1b2c,e-d4e5f     # opens after both close\n" +

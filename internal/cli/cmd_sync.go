@@ -161,8 +161,8 @@ func newSyncCmd() *cobra.Command {
 			"--message, --include-body and --all-bodies are exit 2 beside it.\n" +
 			"\n" +
 			"The push sends every commit of the branch that the remote lacks, whoever made\n" +
-			"it. With nothing to send, no push is run: a clone that only reads needs no key\n" +
-			"that may push, and no pre-push hook runs.\n" +
+			"it. With nothing to send (and no separate push target), no push is run: a\n" +
+			"clone that only reads needs no key that may push, and no pre-push hook runs.\n" +
 			"\n" +
 			"On a standalone board (`mode = \"standalone\"`) whose branch tracks no upstream,\n" +
 			"sync is the commit alone: `local_only` is true, `pulled` and `pushed` false.\n" +
