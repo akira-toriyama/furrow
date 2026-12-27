@@ -97,9 +97,9 @@ func newEpicDoneCmd() *cobra.Command {
 			"opens it or the reason why it cannot open:\n\n" +
 			"  successor  the epic this one declared (`furrow epic set --successor`). When\n" +
 			"             that is closed too, the next one along its own chain.\n" +
-			"  previous   for the repos that an active epic frees and no successor can open\n" +
-			"             in: the open epic there that was activated last, has work left and\n" +
-			"             has room to open.\n\n" +
+			"  previous   for the repos of this epic that no successor can open in: the open\n" +
+			"             epic there that was activated last, has work left and has room to\n" +
+			"             open. It is left out when an epic that was not active declares one.\n\n" +
 			"--activate opens the epic you name, in the same write: when it cannot open,\n" +
 			"nothing closes. The slot that the close frees counts as free.\n\n" +
 			"--json is one {before, after, changed} object. --activate adds `opened`, the\n" +
