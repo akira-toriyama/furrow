@@ -145,7 +145,7 @@ func TestLsSortByClosed(t *testing.T) {
 	help := flatHelp(t, "ls")
 	for _, want := range []string{
 		"by updated|created|closed|start|due|value|effort",
-		"as does a task with no `start` or `due`, or with no `closed` (an open one, or one parked outside the done lane)",
+		"a row without the field comes last either way",
 		"--sort only orders: `--sort closed` on its own still lists the open tasks",
 		"furrow ls --lane done --sort closed -n5 # the five most recently closed",
 	} {

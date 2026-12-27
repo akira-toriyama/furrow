@@ -310,8 +310,8 @@ func TestHelpStatesWhoWorksATask(t *testing.T) {
 		cmd  string
 		want []string
 	}{
-		{"next", []string{"asks which checkout WORKS a task", "is in that repo's next and in no other", "the tasks ASSIGNED to the repo", "left to another repo's next"}},
-		{"brief", []string{"`delegated` = every task delegated to this read's repo", "in any OPEN lane", "next: assignee-repo <owner/repo>"}},
+		{"next", []string{"is in that repo's next and in no other", "then the tasks assigned to this repo"}},
+		{"brief", []string{"the tasks of other repos that are assigned to this one, in any open lane", "next: assignee-repo <owner/repo>"}},
 		{"add", []string{"-r names where it belongs INSTEAD", "`assignee_repo` is set to", "--clear-assignee-repo"}},
 	} {
 		help := strings.Join(strings.Fields(mustRun(t, c.cmd, "--help")), " ")
