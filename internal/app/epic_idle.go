@@ -95,12 +95,12 @@ func (a *App) NextFocus(o QueryOpts) (NextFocus, error) {
 	return f, nil
 }
 
-// planAdvice is idleAdvice where the epic to open is declared (s) and has no
-// task yet: opening it alone leaves the repo idle, so its first task, or the
-// tasks no epic holds, are part of the answer.
+// planAdvice is idleAdvice where the epic to open is declared (s) and is in no
+// repo yet: opening it alone leaves the repo idle, so its first task there, or
+// the tasks no epic holds, are part of the answer.
 func (a *App) planAdvice(r core.IdleRepo, s *ResolvedSuccessor) string {
 	active := core.ShellQuote(a.EpicLanes().Active)
-	work := "add its first task (`" + addTo(s.ID, []string{r.Repo}) + "`)"
+	work := "add its first task in " + r.Repo + " (`" + addTo(s.ID, []string{r.Repo}) + "`)"
 	if len(r.Unfiled) > 0 {
 		work = "file the repo's open tasks under it (`" + fileUnder(r.Unfiled, s.ID) + "`)"
 	}
@@ -205,17 +205,18 @@ func (a *App) idleAdvice(r core.IdleRepo, signals map[string]core.RevisitReason)
 	return subject, advice
 }
 
-// bareActive names the active epics that wait for a first task (IdleRepo.Bare),
-// as candidates for the epic the advice asks for: "" when there is none.
+// bareActive names the active epics that are in no repo yet (IdleRepo.Bare), as
+// candidates for the epic the advice asks for: "" when there is none. It does
+// not say that they hold no task: drafts name no repo.
 func bareActive(ids []string) string {
 	switch n := len(ids); n {
 	case 0:
 		return ""
 	case 1:
-		return "; " + ids[0] + " is active and has no task yet"
+		return "; " + ids[0] + " is active and has no task in a repo yet"
 	default:
 		show, more := CapNames(n)
-		return "; " + strings.Join(ids[:show], ", ") + more + " are active and have no task yet"
+		return "; " + strings.Join(ids[:show], ", ") + more + " are active and have no task in a repo yet"
 	}
 }
 

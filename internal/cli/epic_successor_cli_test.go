@@ -295,12 +295,17 @@ func TestTheReadsOfARepoNameASuccessorWithNoTask(t *testing.T) {
 
 	// Opened, it still belongs to no repo: the advice names it as it stands.
 	mustRun(t, "epic", "move", next, "active")
-	want := next + " is active and has no task yet"
+	want := next + " is active and has no task in a repo yet"
 	if got := nextNote("me/r1"); !strings.Contains(got, want) {
 		t.Errorf("next must name the open epic that waits for a task:\n%s", got)
 	}
 	if got := mustRun(t, "brief", "-r", "me/r1"); !strings.Contains(got, want) {
 		t.Errorf("brief must name it too:\n%s", got)
+	}
+	// A draft names no repo, so with one the epic is still in none.
+	draft := addTask(t, "a draft", "-e", next, "--lane", "ready")
+	if got := nextNote("me/r1"); !strings.Contains(got, want) {
+		t.Errorf("next must say no more of an epic that holds %s alone:\n%s", draft, got)
 	}
 
 	// Its first task gives it the repo, and the reads their focus.
