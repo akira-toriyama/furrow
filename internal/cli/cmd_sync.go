@@ -341,9 +341,10 @@ func newSyncCmd() *cobra.Command {
 			"The merge: a rebase stop on machine-written shards (tasks/ and epics/ *.json,\n" +
 			"hot or archived) that both sides wrote in DIFFERENT fields is merged field by\n" +
 			"field — the task-lane bot's close and your checklist tick both land, `updated`\n" +
-			"and an epic's `activated` take the later stamp, `closed` the first close, and\n" +
-			"a shard both sides created merges the same way (a field one side left null is\n" +
-			"unset there) — and the rebase continues; the shards are listed in\n" +
+			"and an epic's `activated` take the later stamp, `closed` the first close (with\n" +
+			"its `priority` where both closed into one lane: no one orders a closed lane),\n" +
+			"and a shard both sides created merges the same way (a field one side left null\n" +
+			"is unset there) — and the rebase continues; the shards are listed in\n" +
 			"merged_shards and one \"merged:\" line. Each key of `meta` is a field of its\n" +
 			"own here, `meta.<key>` in details.fields.\n" +
 			"\n" +
@@ -396,6 +397,11 @@ func newSyncCmd() *cobra.Command {
 			"then `furrow sync`, then the work redone on the task that carries the series\n" +
 			"upstream. A `closed` refused with a stamp on one side only (a close against a\n" +
 			"reopen, or against a newly bound rule) is not this case.\n" +
+			"\n" +
+			"A shard upstream holds in the layout before this one (an older furrow wrote it\n" +
+			"after this checkout pulled for `furrow upgrade`) has fields no command here\n" +
+			"writes: the message names the way back instead — `git reset --hard @{u}` in\n" +
+			"the board's checkout, then `furrow upgrade --yes` and `furrow sync`.\n" +
 			"\n" +
 			"Two occurrences of one series: between the fetch and the rebase of step 2 sync\n" +
 			"runs a read-only check: when this checkout and upstream each minted a\n" +

@@ -147,6 +147,58 @@ func TestMergeShardDoubleCloseKeepsFirstClose(t *testing.T) {
 	}
 }
 
+// A task both sides closed into one lane at two numbers — each side gave it
+// the lane's tail among the tasks it had closed — takes the first close's
+// number with its `closed`, upstream's when the stamps agree (t-rbvq: the
+// second close stopped the sync on `priority`). A side that moved the task
+// while it was open, or closed it into another lane, keeps the conflict: there
+// the number is somebody's order.
+func TestMergeShardDoubleCloseTakesTheFirstClosesPriority(t *testing.T) {
+	base, _, _, t0 := mergeFixture(t)
+	shard := func(lane string, priority int, closed *time.Time) []byte {
+		tk := mustTask(t, base)
+		tk.Lane, tk.Priority, tk.Closed, tk.Updated = lane, priority, closed, t0.Add(time.Minute)
+		if closed != nil {
+			tk.Updated = *closed
+		}
+		data, err := MarshalTask(tk)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	first, second := t0.Add(41*time.Second), t0.Add(42*time.Second)
+	for _, c := range []struct {
+		name          string
+		ours, theirs  []byte
+		wantPriority  int
+		wantConflicts string
+	}{
+		{"upstream closed first", shard("done", 110, &first), shard("done", 120, &second), 110, ""},
+		{"this checkout closed first", shard("done", 110, &second), shard("done", 120, &first), 120, ""},
+		{"one second", shard("done", 110, &first), shard("done", 120, &first), 110, ""},
+		{"two closed lanes", shard("done", 110, &first), shard("bin", 120, &second), 0, "lane,priority"},
+		{"one side reordered it open", shard("in-progress", 110, nil), shard("done", 120, &second), 0, "priority"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			merged, conflicts, err := MergeShard(ShardTask, base, c.ours, c.theirs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Join(conflicts, ","); got != c.wantConflicts {
+				t.Fatalf("conflicts = %q, want %q", got, c.wantConflicts)
+			}
+			if c.wantConflicts != "" {
+				return
+			}
+			tk := mustTask(t, merged)
+			if tk.Priority != c.wantPriority || tk.Closed == nil || !tk.Closed.Equal(first) {
+				t.Errorf("priority %d closed %v, want %d closed at the first close %v", tk.Priority, tk.Closed, c.wantPriority, first)
+			}
+		})
+	}
+}
+
 // A reopen on one side against a re-close on the other is a disagreement about
 // the task, not about clocks: `closed` null vs a stamp conflicts.
 func TestMergeShardReopenVersusCloseConflicts(t *testing.T) {

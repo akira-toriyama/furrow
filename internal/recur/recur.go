@@ -19,6 +19,7 @@ package recur
 import (
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -53,7 +54,9 @@ var weekdays = map[string]rrule.Weekday{
 
 var ordinals = map[string]int{"1st": 1, "2nd": 2, "3rd": 3, "4th": 4, "5th": 5, "last": -1}
 
-var everyRe = regexp.MustCompile(`^every ([0-9]+) (day|days|week|weeks|month|months|year|years)$`)
+// The sign is read so that `every -1 days` is refused as the interval it
+// names, as `INTERVAL=-1` is, not as an unknown spelling.
+var everyRe = regexp.MustCompile(`^every (-?[0-9]+) (day|days|week|weeks|month|months|year|years)$`)
 
 // rulePart is one NAME=value of a raw RRULE line.
 type rulePart struct{ name, value string }
@@ -98,6 +101,49 @@ func partInt(parts []rulePart, name string) (int, bool) {
 		}
 	}
 	return 0, false
+}
+
+// numberWords are the parts a line gives one number, with the word a refusal
+// of the number names them by.
+var numberWords = map[string]string{"COUNT": "count", "INTERVAL": "interval"}
+
+// numberFault says what is wrong with the number a COUNT or INTERVAL gives,
+// "" when nothing is. It is read before the library parses a line, which
+// refused a number past an int in Go's own words (`strconv.Atoi: parsing …:
+// value out of range`), and the same way whether the line was typed — in a raw
+// line or a short spelling — or stored, so one mistake reads as one sentence.
+func numberFault(name, value string) string {
+	most := math.MaxInt
+	if name == "INTERVAL" {
+		most = maxInterval
+	}
+	n, err := strconv.Atoi(value)
+	switch {
+	case errors.Is(err, strconv.ErrRange) && !strings.HasPrefix(value, "-"), err == nil && n > most:
+		return fmt.Sprintf("must be at most %d", most)
+	case err != nil || n < 1:
+		return "must be a positive whole number"
+	}
+	return ""
+}
+
+// refuseNumbers rejects the first COUNT or INTERVAL numberFault faults. typed
+// is the line as typed, which the refusal names; "" for a stored line, whose
+// refusal names it already.
+func refuseNumbers(parts []rulePart, typed string) error {
+	for _, p := range parts {
+		word, ok := numberWords[p.name]
+		if !ok {
+			continue
+		}
+		if why := numberFault(p.name, p.value); why != "" {
+			if typed == "" {
+				return fmt.Errorf("the %s %s", word, why)
+			}
+			return fmt.Errorf("the %s in %q %s", word, typed, why)
+		}
+	}
+	return nil
 }
 
 var zeroWeekdayRe = regexp.MustCompile(`(?:^|,)([+-]?0+[A-Z]{2})`)
@@ -367,11 +413,10 @@ func splitTerminator(spec string, resolveDate func(string) (time.Time, error)) (
 		if len(tail) != 2 || (tail[1] != "times" && tail[1] != "time") {
 			return "", time.Time{}, 0, fmt.Errorf("the count spelling is `for <n> times`")
 		}
-		n, cerr := strconv.Atoi(tail[0])
-		if cerr != nil || n < 1 {
-			return "", time.Time{}, 0, fmt.Errorf("`for %s times`: the count must be a positive whole number", tail[0])
+		if why := numberFault("COUNT", tail[0]); why != "" {
+			return "", time.Time{}, 0, fmt.Errorf("the count in %q %s", spec, why)
 		}
-		count = n
+		count, _ = strconv.Atoi(tail[0])
 		head = strings.TrimSpace(spec[:fi])
 	}
 	return head, until, count, nil
@@ -425,21 +470,20 @@ func parseHead(head string, resolveDate func(string) (time.Time, error)) (*rrule
 // parseRaw reads a typed RRULE line. Every refusal here is of a line the
 // library accepts and rewrites (ruleParts): RRuleString() would put a rule on
 // disk that nobody typed, at exit 0. A `COUNT=2;COUNT=0` and a lone `COUNT=0`
-// were both stored as a series with no end.
+// were both stored as a series with no end. An INTERVAL past maxInterval is
+// refused here too, in the short spelling's words: it went on to the
+// expansion, which called the rule just typed a stored one.
 func parseRaw(typed string, resolveDate func(string) (time.Time, error)) (*rrule.ROption, error) {
-	opt, err := rrule.StrToROption(strings.ToUpper(typed))
-	if err != nil {
-		return nil, fmt.Errorf("not a usable RRULE line: %v", err)
-	}
 	parts := ruleParts(typed)
 	if name, ok := repeatedPart(parts); ok {
 		return nil, fmt.Errorf("%s is written twice in %q; a rule takes each part once (RFC 5545)", name, typed)
 	}
-	if n, ok := partInt(parts, "COUNT"); ok && n < 1 {
-		return nil, fmt.Errorf("a count must be a positive whole number, got %d", n)
+	if err := refuseNumbers(parts, typed); err != nil {
+		return nil, err
 	}
-	if n, ok := partInt(parts, "INTERVAL"); ok && n < 1 {
-		return nil, fmt.Errorf("the interval in %q must be a positive whole number", typed)
+	opt, err := parseLine(typed)
+	if err != nil {
+		return nil, fmt.Errorf("not a usable RRULE line: %v", err)
 	}
 	if err := refuseZeroWeekday(parts); err != nil {
 		return nil, err
@@ -473,13 +517,10 @@ func parseFreq(h, typed string) (rrule.Frequency, int, error) {
 	if m == nil {
 		return 0, 0, fmt.Errorf("unknown recurrence spelling %q; expected one of: %s (or a raw RRULE line)", typed, strings.Join(Spellings, ", "))
 	}
-	n, err := strconv.Atoi(m[1])
-	if err != nil || n < 1 {
-		return 0, 0, fmt.Errorf("the interval in %q must be a positive whole number", typed)
+	if why := numberFault("INTERVAL", m[1]); why != "" {
+		return 0, 0, fmt.Errorf("the interval in %q %s", typed, why)
 	}
-	if n > maxInterval {
-		return 0, 0, fmt.Errorf("the interval in %q must be at most %d", typed, maxInterval)
-	}
+	n, _ := strconv.Atoi(m[1])
 	switch strings.TrimSuffix(m[2], "s") {
 	case "day":
 		return rrule.DAILY, n, nil
@@ -604,10 +645,11 @@ func Next(line string, anchor time.Time, edge Edge, after time.Time, loc *time.L
 	// So the walk starts one reach early, and a point is handed out only when
 	// its reading is later than `after` both as an instant and as a wall clock.
 	// A point a gap moved later passes both tests. The wall clock is for the hour
-	// a zone repeats: its two passes are one occurrence (see naked), and an east
-	// zone reads that occurrence at its SECOND pass, so with the instant alone a
-	// close at the first pass — the due it settles, London's 01:30 BST — saw the
-	// occurrence still ahead and handed it back as 01:30 GMT. The first point
+	// a zone repeats: its two passes are one occurrence (see naked), and an end
+	// of day is read at its SECOND pass (Wall), so with the instant alone a close
+	// at the first pass — a due stored there before t-bc99 — saw the occurrence
+	// still ahead and handed it back an hour later. Before Wall read a timed
+	// clock at its first pass everywhere, London's 01:30 did the same. The first point
 	// that qualifies is the earliest: a rule fires at most once a day at the
 	// anchor's clock (sub-daily rules are refused), and zoned moves a point by
 	// at most one gap.
@@ -699,11 +741,20 @@ func Valid(line string, anchor time.Time, edge Edge, loc *time.Location) error {
 // wider than any series worth a board.
 const maxInterval = 10000
 
+// parseLine is the library's parse of a raw line, typed or stored, in any case:
+// the library reads only capitals, and ruleParts reads a line in capitals. The
+// typed door always upper-cased one, the stored door did not, so `add` stored
+// `freq=daily;count=2` as FREQ=DAILY;COUNT=2 while the same line written into a
+// shard was refused by lint and every close (t-ha50).
+func parseLine(line string) (*rrule.ROption, error) {
+	return rrule.StrToROption(strings.ToUpper(line))
+}
+
 // parseStored reads a line off a shard. Compile stores every UNTIL as an
 // instant; one a shard was hand-edited to hold as a bare DATE is read as typed,
 // a day of loc, so binding the line again cannot move the end of the series.
 func parseStored(line string, loc *time.Location) (*rrule.ROption, error) {
-	opt, err := rrule.StrToROption(line)
+	opt, err := parseLine(line)
 	if err != nil {
 		return nil, fmt.Errorf("stored recurrence rule %q does not parse: %v", line, err)
 	}
@@ -724,38 +775,33 @@ func parseStored(line string, loc *time.Location) (*rrule.ROption, error) {
 // expanded one anyway handed the rule on to a new occurrence: a sub-daily one
 // after one hour, a SECONDLY one after counting millions of skipped
 // occurrences (t-4qy8).
-func build(line string, anchor time.Time, edge Edge, loc *time.Location) (*rrule.RRule, error) {
+func build(line string, anchor time.Time, edge Edge, loc *time.Location) (series, error) {
 	loc = calendar(loc)
+	// The parts first: the library refuses a number past an int in Go's words.
+	parts := ruleParts(line)
+	if name, ok := repeatedPart(parts); ok {
+		return series{}, fmt.Errorf("stored recurrence rule %q: %s is written twice; a rule takes each part once (RFC 5545)", line, name)
+	}
+	if err := refuseNumbers(parts, ""); err != nil {
+		return series{}, fmt.Errorf("stored recurrence rule %q: %v", line, err)
+	}
 	opt, err := parseStored(line, loc)
 	if err != nil {
-		return nil, err
+		return series{}, err
 	}
 	// The refusals read the PARSED LINE, before the anchor is assigned over
 	// Dtstart below — a DTSTART check after it would refuse every rule.
 	if err := refuseSubDaily(opt); err != nil {
-		return nil, fmt.Errorf("stored recurrence rule %q: %v", line, err)
+		return series{}, fmt.Errorf("stored recurrence rule %q: %v", line, err)
 	}
 	if err := refuseDtstart(opt); err != nil {
-		return nil, fmt.Errorf("stored recurrence rule %q: %v", line, err)
+		return series{}, fmt.Errorf("stored recurrence rule %q: %v", line, err)
 	}
 	if err := refuseOutOfReach(opt); err != nil {
-		return nil, fmt.Errorf("stored recurrence rule %q: %v", line, err)
-	}
-	parts := ruleParts(line)
-	if name, ok := repeatedPart(parts); ok {
-		return nil, fmt.Errorf("stored recurrence rule %q: %s is written twice; a rule takes each part once (RFC 5545)", line, name)
-	}
-	if n, ok := partInt(parts, "INTERVAL"); ok && n < 1 {
-		return nil, fmt.Errorf("stored recurrence rule %q: the interval must be a positive whole number", line)
-	}
-	if opt.Interval > maxInterval {
-		return nil, fmt.Errorf("stored recurrence rule %q: the interval must be at most %d", line, maxInterval)
-	}
-	if n, ok := partInt(parts, "COUNT"); ok && n < 1 {
-		return nil, fmt.Errorf("stored recurrence rule %q: a count must be a positive whole number, got %d", line, n)
+		return series{}, fmt.Errorf("stored recurrence rule %q: %v", line, err)
 	}
 	if err := refuseZeroWeekday(parts); err != nil {
-		return nil, fmt.Errorf("stored recurrence rule %q: %v", line, err)
+		return series{}, fmt.Errorf("stored recurrence rule %q: %v", line, err)
 	}
 	// The anchor is what the series counts from: a DTSTART the line carries is
 	// overwritten, never honoured, which is why Compile and the refusal above
@@ -778,11 +824,95 @@ func build(line string, anchor time.Time, edge Edge, loc *time.Location) (*rrule
 		opt.Until = anchorFrame(opt.Until, DayEnds, loc)
 	}
 	opt.Byweekday = everyWeekday(opt)
+	from, err := widenFirstWeek(opt)
+	if err != nil {
+		return series{}, fmt.Errorf("stored recurrence rule %q is not usable: %v", line, err)
+	}
 	r, err := rrule.NewRRule(*opt)
 	if err != nil {
-		return nil, fmt.Errorf("stored recurrence rule %q is not usable: %v", line, err)
+		return series{}, fmt.Errorf("stored recurrence rule %q is not usable: %v", line, err)
 	}
-	return r, nil
+	return series{r, from}, nil
+}
+
+// series is a stored rule as build hands it out: the library's rule, and the
+// first point it may yield. from is zero unless widenFirstWeek moved the
+// rule's DTSTART back; the points before it are the widened days', and no
+// occurrence of the series. Only the two walks the expansions use are offered,
+// so none can read the rule past from.
+type series struct {
+	r    *rrule.RRule
+	from time.Time
+}
+
+// After is the library's After, from from on.
+func (s series) After(t time.Time, inc bool) time.Time {
+	if t.Before(s.from) {
+		t, inc = s.from, true
+	}
+	return s.r.After(t, inc)
+}
+
+// Iterator is the library's Iterator, from from on.
+func (s series) Iterator() rrule.Next {
+	next := s.r.Iterator()
+	return func() (time.Time, bool) {
+		for {
+			t, ok := next()
+			if !ok || !t.Before(s.from) {
+				return t, ok
+			}
+		}
+	}
+}
+
+// widenFirstWeek starts a WEEKLY rule with a BYSETPOS on the first day of its
+// anchor's week, and returns the anchor: the first point the series may yield.
+// It returns zero, and changes nothing, for any other rule.
+//
+// BYSETPOS picks from the set one period of the rule holds, and the period of
+// a WEEKLY rule is a week from its WKST (RFC 5545 §3.3.10). The library builds
+// the first week from DTSTART on instead (rrule-go v1.8.2 rrule.go:501, after
+// python-dateutil), so `FREQ=WEEKLY;BYDAY=MO,WE,FR;BYSETPOS=1,-1` anchored on
+// Tuesday 2028-02-29 handed out Wednesday 03-01 as that week's first: the
+// week's first is Monday 02-28, before the anchor, and its last Friday 03-03.
+// MONTHLY and YEARLY build their whole period, and DAILY's is one day.
+//
+// A rule that names no day takes its DTSTART's weekday (RFC 5545 §3.3.10; the
+// library's NewRRule does), so that day is written out before DTSTART moves: a
+// `FREQ=WEEKLY;BYSETPOS=1` anchored on a Wednesday is every Wednesday, and
+// with the widened DTSTART alone it became every Monday.
+//
+// A COUNT counts from the anchor (Count), so it grows by the points the
+// widened days hold.
+func widenFirstWeek(opt *rrule.ROption) (time.Time, error) {
+	if opt.Freq != rrule.WEEKLY || len(opt.Bysetpos) == 0 {
+		return time.Time{}, nil
+	}
+	from := opt.Dtstart
+	day := (int(from.Weekday()) + 6) % 7 // the library's MO is 0
+	back := (day - opt.Wkst.Day() + 7) % 7
+	if back == 0 {
+		return time.Time{}, nil
+	}
+	if len(opt.Byweekday) == 0 && len(opt.Bymonthday) == 0 && len(opt.Byyearday) == 0 &&
+		len(opt.Byweekno) == 0 && len(opt.Byeaster) == 0 {
+		opt.Byweekday = []rrule.Weekday{[]rrule.Weekday{rrule.MO, rrule.TU, rrule.WE, rrule.TH, rrule.FR, rrule.SA, rrule.SU}[day]}
+	}
+	opt.Dtstart = from.AddDate(0, 0, -back)
+	if opt.Count > 0 {
+		lead := *opt
+		lead.Count = 0
+		r, err := rrule.NewRRule(lead)
+		if err != nil {
+			return time.Time{}, err
+		}
+		next := r.Iterator()
+		for t, ok := next(); ok && t.Before(from); t, ok = next() {
+			opt.Count++
+		}
+	}
+	return from, nil
 }
 
 // naked carries a wall clock across the library boundary, as if it were UTC.
@@ -824,15 +954,17 @@ func zoned(t time.Time, loc *time.Location) time.Time {
 }
 
 // Wall is time.Date for a wall clock the calendar may not have, or have twice. A
-// timed clock loc has is time.Date's own answer untouched, the hour a zone
-// REPEATS included — which of its two passes that is stays time.Date's choice. A
-// clock loc SKIPS, and the end of a day, are read by one of two rules, the same
+// timed clock loc has once is time.Date's own answer untouched. A clock loc
+// SKIPS or REPEATS, and the end of a day, are read by the rules below, the same
 // in every zone. A nil loc is UTC (calendar).
 //
-//   - A timed clock lands the gap's width LATER, never earlier:
+//   - A timed clock the zone skips lands the gap's width LATER, never earlier:
 //     America/New_York's 02:30 on a spring-forward day is 03:30 EDT,
 //     Europe/London's 01:30 is 02:30 BST, America/Santiago's 00:30 is 01:30,
 //     America/Nuuk's 23:30 is 00:30 the next morning.
+//   - A timed clock the zone repeats is its FIRST pass: America/New_York's
+//     01:30 on a fall-back night is 01:30 EDT, Europe/London's 01:30 is
+//     01:30 BST.
 //   - 23:59:59 is not a time but the END OF A DAY — what a bare date binds
 //     (app's parseDueAt) and the lattice a bare-date series sits on — and it
 //     keeps its day: the last second of it the zone has. America/Nuuk and
@@ -846,13 +978,19 @@ func zoned(t time.Time, loc *time.Location) time.Time {
 //     day ends at the second pass: time.Date names the first one west of UTC,
 //     and a due bound there was overdue for the day's whole last hour (t-bc99).
 //
-// time.Date cannot be left to either. It promises an instant "correct in one
-// of the two zones involved in the transition" and not which, and the side it
-// takes follows the zone's offset: from UTC east it reads a skipped clock
+// time.Date cannot be left to any of them. It promises an instant "correct in
+// one of the two zones involved in the transition" and not which, and the side
+// it takes follows the zone's offset: from UTC east it reads a skipped clock
 // under the offset in force BEFORE the gap, which shows the gap's width later,
 // and west of UTC under the one after it, which shows it EARLIER. A daily 02:30
 // moved an hour back in New York where a daily 01:30 moved an hour on in
-// London (t-qfbx).
+// London (t-qfbx). A repeated clock it reads at the first pass west of UTC and
+// at the second east of it, so a typed `--due 2027-11-07T01:30` was 01:30 EDT
+// on a New York board and the same night's 01:30 on a London one was GMT.
+//
+// For the repeated clock, RFC 5545 §3.3.5: a local time that "occurs more than
+// once ... refers to the first occurrence". The end of a day is not a clock
+// typed for its own sake, and stays at the last second the day has.
 //
 // For "later", RFC 5545 answers twice. §3.3.10: recurrence instances with a
 // "nonexistent local time ... MUST be ignored and MUST NOT be counted as part
@@ -884,7 +1022,7 @@ func Wall(year int, month time.Month, day, hour, minute, sec, nsec int, loc *tim
 		if dayEnds {
 			return lastPass(got)
 		}
-		return got
+		return firstPass(got)
 	}
 	later := got
 	if short > 0 {
@@ -903,6 +1041,22 @@ func Wall(year int, month time.Month, day, hour, minute, sec, nsec int, loc *tim
 		return later
 	}
 	return last.Add(time.Duration(asked.Nanosecond()))
+}
+
+// firstPass is the first instant that shows t's wall clock: the first pass when
+// t is the second one of an hour its zone repeats, t itself otherwise.
+func firstPass(t time.Time) time.Time {
+	start, _ := t.ZoneBounds()
+	if start.IsZero() {
+		return t
+	}
+	_, before := start.Add(-time.Second).Zone()
+	_, after := t.Zone()
+	again := t.Add(-time.Duration(before-after) * time.Second)
+	if before <= after || !again.Before(start) {
+		return t
+	}
+	return again
 }
 
 // lastPass is the last instant that shows t's wall clock: the second pass when t
@@ -1072,7 +1226,7 @@ type Skip struct {
 // went silent. Skips used to be the one sibling that left the conversion to
 // its caller (t-ax4c).
 func Skips(line string, anchor time.Time, loc *time.Location) (Skip, bool) {
-	opt, err := rrule.StrToROption(line)
+	opt, err := parseLine(line)
 	if err != nil {
 		return Skip{}, false
 	}

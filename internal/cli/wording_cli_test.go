@@ -20,8 +20,9 @@ func TestCLIHelpNamesRealFlags(t *testing.T) {
 	}
 }
 
-// --yes with neither ids nor a selection is the guard's refusal (it names what
-// --yes confirms), not cobra's "requires at least 1 arg(s)".
+// --yes with neither ids nor a selection is the refusal of a call that names
+// no task, as it is without --yes (t-q5jt: "explicit ids apply directly … drop
+// --yes" answered ids never given), not cobra's "requires at least 1 arg(s)".
 func TestCLIYesWithoutSelectionIsTheGuardsRefusal(t *testing.T) {
 	initStore(t)
 	for _, args := range [][]string{{"done", "--yes"}, {"move", "ready", "--yes"}, {"set", "--yes", "--lane", "ready"}} {
@@ -29,8 +30,8 @@ func TestCLIYesWithoutSelectionIsTheGuardsRefusal(t *testing.T) {
 		if fe == nil || fe.Code != 2 {
 			t.Fatalf("%v: want exit 2, got %+v", args, fe)
 		}
-		if !strings.Contains(fe.Msg, "--yes confirms") {
-			t.Errorf("%v: want the guard's wording, got %q", args, fe.Msg)
+		if !strings.Contains(fe.Msg, "names no task") || strings.Contains(fe.Msg, "drop --yes") || strings.Contains(fe.Msg, "arg(s)") {
+			t.Errorf("%v: want the no-task refusal, got %q", args, fe.Msg)
 		}
 	}
 }

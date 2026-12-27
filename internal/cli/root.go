@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -412,9 +413,10 @@ func newRootCmd() *cobra.Command {
 			"unknown repo short name, a label uniquely naming a repo — is exit 2 with\n" +
 			"candidates, never a confident empty result.\n" +
 			"\n" +
-			"A flag given an empty value is exit 2 on every command, with nothing read or\n" +
-			"written: `-e \"$EPIC\"` with EPIC unset is not a call without -e. Pass a value,\n" +
-			"or drop the flag.\n" +
+			"A flag or an argument given an empty value is exit 2 on every command, with\n" +
+			"nothing read or written: `-e \"$EPIC\"` with EPIC unset is not a call without\n" +
+			"-e, and `show \"$ID\"` is no miss. Pass a value, or drop the flag (`config set\n" +
+			"<key> \"\"` writes the empty string). An integer flag reads base 10.\n" +
 			"\n" +
 			"Exit codes: 0 ok (an empty query result is still 0) · 1 the command ran and\n" +
 			"the answer is negative: a task id was not found (kind not-found), `doctor`\n" +
@@ -628,6 +630,8 @@ func newRootCmd() *cobra.Command {
 	)
 	root.Long = strings.Replace(root.Long, commandListSlot, commandList(root), 1)
 	usageOnArity(root)
+	refuseEmptyArgs(root)
+	decimalIntFlags(root)
 	refuseEmptyFlags(root)
 	guideMistypes(root)
 	return root
@@ -769,12 +773,29 @@ func openAppLockLater() (a *app.App, lock func() error, err error) {
 // rerunFrom is the running command as one shell line that takes its stdin from
 // path. The variables for the board and the writer's name go in front: set as a
 // prefix of the first run, they are not in the shell that runs this line.
+//
+// The line runs the same from any directory: it starts by changing to the one
+// this run started in, and a relative FURROW_DIR is made absolute. A board
+// found from the cwd (its own .furrow, a pointer, a [[board]] scope) is found
+// again there, with the same repo scope; a FURROW_DIR naming that board would
+// have dropped the scope (FURROW_DIR injects none), so `add` would draft and a
+// -q selection would widen to the whole board.
 func rerunFrom(path string) string {
 	var words []string
+	if cwd, err := os.Getwd(); err == nil {
+		words = append(words, "cd", core.ShellQuote(cwd), "&&")
+	}
 	for _, name := range []string{app.EnvDir, app.EnvBoard, app.EnvAs} {
-		if v := os.Getenv(name); v != "" {
-			words = append(words, name+"="+core.ShellQuote(v))
+		v := os.Getenv(name)
+		if v == "" {
+			continue
 		}
+		if name == app.EnvDir {
+			if abs, err := filepath.Abs(v); err == nil {
+				v = abs
+			}
+		}
+		words = append(words, name+"="+core.ShellQuote(v))
 	}
 	words = append(words, "furrow")
 	for _, arg := range commandLine {

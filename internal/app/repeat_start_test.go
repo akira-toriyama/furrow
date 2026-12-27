@@ -208,6 +208,9 @@ func TestABareStartIsRecursDayStart(t *testing.T) {
 		{"America/Santiago", 2026, 9, 6, "01:00"}, {"America/Havana", 2026, 3, 8, "01:00"}, {"Atlantic/Azores", 2026, 3, 29, "01:00"},
 		{"Asia/Beirut", 2026, 3, 29, "01:00"}, {"Africa/Cairo", 2026, 4, 24, "01:00"},
 		{"Asia/Tokyo", 2027, 1, 20, "00:00"}, {"America/New_York", 2027, 3, 14, "00:00"},
+		// Where the zone shows its midnight twice, the day begins at the first
+		// pass: time.Date alone names the second east of UTC.
+		{"Asia/Amman", 2021, 10, 29, "00:00"},
 	} {
 		loc := mustLoadZone(t, c.zone)
 		if got := dayStart(c.y, time.Month(c.m), c.d, loc).In(loc).Format("15:04"); got != c.begins {
@@ -222,6 +225,9 @@ func TestABareStartIsRecursDayStart(t *testing.T) {
 			}
 			if recur.DayStart(start.Add(time.Second), loc) || recur.DayStart(start.Add(-time.Second), loc) {
 				t.Errorf("%s %s: a second off the start of the day reads as one", c.zone, day.Format(dueDateLayout))
+			}
+			if by, bmo, bd := start.Add(-time.Second).In(loc).Date(); by == day.Year() && bmo == day.Month() && bd == day.Day() {
+				t.Errorf("%s %s: a bare start binds %s, and the second before it is on that day too", c.zone, day.Format(dueDateLayout), start.In(loc).Format(time.RFC3339))
 			}
 		}
 	}

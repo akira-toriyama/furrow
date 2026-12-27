@@ -46,6 +46,46 @@ func TestTextParts(t *testing.T) {
 	}
 }
 
+// A `<!--` at the start of a line indented four columns or more past the list
+// item it stands in opens no comment on a line of indented code, and is a
+// mid-line one on a line that continues a paragraph. Each case is as goldmark
+// (a CommonMark renderer) reads it: whether the text holds a comment, and
+// whether its `## H` is a heading.
+func TestTextPartsIndentedComment(t *testing.T) {
+	for _, c := range []struct {
+		name, md         string
+		comment, heading bool
+	}{
+		{"indented code after a paragraph", "intro\n\n    <!--\n\n## H\n", false, true},
+		{"indented code at the start", "\t<!--\n\n## H\n", false, true},
+		{"three spaces are not code", "   <!--\n\n## H\n", true, false},
+		{"indented code goes on over a blank line", "    code\n\n    <!--\n\n## H\n", false, true},
+		{"indented code after a heading", "## A\n    <!--\n\n## H\n", false, true},
+		{"indented code after a fence", "```\nx\n```\n    <!--\n\n## H\n", false, true},
+		{"indented code after a thematic break", "* * *\n\n    <!--\n\n## H\n", false, true},
+		{"indented code after a blockquote", "> q\n\n    <!--\n\n## H\n", false, true},
+		{"a line of indented code holds no comment", "    x <!-- y -->\n\n## H\n", false, true},
+		{"continuing a paragraph, unclosed", "para\n    <!--\n## H\n", false, true},
+		{"continuing a paragraph, closed", "para\n    <!-- x -->\n\n## H\n", true, true},
+		{"in a list item", "- a\n\n    <!--\n    c\n    -->\n\n## H\n", true, true},
+		{"in a list item, by a tab", "- a\n\n\t<!--\n\t-->\n\n## H\n", true, true},
+		{"in an ordered list item", "1. a\n\n    <!--\n    -->\n\n## H\n", true, true},
+		{"in an ordered list item, wide", "1.  a\n\n     <!--\n     -->\n\n## H\n", true, true},
+		{"in a list item, after its second paragraph", "- a\n\n  more\n\n    <!--\n    -->\n\n## H\n", true, true},
+		{"in a list item, its first paragraph", "- a\n    <!--\n    -->\n## H\n", true, true},
+		{"in a nested list item", "- a\n  - b\n\n      <!--\n      -->\n\n## H\n", true, true},
+		{"in a list item, at the nested item's column", "- a\n  - b\n\n    <!--\n    -->\n\n## H\n", true, true},
+		{"indented code in a list item", "- a\n\n      <!--\n\n## H\n", false, true},
+		{"after a list that ended", "- a\n\nend\n\n    <!--\n\n## H\n", false, true},
+	} {
+		comment := slices.ContainsFunc(TextParts(c.md), func(p TextPart) bool { return p.Region == RegionComment })
+		heading := slices.ContainsFunc(bodyHeadings(c.md, -1), func(h bodyHeading) bool { return h.text == "## H" })
+		if comment != c.comment || heading != c.heading {
+			t.Errorf("%s: %q: comment %v, ## H a heading %v; want %v, %v", c.name, c.md, comment, heading, c.comment, c.heading)
+		}
+	}
+}
+
 // Without a comment in it, a text's prose lines are eachProseLine's: a fence
 // hides the same lines from a footer as from a link.
 func TestTextPartsReadsFencesAsEachProseLineDoes(t *testing.T) {
