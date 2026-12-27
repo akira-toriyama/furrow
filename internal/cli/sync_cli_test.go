@@ -316,19 +316,75 @@ func TestSyncWarnsOfAStashItsErrorDoesNotName(t *testing.T) {
 	// finds it succeeds: the warning is all that tells of it.
 	gitAt(clone, "checkout", "HEAD", "--", "notes.md")
 	stdout, stderr := mustSplit(t, "sync")
+	stash := "`git -C " + core.ShellQuote(os.Getenv(app.EnvDir)) + " stash "
 	want := "warning: 1 autostash entry holds uncommitted changes that git stashed for a rebase and did not put back — stash@{0}: notes.md\n" +
-		"  `git stash pop` puts an entry's changes back; `git stash drop` is for one whose changes the working tree already has\n"
+		"  " + stash + "pop 'stash@{0}'` puts them back; " + stash + "drop 'stash@{0}'` is for changes the working tree already has\n"
 	if stderr != want || !strings.Contains(stdout, "pending_stash=1") {
 		t.Errorf("sync with a leftover entry: stdout %q, stderr:\n%s\nwant:\n%s", stdout, stderr, want)
 	}
+
+	// Under an entry of the operator's own, it is another number: a command
+	// with none took the operator's.
+	write(notes, "the operator's\n")
+	gitAt(clone, "stash", "push", "-q")
+	if _, stderr := mustSplit(t, "sync"); !strings.Contains(stderr, stash+"pop 'stash@{1}'`") || !strings.Contains(stderr, stash+"drop 'stash@{1}'`") {
+		t.Errorf("sync with a leftover entry under the operator's:\n%s", stderr)
+	}
+	gitAt(clone, "stash", "drop", "-q", "stash@{0}")
 
 	// Two of them.
 	write(notes, "mine again\n")
 	entry := strings.TrimSpace(gitAt(clone, "stash", "create"))
 	gitAt(clone, "stash", "store", "-m", "autostash", entry)
 	gitAt(clone, "checkout", "HEAD", "--", "notes.md")
-	if _, stderr := mustSplit(t, "sync"); !strings.HasPrefix(stderr, "warning: 2 autostash entries hold uncommitted changes that git stashed") {
+	if _, stderr := mustSplit(t, "sync"); !strings.HasPrefix(stderr, "warning: 2 autostash entries hold uncommitted changes that git stashed") ||
+		!strings.Contains(stderr, stash+"pop <entry>`") || !strings.Contains(stderr, stash+"drop <entry>`") {
 		t.Errorf("sync with two leftover entries:\n%s", stderr)
+	}
+}
+
+// A sync-conflict lists every autostash entry in details.pending_stash, and its
+// message names those its own pull left. An entry from before is in no word of
+// it, so the warning is what tells of that one (t-hqp5's review).
+func TestSyncWarnsOfAnOlderStashBesideAConflict(t *testing.T) {
+	clone := initGitBoard(t)
+	git := gittest.GitOrSkip(t)
+	gitAt := func(dir string, args ...string) string { return gittest.RunGit(t, git, dir, args...) }
+	id := addTask(t, "both will rename it")
+	notes := filepath.Join(clone, "notes.md")
+	for _, content := range []string{"base\n", "left in the stash\n"} {
+		if err := os.WriteFile(notes, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if content == "base\n" {
+			gitAt(clone, "add", "-A")
+			gitAt(clone, "commit", "-q", "-m", "seed")
+			gitAt(clone, "push", "-q")
+		}
+	}
+	gitAt(clone, "stash", "store", "-m", "autostash", strings.TrimSpace(gitAt(clone, "stash", "create")))
+	gitAt(clone, "checkout", "HEAD", "--", "notes.md")
+
+	other := filepath.Join(t.TempDir(), "other")
+	gitAt(filepath.Dir(other), "clone", "-q", strings.TrimSpace(gitAt(clone, "remote", "get-url", "origin")), other)
+	gitAt(other, "config", "user.name", "o")
+	gitAt(other, "config", "user.email", "o@e")
+	here := os.Getenv(app.EnvDir)
+	t.Setenv(app.EnvDir, filepath.Join(other, app.DirName))
+	mustRun(t, "set", id, "--title", "theirs")
+	mustRun(t, "sync")
+	t.Setenv(app.EnvDir, here)
+	mustRun(t, "set", id, "--title", "mine")
+
+	fe, stdout, stderr := execCLI(t, "", "sync")
+	if fe == nil || fe.Kind != core.KindSyncConflict || strings.Contains(fe.Msg, "stash@{") {
+		t.Fatalf("sync = %+v; want a sync-conflict that names no entry", fe)
+	}
+	if d, _ := fe.Details.(map[string]any); d["pending_stash"] == nil || !strings.Contains(stdout, "pending_stash=1") {
+		t.Errorf("details = %v, stdout %q; want the entry in both", fe.Details, stdout)
+	}
+	if n := strings.Count(stderr, "warning: 1 autostash entry holds"); n != 1 || !strings.Contains(stderr, "stash@{0}: notes.md") {
+		t.Errorf("stderr warns %d times of the older entry, want once:\n%s", n, stderr)
 	}
 }
 

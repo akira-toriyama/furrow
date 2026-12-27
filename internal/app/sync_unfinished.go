@@ -224,6 +224,11 @@ func (s *syncRun) endPull(start *gitrepo.PullStart, err error) error {
 	}
 	s.forgetPull()
 	if len(put.Restored)+len(put.Kept) == 0 {
+		// git's own words say what stopped it and nothing of this checkout. An
+		// error that names its way on needs no second one.
+		if fe := core.AsError(err); fe != nil && fe.Kind == core.KindGitFailed && !strings.Contains(fe.Msg, "re-run furrow sync") {
+			return withSuffix(err, ". That pull brought nothing in, and changed no file here. Put right what stopped git, then re-run furrow sync")
+		}
 		return err
 	}
 	msg := fmt.Sprintf(". git had begun to write upstream's files into the working tree when it stopped: %s",
@@ -474,7 +479,7 @@ func putBackClause(put gitrepo.PutBack, start gitrepo.PullStart, stored string) 
 	if stored != "" {
 		stash := fmt.Sprintf("what this checkout held uncommitted is in the stash as well (%s)", stored)
 		if len(put.Kept) == 0 {
-			stash += ", and in the working tree again: that entry is a copy to `git stash drop`, not to pop"
+			stash += fmt.Sprintf(", and in the working tree again: that entry is a copy to drop (`git stash drop %s`), not to pop", core.ShellQuote(stored))
 		}
 		parts = append(parts, stash)
 	}

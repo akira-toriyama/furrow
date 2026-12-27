@@ -1240,6 +1240,11 @@ func TestUntrackedUnder(t *testing.T) {
 	if got, want := untrackedUnder(checkout, "checkout"), []string{"N2.md", "NOTES one.md"}; !slices.Equal(got, want) {
 		t.Errorf("untrackedUnder(checkout) = %q, want %q", got, want)
 	}
+	const merge = "error: The following untracked working tree files would be overwritten by merge:\n\tN3.md\n" +
+		"Please move or remove them before you merge.\nAborting\nhint: Could not execute the todo command\n"
+	if got, want := untrackedUnder(merge, "merge"), []string{"N3.md"}; !slices.Equal(got, want) {
+		t.Errorf("untrackedUnder(merge) = %q, want %q", got, want)
+	}
 	if got := untrackedUnder(checkout, "reset"); got != nil {
 		t.Errorf("untrackedUnder(a checkout's refusal, reset) = %q, want none", got)
 	}

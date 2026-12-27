@@ -206,7 +206,8 @@ func newSyncCmd() *cobra.Command {
 			"created / closed / reopened / moved / refiled / archived / unarchived /\n" +
 			"removed / updated, with the old and new lane or epic on the moves — and prints\n" +
 			"as one \"incoming:\" line, so the CI that closed your in-progress task surfaces\n" +
-			"in the sync that pulled it, not on a later re-read.\n" +
+			"in the sync that pulled it, not on a later re-read. What was written in this\n" +
+			"checkout is never in it, and what another sync here pulled is in that sync's.\n" +
 			"\n" +
 			"What rides along: after a successful sync, the JSON gains a \"revisit\" key\n" +
 			"when non-empty — the repo-scoped ids of the tasks gone stale (the members of\n" +
@@ -235,19 +236,20 @@ func newSyncCmd() *cobra.Command {
 			"true for that too (what a co-writer committed since is for that writer's own\n" +
 			"sync).\n" +
 			"Otherwise it commits what was written meanwhile, pulls and pushes again:\n" +
-			pushRetryBounds() + ". `incoming` and\n" +
-			"`switches` count what those rounds took in. It gives up sooner on a remote that\n" +
-			"keeps refusing while nobody else pushes to it. When git push then goes to\n" +
-			"another repository or branch than this one pulls from (a push URL, a\n" +
-			"pushRemote, a push refspec), that refusal is \"sync-push-rejected\" with\n" +
-			"`retryable` false: the other place has commits a re-run never fetches, and\n" +
-			"the message names both places and the way on.\n" +
+			pushRetryBounds() + ". `incoming`\n" +
+			"counts what those rounds pulled, and `switches` also what they committed. It\n" +
+			"gives up sooner on a remote that keeps refusing while nobody else pushes to\n" +
+			"it. When git push then goes to another repository or branch than this one\n" +
+			"pulls from (a push URL, a pushRemote, a push refspec), that refusal is\n" +
+			"\"sync-push-rejected\" with `retryable` false: the other place has commits a\n" +
+			"re-run never fetches, and the message names both places and the way on.\n" +
 			"\n" +
 			"Any other refusal is git-failed at once, not retryable, with your commits\n" +
 			"intact in this checkout. The message carries the refuser's last three lines,\n" +
 			"and details.stderr holds all that the push printed, a hook's stdout too;\n" +
 			"details.command is \"git push\". (A commit that git or a hook refuses is\n" +
-			"git-failed the same way, with \"git commit\" there.) A pre-push hook that\n" +
+			"git-failed the same way, with \"git commit\" there, and so is a pull a\n" +
+			"pre-rebase hook refuses, with \"git rebase\".) A pre-push hook that\n" +
 			"refuses while neither the board nor the remote changed means what it says.\n" +
 			"So does the remote when it refuses by a rule of its own (a server hook,\n" +
 			"branch protection), whatever the board does meanwhile; the message quotes\n" +
@@ -335,10 +337,18 @@ func newSyncCmd() *cobra.Command {
 			"                                or push. With nothing to send, with --pull-only,\n" +
 			"                                and on a board behind this furrow it goes on:\n" +
 			"                                another machine's repair or upgrade arrives\n" +
-			"                                that way\n" +
+			"                                that way. A sync that would send shards of an\n" +
+			"                                upgrade that stopped half-way here is refused:\n" +
+			"                                schema-upgrade-required (exit 2), and\n" +
+			"                                `furrow upgrade --yes` again is the way on\n" +
 			"  body-conflict-marker (exit 2) a body to commit still carries conflict markers\n" +
 			"  validation (exit 2)           --include-body names no task or epic on the\n" +
 			"                                board; candidates lists the modified bodies\n" +
+			"\n" +
+			"An upstream on a newer layout than this furrow knows is refused after the\n" +
+			"commit, between the fetch and the rebase, with --pull-only too:\n" +
+			"\"schema-too-new\" (exit 3). Nothing is pushed, your commit is intact in this\n" +
+			"checkout, and the board here still reads. Update furrow, and sync again.\n" +
 			"\n" +
 			"Your OWN dirty files are autostashed for the rebase. If git cannot put them\n" +
 			"back (its re-apply conflicts with what was pulled), it keeps them in the\n" +
@@ -563,7 +573,7 @@ func newSyncCmd() *cobra.Command {
 			// line said `git stash pop` beside it for every one of them, which git
 			// refuses over the conflict a failed re-apply leaves.
 			if len(prog.PendingStash) > 0 && !namesStash(syncErr) {
-				stderrWarn(stashWarning(prog.PendingStash))
+				stderrWarn(stashWarning(a.Dir, prog.PendingStash))
 			}
 			// What a failed commit or push printed, verbatim and BEFORE the
 			// envelope: where a hook refused, these lines are the block reason
@@ -630,15 +640,21 @@ func namesStash(err error) bool {
 // the stash and whose own result does not tell of them: left by an earlier
 // sync or another tool's rebase, or by this sync as it failed over something
 // else. It does not know which, nor where the changes are now, so it names
-// both ways on.
-func stashWarning(entries []app.StashEntry) string {
-	holds := "1 autostash entry holds"
-	if len(entries) > 1 {
+// both ways on. Each names the entry and the repository (dir is the board's
+// directory in it): without them git takes the newest entry, which can be the
+// operator's own, of whatever repository the reader is in (t-hqp5).
+func stashWarning(dir string, entries []app.StashEntry) string {
+	git := "git -C " + core.ShellQuote(dir) + " stash"
+	holds, ways := "1 autostash entry holds", ""
+	if len(entries) == 1 {
+		entry := core.ShellQuote(entries[0].Ref)
+		ways = fmt.Sprintf("`%s pop %s` puts them back; `%s drop %s` is for changes the working tree already has", git, entry, git, entry)
+	} else {
 		holds = fmt.Sprintf("%d autostash entries hold", len(entries))
+		ways = fmt.Sprintf("`%s pop <entry>` puts an entry's changes back; `%s drop <entry>` is for one whose changes the working tree "+
+			"already has; after either, the entries below it have new numbers", git, git)
 	}
-	return fmt.Sprintf("%s uncommitted changes that git stashed for a rebase and did not put back — %s\n"+
-		"  `git stash pop` puts an entry's changes back; `git stash drop` is for one whose changes the working tree already has",
-		holds, stashNote(entries))
+	return fmt.Sprintf("%s uncommitted changes that git stashed for a rebase and did not put back — %s\n  %s", holds, stashNote(entries), ways)
 }
 
 // incomingLine renders what the pull brought in as one line, grouped by kind:

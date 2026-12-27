@@ -536,10 +536,11 @@ func (r *Repo) Commit(ctx context.Context, message string, pathspecs ...string) 
 	return nil
 }
 
-// CommandCommit and CommandPush name the git command whose output a failure
-// carries in its details (said).
+// CommandCommit, CommandRebase and CommandPush name the git command whose
+// output a failure carries in its details (said).
 const (
 	CommandCommit = "git commit"
+	CommandRebase = "git rebase"
 	CommandPush   = "git push"
 )
 
@@ -736,19 +737,39 @@ func (r *Repo) RebaseUpstream(ctx context.Context, upstream string) error {
 				"does not track. Track again what was removed with `git -C %s add -- %s`, or move it out of the working "+
 				"tree, then re-run furrow sync", strings.Join(files, ", "), core.ShellQuote(r.top), shellWords(files))
 		}
-		if files := append(untrackedUnder(stderr, "checkout"), untrackedDirs(stderr)...); len(files) > 0 {
+		files := slices.Concat(untrackedUnder(stderr, "checkout"), untrackedUnder(stderr, "merge"), untrackedDirs(stderr))
+		if len(files) > 0 && !unbegun && r.RebaseInProgress(ctx) {
+			// Past the checkout of upstream's tip: what git could not write is
+			// a commit of this checkout's, and one after it removes the file.
+			return &untrackedStop{files: files, failure: gitFailed("git rebase: a commit of this checkout that upstream lacks "+
+				"added %s, and there is an untracked file there now, which git refuses to overwrite as it replays that commit. "+
+				"Move %s out of the working tree (or delete %s), then re-run furrow sync", strings.Join(files, ", "),
+				itOrThem(len(files)), itOrThem(len(files)))}
+		}
+		if len(files) > 0 {
 			// git's first line ends at the colon, and the names are on the next.
 			return &untrackedStop{files: files, failure: gitFailed("git rebase: upstream added %s, and this checkout has an "+
 				"untracked file there, which git refuses to overwrite: nothing was rebased. Move %s out of the working tree (or "+
 				"delete %s), then re-run furrow sync", strings.Join(files, ", "), itOrThem(len(files)), itOrThem(len(files)))}
+		}
+		if words, _, refused := strings.Cut(stderr, hookRefusedRebase); refused {
+			why := "the repository's pre-rebase hook refused the rebase"
+			if words = lastWords(words); words != "" {
+				why += " (" + words + ")"
+			}
+			return said(CommandRebase, stderr, gitFailed("git rebase: %s", why))
 		}
 		return gitFailed("git rebase: %s", whyFailed(stderr, err))
 	}
 	return nil
 }
 
+// hookRefusedRebase is git's line for a pre-rebase hook that refused (git 2.54,
+// under the LC_ALL=C that gitEnv pins). The hook's own words come before it.
+const hookRefusedRebase = "error: The pre-rebase hook refused to rebase."
+
 // untrackedStop is RebaseUpstream's failure over untracked files where
-// upstream adds some, with the files git named.
+// upstream, or a commit being replayed, adds some, with the files git named.
 type untrackedStop struct {
 	failure *core.Error
 	files   []string
@@ -757,11 +778,11 @@ type untrackedStop struct {
 func (e *untrackedStop) Error() string { return e.failure.Msg }
 func (e *untrackedStop) Unwrap() error { return e.failure }
 
-// UntrackedInTheWay lists the untracked files over which git refused to begin
-// the rebase that failed with err (RebaseUpstream), relative to the toplevel;
-// nil for any other failure. A directory stands for the ones in it. git names
-// them before it writes a file, so each is this checkout's own and holds what
-// it held before the pull.
+// UntrackedInTheWay lists the untracked files over which git refused to begin,
+// or to go on with, the rebase that failed with err (RebaseUpstream), relative
+// to the toplevel; nil for any other failure. A directory stands for the ones
+// in it. git names them before it writes a file, so each is this checkout's own
+// and holds what it held before the pull.
 func UntrackedInTheWay(err error) []string {
 	var stop *untrackedStop
 	if errors.As(err, &stop) {
@@ -774,8 +795,9 @@ func UntrackedInTheWay(err error) []string {
 // untracked ones (git 2.54, under the LC_ALL=C that gitEnv pins): the lines,
 // each behind a tab, that follow "error: The following untracked working tree
 // files would be overwritten by <by>:". by is "reset" for the reset behind
-// --autostash, and "checkout" for the checkout of upstream's tip a rebase
-// begins with. nil for any other failure.
+// --autostash, "checkout" for the checkout of upstream's tip a rebase begins
+// with, and "merge" for a commit it replays after that. nil for any other
+// failure.
 func untrackedUnder(stderr, by string) []string {
 	return namedAfter(stderr, "untracked working tree files would be overwritten by "+by+":\n")
 }

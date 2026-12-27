@@ -43,6 +43,13 @@ func (t *Task) V13Keys() []string {
 	return consumedKeys(t.extras, probe.extras)
 }
 
+// V14Shape reports that the shard this task was read from is one a v14 furrow
+// wrote: it has the `meta` key, which v13 had for no task. It is V13Keys asked
+// the other way round, for a v13-shaped task that holds no v13 key is not
+// thereby a v14 one: it looks for a v14 shard on a board that still declares
+// v13, an upgrade that stopped part-way (sync's refuseHalfUpgraded).
+func (t *Task) V14Shape() bool { return !t.ShardLacksMeta() }
+
 // EpicV14Step is what Epic.ConvertV14 did to one epic.
 type EpicV14Step struct {
 	// Changed reports that the epic differs from the shard it was read from, so
@@ -147,6 +154,10 @@ func (e *Epic) V13Keys() []string {
 	probe.ConvertV14(EpicLanes{}, false)
 	return consumedKeys(e.extras, probe.extras)
 }
+
+// V14Shape is Task.V14Shape for an epic: it has a `lane`, which v13 had for no
+// epic.
+func (e *Epic) V14Shape() bool { return e.Lane != "" }
 
 // consumedKeys names the keys of before that after no longer holds, sorted.
 func consumedKeys(before, after extras) []string {

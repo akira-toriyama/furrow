@@ -82,6 +82,21 @@ func outdatedKeys(kind core.ShardKind, data []byte) []string {
 	return nil
 }
 
+// inV14Shape is outdatedKeys' question the other way round: whether a shard is
+// one a furrow of this layout wrote (core's V14Shape), false for one that does
+// not decode.
+func inV14Shape(kind core.ShardKind, data []byte) bool {
+	switch kind {
+	case core.ShardTask:
+		t, err := core.UnmarshalTask(data)
+		return err == nil && t.V14Shape()
+	case core.ShardEpic:
+		e, err := core.UnmarshalEpic(data)
+		return err == nil && e.V14Shape()
+	}
+	return false
+}
+
 // goneSide is the side of a stop that has no file at a path the other side
 // changed.
 type goneSide int

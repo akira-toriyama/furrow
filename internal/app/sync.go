@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	pathpkg "path"
 	"path/filepath"
 	"slices"
@@ -100,8 +101,8 @@ type SyncProgress struct {
 	// switch". Omitted when empty.
 	Switches []EpicSwitch `json:"switches,omitempty"`
 	// Incoming lists the task changes this sync PULLED in — the other machines'
-	// and CI's board writes, classified from the shard tree-diff between the
-	// pre-pull HEAD and the post-pull HEAD (see incomingChanges). Switches is the
+	// and CI's board writes, classified from the shard tree-diff between HEAD
+	// before each pull and after it (see incomingChanges). Switches is the
 	// board's OUTGOING summary (what this sync publishes); this is its INBOUND
 	// twin: without it a sync only ever says pulled=true, and the CI that closed
 	// your in-progress task stays invisible until you happen to re-read it.
@@ -294,16 +295,11 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 		return p, err
 	}
 	defer unlock()
-	// The incoming report is computed over the FINAL HEAD — a push retry can
-	// pull a second batch, and commit what co-writers in this checkout wrote
-	// meanwhile, and both must count — on success and failure alike; an
-	// aborted rebase restores HEAD, so a conflicted sync honestly reports
-	// nothing incoming.
-	defer func() {
-		if p.Pulled {
-			p.Incoming = a.incomingChanges(ctx, r, s.spec, s.baseHead)
-		}
-	}()
+	// The incoming report is computed over every pull that went through (a
+	// push retry can pull a second batch), on success and failure alike: a
+	// conflicted sync honestly reports nothing incoming, and one whose second
+	// pull conflicted what the first brought.
+	defer func() { p.Incoming = a.incomingChanges(ctx, r, s.spec, s.pulls) }()
 	if err := s.turn(opts, readWroteNothing); err != nil {
 		return p, err
 	}
@@ -423,11 +419,21 @@ type syncRun struct {
 	// them, whoever's commit carries it, so a commit added later is a
 	// co-writer's (see landed).
 	own string
-	// turned is whether a turn has begun (turn), and baseHead HEAD after the
-	// first turn's commit, before any pull: what the incoming report counts
-	// from.
-	turned   bool
-	baseHead string
+	// turned is whether a turn has begun (turn).
+	turned bool
+	// rebased is whether this turn's pull went through (pulled), and pulls what
+	// each one that did made of HEAD: what the incoming report counts.
+	rebased bool
+	pulls   []pullRange
+}
+
+// pulled closes a rebase that went through, the clean one's and the merged
+// one's alike. before is the stash set the pull started from. git exits 0 when
+// it could not re-apply the autostash and only warns on stderr, so the probe
+// is not belt-and-braces: it is the only detector.
+func (s *syncRun) pulled(before map[string]bool) {
+	s.p.PendingStash, s.stranded = strandedStash(s.ctx, s.r, before)
+	s.p.Pulled, s.rebased = true, true
 }
 
 // readyToPush closes a turn under the board lock. Between pull and push,
@@ -748,7 +754,8 @@ func (s *syncRun) metaGone() bool {
 // push; both have fetched before it. busy is what their lock's board-busy
 // says.
 //
-// The first also finds baseHead, after the commit.
+// What the pull made of HEAD is noted for the incoming report, from after the
+// commit: what this checkout wrote is on both sides of it, whoever committed it.
 //
 // Nothing here asks the network: a writer in this checkout waits for as long
 // as the turn takes. A turn once fetched again when it found its fetch made for
@@ -764,7 +771,6 @@ func (s *syncRun) turn(opts SyncOpts, busy func() string) error {
 	if s.fetchErr == nil && s.fetchedOn != s.branch {
 		return branchChanged(s.r.Toplevel(), s.fetchedOn, s.branch, busy())
 	}
-	first := !s.turned
 	s.turned = true
 	if !s.pullOnly {
 		if err := s.autocommit(opts); err != nil {
@@ -779,10 +785,12 @@ func (s *syncRun) turn(opts SyncOpts, busy func() string) error {
 	if s.fetchErr != nil {
 		return s.fetchErr
 	}
-	if first {
-		s.baseHead = s.r.Head(s.ctx)
+	base := s.r.Head(s.ctx)
+	err := s.pull()
+	if s.rebased {
+		s.pulls = append(s.pulls, pullRange{base, s.r.Head(s.ctx)})
 	}
-	if err := s.pull(); err != nil {
+	if err != nil {
 		return err
 	}
 	if !s.pullOnly {
@@ -883,20 +891,17 @@ func (s *syncRun) preflight(beforeFetch bool) error {
 	// holding the other half, and refuse (exit 2 — the fix is an edit, not a re-run).
 	if unmerged := r.ConflictedPaths(ctx); len(unmerged) > 0 {
 		s.p.PendingStash = autostashEntries(ctx, r)
-		// `git checkout -- <path>` was the command named for the discard, and
-		// git refuses it on an unmerged path. So did the pop that "the other
-		// half is still in the stash" asked for (t-79qd).
-		msg := fmt.Sprintf("the working tree has unmerged paths (%s) — git will not rebase over them, so sync cannot run. "+
-			"Resolve the conflict markers and `git add` them (or `git checkout HEAD -- <path>` to discard), then re-run furrow sync",
-			strings.Join(unmerged, ", "))
+		// The stash is the repository's, so which entry the conflict came from
+		// is not known here, and any other may hold what is nowhere else.
+		entry, copied := "", ""
 		if len(s.p.PendingStash) > 0 {
-			// The stash is the repository's, so which entry the conflict came from
-			// is not known here, and any other may hold what is nowhere else.
-			msg += fmt.Sprintf(". This is what a stash git could not re-apply leaves behind. The stash holds %s: the entry this "+
-				"conflict came from is a copy to `git stash drop` once it is resolved, not to pop, and no other entry is. A file "+
-				"without markers (a binary one) has nothing of your change: `git checkout <entry> -- <path>` takes your version",
-				stashSummary(s.p.PendingStash))
+			entry = "<entry>"
+			copied = fmt.Sprintf(" This is what a stash git could not re-apply leaves behind. The stash holds %s: the entry this "+
+				"conflict came from is a copy, to drop once it is resolved (`git -C %s stash drop <entry>`) and not to pop, and no "+
+				"other entry is.", stashSummary(s.p.PendingStash), core.ShellQuote(r.Toplevel()))
 		}
+		msg := fmt.Sprintf("the working tree has unmerged paths (%s) — git will not rebase over them, so sync cannot run. "+
+			"%s%s Then re-run furrow sync", strings.Join(unmerged, ", "), unmergedSteps(ctx, r, unmerged, entry), copied)
 		return &core.Error{
 			Code:    core.CodeValidation,
 			Kind:    core.KindSyncUnmerged,
@@ -1030,23 +1035,30 @@ func (s *syncRun) refuseLostMeta() error {
 // answers for, and has committed nothing in this turn.
 //
 // A store behind this binary passes: sync is how another machine's upgrade
-// arrives (upgradeArrived), and its shards are the upgrade's to read. So does a
-// sync that sends nothing (sendsNothing): the damage came from upstream, and
+// arrives (upgradeArrived), and its shards are the upgrade's to read. The one
+// exception is a store its own upgrade left half-way (refuseHalfUpgraded). So
+// does a sync that sends nothing (sendsNothing): the damage came from upstream, and
 // sync is how the repair another clone pushes arrives. Refused, that checkout
 // was told to restore from git a file whose last commit is the damaged one.
 // One that also has something to send is refused, and told of --pull-only.
 func (s *syncRun) refuseUnreadable() error {
 	for _, st := range s.a.boardStores() {
 		err := st.loadRefusal()
-		if err == nil || behind(err) {
+		if err == nil {
 			continue
-		}
-		if s.sendsNothing() {
-			return nil
 		}
 		outcome := "nothing was committed, pulled or pushed"
 		if s.turned {
 			outcome = "this sync stopped before its push, and what it committed is intact in this checkout"
+		}
+		if behind(err) {
+			if err := s.refuseHalfUpgraded(st, err, outcome); err != nil {
+				return err
+			}
+			continue
+		}
+		if s.sendsNothing() {
+			return nil
 		}
 		outcome += ". If the damage came from upstream, `furrow sync --pull-only` brings the repair once another clone has pushed it"
 		const why = ". Sync refuses a board that its reads refuse, so that no commit or push of it reaches another clone: "
@@ -1058,6 +1070,59 @@ func (s *syncRun) refuseUnreadable() error {
 		return core.Internalf("", "%v%s%s", err, why, outcome)
 	}
 	return nil
+}
+
+// refuseHalfUpgraded refuses to send what a `furrow upgrade --yes` that stopped
+// part-way left: the shards it had converted, beside a meta.json that still
+// declares the older layout, which upgrade raises last. The commit took them
+// like any other write, and the push published a board the older furrow reads
+// at its word: its `epic ls` answered that there were no epics (t-2jx4).
+// behindErr is the store's own refusal of a read, whose kind and versions this
+// one has.
+//
+// Only what this sync sends is looked at, in the working tree, which is what
+// the commit is made of. So a flag day another machine finished is still
+// pulled, a mix that upstream already has is no reason to refuse its repair,
+// and an older-shaped commit still goes onto an upgraded upstream.
+func (s *syncRun) refuseHalfUpgraded(st storeVersion, behindErr error, outcome string) error {
+	ce := core.AsError(behindErr)
+	if s.pullOnly || ce.Kind != core.KindSchemaUpgradeRequired {
+		return nil
+	}
+	paths, err := s.uncommitted()
+	if err != nil {
+		return err
+	}
+	if base := s.r.MergeBase(s.ctx, "HEAD", "@{u}"); base != "" {
+		for _, ch := range s.r.ChangedFiles(s.ctx, base, "HEAD", s.spec) {
+			paths = append(paths, ch.Path)
+		}
+	}
+	sort.Strings(paths)
+	var converted []string
+	for _, path := range slices.Compact(paths) {
+		kind, ok := shardKindOf(s.spec, path)
+		if rel, _ := underSpec(s.spec, path); !ok || strings.HasPrefix(rel, "archive/") != st.Archive {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(s.r.Toplevel(), filepath.FromSlash(path)))
+		if err == nil && inV14Shape(kind, data) {
+			converted = append(converted, path)
+		}
+	}
+	if len(converted) == 0 {
+		return nil
+	}
+	meta := "meta.json"
+	if st.Archive {
+		meta = "archive/meta.json"
+	}
+	c := *ce
+	c.Msg = fmt.Sprintf("a `furrow upgrade` of this board stopped part-way: %s still declares layout v%d, and this sync would "+
+		"send %s it had already converted (%s), which a furrow of the older layout misreads, so %s. Run `furrow upgrade "+
+		"--yes` to convert the rest, then re-run furrow sync", specJoin(s.spec, meta), st.Version,
+		plural(len(converted), "a shard", "%d shards"), nameSome(converted), outcome)
+	return &c
 }
 
 // behind reports a refusal of a store on an older layout than this binary's:
@@ -1187,13 +1252,16 @@ func (s *syncRun) unpublished() (*Unpublished, error) {
 // about, and the working tree may hold the failed apply's conflict markers —
 // running more git in it is how the markers get committed.
 func (s *syncRun) pull() error {
-	s.stranded, s.snapshot = false, ""
+	s.stranded, s.snapshot, s.rebased = false, "", false
 	// Once for the turn, tries included: see the field.
 	upstream, err := s.r.UpstreamTip(s.ctx, s.branch)
 	if err != nil {
 		return err
 	}
 	s.upstream = upstream
+	if err := s.refuseNewerUpstream(); err != nil {
+		return err
+	}
 	err = retryTransient(s.pullOnce, s.sleep, defaultConcurrentWait, s.r.Toplevel())
 	if s.stranded {
 		s.recordStranded()
@@ -1204,8 +1272,8 @@ func (s *syncRun) pull() error {
 	if s.stranded {
 		msg := fmt.Sprintf("the pull rebased cleanly, but git could NOT put your stashed working-tree "+
 			"changes back — they are in the stash, NOT in your working tree: %s. Recover them with "+
-			"`git -C %s stash pop` (resolve any conflict it reports, then re-run furrow sync)",
-			stashSummary(s.p.PendingStash), core.ShellQuote(s.r.Toplevel()))
+			"`git -C %s stash pop %s` (resolve any conflict it reports, then re-run furrow sync)",
+			stashSummary(s.p.PendingStash), core.ShellQuote(s.r.Toplevel()), s.strandedRef())
 		if inTree := s.strandedInTree(); inTree != "" {
 			msg = "the pull rebased cleanly, but " + inTree + ", then re-run furrow sync"
 		}
@@ -1217,6 +1285,48 @@ func (s *syncRun) pull() error {
 		}
 	}
 	return nil
+}
+
+// refuseNewerUpstream stops the pull before its rebase when upstream declares a
+// newer layout than this binary knows: the flag day has reached the remote, and
+// this machine's furrow is the old one. The pre-flight cannot see it, since the
+// checkout is still on the old layout. The rebase put the new meta.json under
+// this checkout's old-shaped commits and the push sent them, and every read
+// here was then schema-too-new (t-p6p3's review). Stopped before the rebase,
+// the checkout is as it was: its reads go on, and its commits wait for the
+// newer furrow. A --pull-only sync is stopped too, as it would only bring what
+// makes the board unreadable here.
+//
+// It reads the turn's upstream, so the turn after a refused push is asked
+// again. A checkout that already declares such a layout has nothing left to
+// lose, and is refuseUnreadable's: what can still arrive there is the revert.
+func (s *syncRun) refuseNewerUpstream() error {
+	for _, rel := range []string{"meta.json", "archive/meta.json"} {
+		path := specJoin(s.spec, rel)
+		ce := s.newerLayout(s.upstream, path)
+		if ce == nil || s.newerLayout("HEAD", path) != nil {
+			continue
+		}
+		c := *ce
+		what, _, _ := strings.Cut(ce.Msg, " — ")
+		c.Msg = fmt.Sprintf("upstream's %s is ahead of this furrow (%s), so sync stopped before its rebase: nothing was pushed, "+
+			"%s, and the board here still reads as it did. Update furrow, then re-run `furrow sync`, which sends what is here. "+
+			"If `furrow lint` then calls a shard shard-outdated, `furrow upgrade --yes` and one more `furrow sync` convert it",
+			path, what, s.intactBeforeRebase())
+		return &c
+	}
+	return nil
+}
+
+// newerLayout is the refusal of the meta.json at path in the commit rev when it
+// declares a newer layout than this binary's; nil for any other, one that is
+// not there or does not parse included.
+func (s *syncRun) newerLayout(rev, path string) *core.Error {
+	meta, err := core.UnmarshalMeta(s.r.FileAt(s.ctx, rev, path))
+	if err != nil {
+		return nil
+	}
+	return core.AsError(meta.TooNew())
 }
 
 // pullOnce is the second half of a pull --rebase, after the fetch
@@ -1364,11 +1474,7 @@ func (s *syncRun) rebaseFrom(before map[string]bool, mine gitrepo.RebaseEnds) er
 		}
 		return err
 	}
-	// The rebase succeeded — and this is the path where a failed autostash
-	// re-apply is INVISIBLE (git exits 0 and only warns on stderr), so the probe
-	// here is not belt-and-braces: it is the only detector.
-	s.p.PendingStash, s.stranded = strandedStash(ctx, r, before)
-	s.p.Pulled = true
+	s.pulled(before)
 	return nil
 }
 
@@ -1488,8 +1594,7 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 	}
 	if merr == nil && len(unresolved) == 0 && ctx.Err() == nil && !r.RebaseInProgress(ctx) {
 		p.MergedShards = appendUnique(p.MergedShards, merged...)
-		p.PendingStash, s.stranded = strandedStash(ctx, r, before)
-		p.Pulled = true
+		s.pulled(before)
 		return nil
 	}
 	if merr != nil {
@@ -1609,8 +1714,8 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 		// working tree that has its files back.
 		msg = fmt.Sprintf("pull --rebase hit conflicts; the rebase was aborted (%s), but git could NOT put "+
 			"your stashed working-tree changes back — they are in the stash, "+
-			"NOT in your working tree: %s. Recover them with `git -C %s stash pop`",
-			s.intact(), stashSummary(p.PendingStash), core.ShellQuote(r.Toplevel()))
+			"NOT in your working tree: %s. Recover them with `git -C %s stash pop %s`",
+			s.intact(), stashSummary(p.PendingStash), core.ShellQuote(r.Toplevel()), s.strandedRef())
 		if inTree := s.strandedInTree(); inTree != "" {
 			msg = fmt.Sprintf("pull --rebase hit conflicts; the rebase was aborted (%s), but %s", s.intact(), inTree)
 		}
