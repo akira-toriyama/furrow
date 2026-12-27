@@ -40,7 +40,7 @@ func newApplyCmd() *cobra.Command {
 			"misspelling goes unreported: --dry-run shows what was read. A directive in a\n" +
 			"code block or an HTML comment is an example, listed in `unread`. It fails if the\n" +
 			"block or the comment never ends.\n\n" +
-			"One failed directive does not stop the others. In --json each has an outcome:\n" +
+			"One failed directive does not stop the others. In --json each is in `outcomes`:\n" +
 			"`action` is moved, annotated, skipped or error, and an error has the `kind`,\n" +
 			"`message` and `exit` of a failed command. The run is then exit 1, kind\n" +
 			"`apply-failed`. Any other non-zero exit is an apply with no report.\n\n" +

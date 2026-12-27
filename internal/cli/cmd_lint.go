@@ -39,10 +39,9 @@ func newLintCmd() *cobra.Command {
 			"severity of a code, such as due-overdue = \"error\". Three checks are off until\n" +
 			"[lint] has their key: archive-backlog (archive_done), stale-inbox\n" +
 			"(stale_inbox_days) and epic-required (epic_required).\n\n" +
-			"A write that brings a new lint error to the board still lands, and says on\n" +
-			"stderr `note: this write raised lint error <code> on <id>: <message>`. Only\n" +
-			"ready-blocked is refused instead, by `move`, `set` and `apply` (`furrow move\n" +
-			"--help`).",
+			"A write that lands but brings the board a new lint error says so on stderr:\n" +
+			"`note: this write raised lint error <code> on <id>: <message>`. ready-blocked is\n" +
+			"refused instead, by `move`, `set` and `apply` (`furrow move --help`).",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
