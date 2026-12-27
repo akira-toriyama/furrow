@@ -304,8 +304,8 @@ func TestSyncWarnsOfAStashItsErrorDoesNotName(t *testing.T) {
 		if fe == nil || fe.Kind != kind || !strings.Contains(fe.Msg, "stash@{0}") {
 			t.Fatalf("sync = %+v; want %s, naming the entry", fe, kind)
 		}
-		if !strings.Contains(stdout, "pending_stash=1") {
-			t.Errorf("%s: the result line counts the entry:\n%s", kind, stdout)
+		if !strings.HasSuffix(stdout, " pending_stash=1 failed="+kind+"\n") {
+			t.Errorf("%s: the result line counts the entry and ends with the kind:\n%s", kind, stdout)
 		}
 		if strings.Contains(stderr, "warning:") || strings.Contains(stderr, "autostash") {
 			t.Errorf("%s: the error tells of the stash, and stderr says it again:\n%s", kind, stderr)
@@ -319,7 +319,7 @@ func TestSyncWarnsOfAStashItsErrorDoesNotName(t *testing.T) {
 	stash := "`git -C " + core.ShellQuote(os.Getenv(app.EnvDir)) + " stash "
 	want := "warning: 1 autostash entry holds uncommitted changes that git stashed for a rebase and did not put back — stash@{0}: notes.md\n" +
 		"  " + stash + "pop 'stash@{0}'` puts them back; " + stash + "drop 'stash@{0}'` is for changes the working tree already has\n"
-	if stderr != want || !strings.Contains(stdout, "pending_stash=1") {
+	if stderr != want || !strings.HasSuffix(stdout, " pending_stash=1\n") {
 		t.Errorf("sync with a leftover entry: stdout %q, stderr:\n%s\nwant:\n%s", stdout, stderr, want)
 	}
 
@@ -463,7 +463,7 @@ func TestSyncCountsLintErrorsWhenThePushIsRefused(t *testing.T) {
 		t.Fatalf("sync = %+v, want kind git-failed", fe)
 	}
 	lines := strings.Split(strings.TrimRight(stdout, "\n"), "\n")
-	if len(lines) != 2 || !strings.HasPrefix(lines[0], "sync: committed=true") ||
+	if len(lines) != 2 || lines[0] != "sync: committed=true pulled=true pushed=false conflict=false failed=git-failed" ||
 		!strings.HasPrefix(lines[1], "lint: 1 error(s) (") || !strings.HasSuffix(lines[1], " — furrow lint") {
 		t.Errorf("a refused push must print the result line, then the lint line:\n%s", stdout)
 	}
@@ -478,6 +478,36 @@ func TestSyncCountsLintErrorsWhenThePushIsRefused(t *testing.T) {
 	}
 	if got.Lint == nil || got.Lint.Errors != 1 {
 		t.Errorf("sync --json on a refused push must carry the lint key:\n%s", jout)
+	}
+}
+
+// The result line of a failed sync ends with the error's kind: `| head -1` and
+// `| grep '^sync'` drop the exit code and the envelope, and the line of a
+// refused push then read as a sync that had nothing to send (t-pm4v). The
+// tests of a refused push, a conflict and a stranded stash check their own.
+// Serial: BoardLockWait is a package var, and initGitBoard sets the environment.
+func TestSyncNamesAFailureOnItsResultLine(t *testing.T) {
+	saved := app.BoardLockWait
+	app.BoardLockWait = 100 * time.Millisecond
+	t.Cleanup(func() { app.BoardLockWait = saved })
+	initGitBoard(t)
+	addTask(t, "a task")
+	const nothing = "sync: committed=false pulled=false pushed=false conflict=false"
+
+	fe, stdout, _ := execCLI(t, "", "sync", "--include-body", "t-zzzz")
+	if want := nothing + " failed=validation\n"; fe == nil || stdout != want {
+		t.Errorf("sync = %+v, stdout %q, want %q", fe, stdout, want)
+	}
+	held := holdBoard(t)
+	for _, args := range [][]string{{"sync"}, {"sync", "--pull-only"}} {
+		fe, stdout, _ := execCLI(t, "", args...)
+		if want := nothing + " failed=board-busy\n"; fe == nil || stdout != want {
+			t.Errorf("%v = %+v, stdout %q, want %q", args, fe, stdout, want)
+		}
+	}
+	held.Release()
+	if got, want := mustRun(t, "sync"), "sync: committed=true pulled=true pushed=true conflict=false\n"; got != want {
+		t.Errorf("a sync that succeeded prints %q, want %q", got, want)
 	}
 }
 
