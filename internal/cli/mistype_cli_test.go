@@ -59,7 +59,6 @@ func TestAnUnknownFlagNamesTheCommandsFlags(t *testing.T) {
 		// A slip of the hand.
 		{[]string{"next", "--lane", "ready"}, "`furrow next` takes ", []string{"--lanes"}},
 		{[]string{"add", "x", "--lable=y"}, "-l/--label", []string{"--label"}},
-		{[]string{"ls", "-json"}, "`furrow ls` takes ", []string{"--json"}},
 		// Nothing near: the list alone, and no wrong guess. --no-body is the
 		// opposite of --body, and --all-repos does not do what --all does.
 		{[]string{"show", "t-x", "--body"}, "`furrow show` takes ", nil},

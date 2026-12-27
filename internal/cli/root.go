@@ -649,7 +649,7 @@ func newRootCmd() *cobra.Command {
 	root.Long = strings.Replace(root.Long, commandListSlot, commandList(root), 1)
 	usageOnArity(root)
 	refuseEmptyArgs(root)
-	refuseSpacedSwitch(root)
+	refuseMisread(root)
 	decimalIntFlags(root)
 	refuseEmptyFlags(root)
 	guideMistypes(root)

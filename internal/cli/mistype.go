@@ -164,6 +164,9 @@ func guideFlagErrors(cmd *cobra.Command) {
 		if sub := unknownSubcommand(c, c.Flags().Args()); sub != nil {
 			return unknownSubcommandErr(c, sub)
 		}
+		if oneDash := oneDashErr(c); oneDash != nil {
+			return oneDash // `-json`, and `-priority 5`, read as a -p of "riority"
+		}
 		return unknownFlagErr(c, own(c, err))
 	})
 }

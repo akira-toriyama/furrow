@@ -723,11 +723,9 @@ func isDashText(c *cobra.Command, err error, at int) bool {
 	}
 	last := commandLine[len(commandLine)-1]
 	if group := unknown.GetSpecifiedShortnames(); group != "" {
-		// A shorthand group is reported from its first unknown letter on. One
-		// that spells a flag of the command is that flag with a `-` missing:
-		// told to add `--`, `add -json` made a task with the title "-json".
+		// A shorthand group is reported from its first unknown letter on.
 		return strings.ContainsAny(group, " \t\n") ||
-			(strings.HasPrefix(last, "-") && !strings.HasPrefix(last, "--") && strings.HasSuffix(last, group) && c.Flags().Lookup(group) == nil)
+			(strings.HasPrefix(last, "-") && !strings.HasPrefix(last, "--") && strings.HasSuffix(last, group))
 	}
 	name := unknown.GetSpecifiedName()
 	return strings.ContainsAny(name, " \t\n") || last == "--"+name && !flagShaped(name)

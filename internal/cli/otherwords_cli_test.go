@@ -251,6 +251,48 @@ func TestADashShortOfAFlagIsNoTitle(t *testing.T) {
 	}
 }
 
+// pflag reads `-lane ready` as -l "ane" and an argument `ready`: `add` made a
+// task with a wrong title and label at exit 0, and other commands answered for
+// something that was not typed.
+func TestALongFlagWithOneDashIsRefused(t *testing.T) {
+	initStore(t)
+	id := addTask(t, "one")
+	epic := addEpicIn(t, "an epic", "me/r1")
+	before := boardFiles(t)
+	for _, c := range []struct {
+		args []string
+		flag string
+	}{
+		{[]string{"add", "x y", "-lane", "ready"}, "--lane"},
+		{[]string{"add", "x y", "-lane=ready"}, "--lane"},
+		{[]string{"add", "-label", "bug", "x y"}, "--label"},
+		{[]string{"add", "x y", "-epic", epic}, "--epic"},
+		{[]string{"add", "x y", "--body", "-", "-repo", "o/r"}, "--repo"},
+		{[]string{"add", "x y", "-priority", "5"}, "--priority"}, // fails in the parse: "riority" is no integer
+		{[]string{"set", id, "-epic", epic}, "--epic"},
+		{[]string{"ls", "-lane", "ready"}, "--lane"},
+		{[]string{"epic", "ls", "-limit", "3"}, "--limit"},
+		{[]string{"sync", "-message", "hi"}, "--message"},
+		{[]string{"done", id, "-q", "lane:ready", "-yes"}, "--yes"},
+		{[]string{"show", id, "-help"}, "--help"},
+	} {
+		fe, stdout := runErr(t, c.args...)
+		if fe == nil || exitOf(fe) != 2 || fe.Kind != core.KindValidation || stdout != "" || !slices.Equal(fe.Candidates, []string{c.flag}) || !strings.Contains(fe.Msg, "did you mean "+c.flag+"?") {
+			t.Errorf("%q = %+v, want %s named", c.args, fe, c.flag)
+		}
+	}
+	if !sameFiles(before, boardFiles(t)) {
+		t.Error("a refused line wrote the board")
+	}
+	// Not a flag's name behind a short flag, a flag's value, a text after `--`.
+	bug := addTask(t, "x y", "-lbug", "-l", "wip")
+	if got := mustRun(t, "ls", "-lbug", "--json"); !strings.Contains(got, bug) {
+		t.Errorf("-lbug is -l bug, and ls -lbug has no %s:\n%s", bug, got)
+	}
+	mustRun(t, "set", bug, "--title", "-lane")
+	mustRun(t, "add", "--", "-lane")
+}
+
 func TestAPriorityInWordsIsToldWhichWayItCounts(t *testing.T) {
 	initStore(t)
 	id := addTask(t, "one")
