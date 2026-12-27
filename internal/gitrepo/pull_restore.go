@@ -556,18 +556,31 @@ func (r *Repo) indexNames(ctx context.Context) (map[string]bool, error) {
 }
 
 // fileBlobs returns, for each regular file among paths, the id of the blob a
-// commit of it would hold, in one `git hash-object` (see WorktreeBlobs). A
-// path that is missing from the result could not be read.
+// commit of it would hold: one `git hash-object`, or the index's answer when a
+// file holds a CR (see WorktreeBlobs). A path that is missing from the result
+// could not be read.
+//
+// hash-object alone named a blob no commit holds for a file committed with
+// CRLF in a clone under core.autocrlf. RestorePull then took upstream's text
+// in such a body for somebody's edit and kept it, and a note this checkout
+// had not committed stayed in the stash alone (t-x8t5's review). The index is
+// back as the pull found it by the time the files are asked.
 func (r *Repo) fileBlobs(ctx context.Context, paths []string) map[string]string {
 	var regular []string
+	cr := false
 	for _, p := range paths {
 		// --stdin-paths takes one path a line.
 		if info, err := os.Lstat(r.abs(p)); err == nil && info.Mode().IsRegular() && !strings.Contains(p, "\n") {
 			regular = append(regular, p)
+			cr = cr || holdsCR(r.abs(p))
 		}
 	}
 	if len(regular) == 0 {
 		return nil
+	}
+	if cr {
+		blobs, _ := r.indexedBlobs(ctx, regular, false)
+		return blobs
 	}
 	out, _, err := runGitStdin(ctx, r.git, r.top, strings.Join(regular, "\n")+"\n", "hash-object", "--stdin-paths")
 	ids := strings.Fields(out)
