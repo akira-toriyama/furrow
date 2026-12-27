@@ -15,273 +15,98 @@ func newSetCmd() *cobra.Command {
 	var f setFlags
 	cmd := &cobra.Command{
 		Use:   "set [<id>...]",
-		Short: "Edit a task's fields, several in one write (title, lane, priority, value, effort, labels, repos, refs, deps, assignee repo, epic, start, due, repeat, follows, meta)",
-		Long: "Edit a task's fields — `set` is the one command that does, and several edits\n" +
-			"ride a single write. At least one change is required. It takes one id, several\n" +
-			"ids, or a -q selection:\n" +
+		Short: "Edit a task's fields, several in one write",
+		Long: "Edit a task's fields, several in one write.\n" +
 			"\n" +
-			"  furrow set <id> --lane ready --value 4 --add-label bug\n" +
-			"  furrow set <id> <id> --lane backlog      # the same edits to each, one write\n" +
-			"  furrow set -q '<query>' --add-label seen # a selection: previews until --yes\n" +
+			"  furrow set t-k3m9p --lane ready --value 4 --add-label bug\n" +
+			"  furrow set t-k3m9p --lane ready --before t-x7q2m     # its place in the lane\n" +
+			"  furrow set t-k3m9p --add-dep t-x7q2m                 # t-k3m9p waits on it\n" +
+			"  furrow set t-k3m9p -e e-v0zdq                        # file it under an epic\n" +
+			"  furrow set t-k3m9p --due 2026-08-04                  # by the end of that day\n" +
+			"  furrow set t-k3m9p --due +1d                         # snooze: a day from now\n" +
+			"  furrow set t-k3m9p t-x7q2m --lane backlog            # the same edits to each\n" +
+			"  furrow set -q 'lane:inbox label:bug' -e e-v0zdq        # a preview\n" +
+			"  furrow set -q 'lane:inbox label:bug' -e e-v0zdq --yes  # writes it\n" +
 			"\n" +
-			"The flags follow one grammar: a single-valued field is --<field> <value> and\n" +
-			"--clear-<field>, a list is --add-<field> and --rm-<field> (repeatable; adding\n" +
-			"a member already present or removing one already absent is a no-op; a value\n" +
-			"given to both is added, since the removals are applied first), and an empty\n" +
-			"value is exit 2, never a clear. A task the write left as it was reads\n" +
-			"`unchanged <id>`, with an empty `changed` in JSON.\n" +
+			"--<field> sets a value and --clear-<field> removes it: an empty value is exit 2.\n" +
+			"--add-<field> and --rm-<field> edit a list. Adding a member that is there, or\n" +
+			"removing one that is not, changes nothing. A value given to both is added.\n" +
 			"\n" +
-			"The fields come first, one paragraph each — read the one you are setting.\n" +
-			"After them: several ids, a -q selection and its preview.\n" +
+			"The write is all-or-nothing: an unknown id sets nothing (exit 1,\n" +
+			"details.missing). A task that has the values already reads `unchanged <id>`.\n" +
+			"--title, --priority, --before and --after take one id, and no -q.\n" +
 			"\n" +
-			"Lane (--lane): move the task to a lane. --note \"<text>\" beside it appends why\n" +
-			"to the body in the same write — `furrow move --note`'s contract, exit 2\n" +
-			"without --lane or when empty. An unknown lane is exit 2 with the configured\n" +
-			"lanes in candidates (like move/add). A task with a dep that is not done does\n" +
-			"not go to a lane `furrow next` reads: kind ready-blocked (`furrow move\n" +
-			"--help`). Into the done lane it is a close, and names the tasks the close\n" +
-			"unblocked (`furrow done --help`).\n" +
+			"--json is an array of {before, after, changed}, one per task, also for one id.\n" +
 			"\n" +
-			"Title (--title): rename the task. The shard's title and the body's leading\n" +
-			"`# ` heading move together, so they never drift; a body with no leading\n" +
-			"heading is left untouched, and a title names ONE task.\n" +
+			"Lane: a task that waits on an open dep does not go to a lane `furrow next` reads\n" +
+			"(kind ready-blocked, `furrow move --help`). A task in such a lane takes no open\n" +
+			"dep, unless --lane takes it out in the same write. Into the done lane the write\n" +
+			"is a close (`furrow done --help`).\n" +
 			"\n" +
-			"Position (--priority, --before, --after): --priority sets the sparse integer\n" +
-			"as given, lower = higher up; one outside -1000000000..1000000000 is exit 2,\n" +
-			"and one another task in the lane already holds is disclosed in a stderr note.\n" +
-			"--before/--after slot the task beside a task in the destination lane — so a\n" +
-			"cross-lane drop is lane + position in ONE write. A relative target outside the\n" +
-			"destination lane is exit 2. A relative placement that has to respace the lane\n" +
-			"— no number is free there — does so in the same write (all-or-nothing) and\n" +
-			"reports the neighbors' {id, from_priority, to_priority} moves in `renumbered`,\n" +
-			"with a stderr note naming the count; the respaced neighbors' `updated` stays\n" +
-			"put, since a respace is positional bookkeeping, not progress.\n" +
+			"Place: --before and --after take a task of the same lane, or of the lane that\n" +
+			"--lane names. When no number is free there, the write respaces the lane, and\n" +
+			"`renumbered` in JSON lists {id, from_priority, to_priority} for its neighbors.\n" +
 			"\n" +
-			"Estimates (--value, --effort, --clear-value, --clear-effort): set or clear the\n" +
-			"1..5 value/effort estimates; a score outside 1..5 is exit 2. The two derive\n" +
-			"ROI = value/effort, which `furrow show <id>` prints and `-q 'roi:>=2'` selects\n" +
-			"on, while `ls --sort value` orders by value alone.\n" +
+			"Repos: the assignee repo is the one that works the task. When it is not one of\n" +
+			"the task's own repos, the task is delegated (`-q is:delegated`).\n" +
 			"\n" +
-			"Labels (--add-label, --rm-label): add/remove labels.\n" +
+			"Estimates: roi is value / effort (`-q 'roi:>=2'`).\n" +
 			"\n" +
-			"Dependencies (--add-dep, --rm-dep <id>): the task waits on each id added — it\n" +
-			"must name a task on the board, never the task itself, and never close a cycle,\n" +
-			"judged against the graph as the write grows it; the write is all-or-nothing.\n" +
-			"A task in a lane `furrow next` reads takes no dep that is not done (exit 2,\n" +
-			"kind ready-blocked), unless --lane takes it out of there in the same write;\n" +
-			"the command that does both is in candidates when the dep is all you set.\n" +
-			"`furrow show <id>` reads the edges both ways, `deps` and `blocks`, and\n" +
-			"`furrow ls --all -q depends-on:<id>` lists the dependents as rows.\n" +
+			"Dates: a day or a clock with no zone is read in the board's [due].timezone, and\n" +
+			"JSON holds the instant in UTC. Until its start, `furrow next` leaves the task\n" +
+			"out, except in the lanes of [start].ignore_lanes (by default in-progress).\n" +
 			"\n" +
-			"Epic (-e, --clear-epic): file the task under an epic; --clear-epic unfiles it.\n" +
-			"An -e that names no epic exits 2 with the nearest few in candidates; a task's\n" +
-			"id names none, also when an epic's title quotes it.\n" +
+			"--due-shift moves each due from where it is, so the tasks of a selection keep\n" +
+			"their distances. A task with no due refuses the write.\n" +
 			"\n" +
-			"Repos (--add-repo, --rm-repo): attach/detach repos. Strict resolution: a full\n" +
-			"owner/repo, or a short name that must match exactly one known repo, else exit\n" +
-			"2 with candidates; removing the last repo leaves a first-class DRAFT. Names\n" +
-			"that differ only in case are one repo. A task that already holds both gives\n" +
-			"up only the one --rm-repo spells exactly.\n" +
+			"Repeat: `furrow add --help` has the rules. A series counts from the due, or from\n" +
+			"the start when the task has no due.\n" +
+			"- --due, --due-shift or --start alone moves this occurrence, not the series.\n" +
+			"- --due <date> --repeat <rule> in one write moves the series, and a rule's\n" +
+			"  count starts over.\n" +
+			"- --repeat alone re-anchors the rule to the date the task already carries.\n" +
+			"A note, also in `repeat_warnings`, says when the rule skips dates or the series\n" +
+			"does not land on the date you name.\n" +
 			"\n" +
-			"Assignee repo (--assignee-repo, --clear-assignee-repo): name the one repo that\n" +
-			"WORKS the task, resolved the same way; `repos` says where the change lands,\n" +
-			"this says which checkout carries it out. It may be a repo the task does not\n" +
-			"belong to — the task is then delegated, `-q is:delegated` — or one of its own,\n" +
-			"which narrows a task of several repos to the one that works it. One repo at\n" +
-			"most; --clear-assignee-repo removes it, and `-q assignee-repo:<repo>` /\n" +
-			"`has:assignee-repo` select by it.\n" +
+			"Follows: the start and the due move with the epic's day, by as many days\n" +
+			"(`furrow epic set --anchor`). The epic must have a day, and the task a date and\n" +
+			"no repeat rule.\n" +
 			"\n" +
-			"Refs (--add-ref, --rm-ref): a file:line or URL, stored verbatim and never\n" +
-			"checked for existence; refs keep the order they were given, so an add appends.\n" +
-			"\n" +
-			"Start (--start, --clear-start): set or clear the start date, the instant\n" +
-			"before which the task is not to be started. It takes --due's spellings, a bare\n" +
-			"date binding the FIRST instant of that day in the board's calendar. Until then\n" +
-			"`next` leaves the task out and it is not is:actionable, except in a lane\n" +
-			"[start].ignore_lanes names (in-progress among them, so work begun early stays\n" +
-			"in `next`); moving the task and working it are never refused. From that day\n" +
-			"`lint` (start-passed) and `brief` name the task while it stays in a lane that\n" +
-			"reads the date. It is a date you set, not a record of when work began. A write\n" +
-			"that touches either date and would leave the start after the due is exit 2,\n" +
-			"--due-shift included (the same instant is legal; of several ids, every such\n" +
-			"one is in details.start_after_due): move both in one write, `--start <date>\n" +
-			"--due <date>`.\n" +
-			"\n" +
-			"Due (--due, --clear-due): set or clear the due date, the deadline: the instant\n" +
-			"to finish by. --due +1d is the snooze, measured from now, and a bare date or\n" +
-			"datetime is read in the board's [due].timezone (a clock the day skips or\n" +
-			"repeats is read as under Due shift) — an RFC3339 instant carries its own zone,\n" +
-			"and `ls --json` prints stored dues as UTC instants. On a repeating task --due\n" +
-			"moves THIS occurrence only — the series anchor never moves. A `set` that wrote\n" +
-			"a start or a due echoes it on the human line, in the board's calendar. A due is a\n" +
-			"promise, so a task wanted only if time allows (a release's stretch work) gets\n" +
-			"none: leave it undated, placed after the promised tasks (--after <id>) —\n" +
-			"nothing then turns overdue, and what is still open when the day passes carries\n" +
-			"over as it is.\n" +
-			"\n" +
-			"Due shift (--due-shift +7d): moves the due each task ALREADY carries by that\n" +
-			"offset — the reschedule, when the date the promises were derived from moved:\n" +
-			"every selected due keeps its distance to its neighbours, where one shared\n" +
-			"--due would flatten them onto a single instant. Units m/h/d/w: days and weeks\n" +
-			"are calendar days in the board's zone, so the wall clock survives a DST\n" +
-			"boundary (a clock the target day skips lands the gap's width later, never\n" +
-			"earlier, and one it repeats is its first pass; a bare date keeps its day);\n" +
-			"minutes and hours are exact. A task with no due is refused, every undated id\n" +
-			"named in details.undated and nothing written, and it never rides with\n" +
-			"--due/--clear-due; on a repeating task it, too, moves this occurrence only.\n" +
-			"\n" +
-			"Repeat (--repeat <rule>, --clear-repeat): bind or drop a recurrence rule. The\n" +
-			"spellings are `furrow add --help`'s — `weekly on mon,thu`, `monthly on last\n" +
-			"fri`, a raw RRULE line — with the same endings, `until <date>` or `for <n>\n" +
-			"times`. A series counts from the task's due, or from its start when the task\n" +
-			"has no due, and the rule is anchored to that date as the same write leaves it\n" +
-			"— so `--due <date> --repeat <rule>` in ONE write is how a series is\n" +
-			"re-anchored, --due alone never is (nor --start alone, on a series of start\n" +
-			"dates: it moves this occurrence only), and --repeat alone re-anchors the rule\n" +
-			"to the date the task already carries. A repeating task keeps a date: a write\n" +
-			"that would leave it with neither is exit 2. So is one that changes which date\n" +
-			"the series counts from — --clear-due with a start left, --due on a series of\n" +
-			"start dates — unless --repeat rides with it, and the error prints that write\n" +
-			"with the rule the task carries (a COUNT starts over there). A rule is refused,\n" +
-			"exit 2, where the task's series would then run on two tasks — a close hands\n" +
-			"the rule to the occurrence it mints, so a series is a chain of `previous:`\n" +
-			"links with the rule on ONE open task of it: an open task already holding the\n" +
-			"rule above or below this one in its chain refuses the bind, and so do two\n" +
-			"tasks of one chain in one write. That refusal comes after the task's own (no\n" +
-			"date, a pointer, a rule its date cannot begin), names the holder, and prints\n" +
-			"`furrow set <it> --repeat <rule>` when the rule can be bound from the holder's\n" +
-			"date. What the write does not see, lint's `repeat-fork` reports — on a lint\n" +
-			"run, never as a note on the write: two occurrences of one predecessor, and a\n" +
-			"chain that passes through the archive. Neither sees a chain `rm --force` cut\n" +
-			"(it de-links it), and both believe a hand-written `previous:` line.\n" +
-			"\n" +
-			"Repeat, what the write says: a --repeat bind whose rule skips the months (or\n" +
-			"years) lacking its day, or whose anchor is not a date the rule lands on, says\n" +
-			"so: a stderr note, and the same messages in the envelope's `repeat_warnings`\n" +
-			"(absent when there are none) — on the CLOSED task's when the write also closes\n" +
-			"it, since the rule passes to the occurrence its `repeat` names. An absolute\n" +
-			"--due (--start, on a series of start dates) that leaves the date a series\n" +
-			"counts from where the series never lands (another clock, a day the rule does\n" +
-			"not name), or carries it past other occurrences, says so the same way: only\n" +
-			"this occurrence moved, the occurrences between its old date and the new one\n" +
-			"are never created — so a deadline that has to outlast occurrences belongs on\n" +
-			"another task's due — and what a close now hands back. An offset (+1d,\n" +
-			"--due-shift) stays silent — a delta can only mean this occurrence — and so\n" +
-			"does a date the series lands on with none between. One more note is for a\n" +
-			"repeating task with both a start and a due, when a write moves either, an\n" +
-			"offset included: the two dates the next occurrence would get, since the days\n" +
-			"between them go on to it as a close finds them.\n" +
-			"\n" +
-			"Follows (--follows <epic>, --clear-follows): mark the task's dates, its start\n" +
-			"and its due, as FOLLOWING an epic's day. The epic must already carry one,\n" +
-			"`furrow epic set --anchor YYYY-MM-DD`; when that day moves, both move with it\n" +
-			"by the same calendar-day delta — the reschedule, one command instead of a\n" +
-			"--due-shift per guess. The pointer needs a start or a due (a task this write\n" +
-			"leaves with neither is refused, every undated id in details.undated, nothing\n" +
-			"written — give it one in the same write with --start or --due) and never sits\n" +
-			"beside a repeat rule (a series follows its own repeat_anchor;\n" +
-			"details.repeating). --clear-start and --clear-due drop it only with the task's\n" +
-			"last date: while the other one stays, it goes on following. --clear-follows\n" +
-			"drops it alone, the dates stay. `show` prints the due as D-N against the\n" +
-			"epic's day, or the start of a task with no due; `-q follows:<epic>` /\n" +
-			"`has:follows` select the followers, `has:due no:follows` and `has:start\n" +
-			"no:follows` the dates the other side or the calendar fixed.\n" +
-			"\n" +
-			"Meta (--meta key=value, --rm-meta key): the board's own items, such as the\n" +
-			"weather. A key works once config.toml defines it in a [meta.<key>] table\n" +
-			"(`furrow config set meta.weather.type string`); one it does not define is\n" +
-			"exit 2, with the keys it does in candidates, and nothing is written. The value\n" +
-			"is read as the key's type: a string takes the text after the first = as it\n" +
-			"is (commas, spaces and an empty text too); number, boolean, array and object\n" +
-			"take JSON: --meta estimate=1.5, --meta 'paths=[\"internal/app\",\"docs\"]'. A\n" +
-			"value of another type is exit 2. --meta writes the whole value: no flag adds\n" +
-			"to a list. --rm-meta takes a key the board no longer defines too. furrow\n" +
-			"reads nothing else into a value — no -q word, no sort, no search. jq does:\n" +
+			"Meta: the board's own items. A key works once config.toml defines it (`furrow\n" +
+			"config set meta.weather.type string`). A string is the text after the first =,\n" +
+			"and may be empty. Any other type is JSON: --meta 'paths=[\"docs\"]'. The value is\n" +
+			"replaced whole. No query reads meta, but jq does:\n" +
 			"  furrow ls --json | jq '.[] | select(.meta.weather == \"rain\")'\n" +
-			"  furrow ls --json | jq '.[] | select(.meta.paths // [] | index(\"docs\"))'\n" +
 			"\n" +
-			"Several ids apply the SAME edits to all of them in ONE all-or-nothing write\n" +
-			"(bulk triage): a miss sets NOTHING and exits 1 with every miss in\n" +
-			"details.missing, and --json is ALWAYS an array of envelopes, one per id (a\n" +
-			"single id is a one-element array; the preview of a -q selection is one\n" +
-			"{dry_run, tasks} object instead). The position flags\n" +
-			"(--priority/--before/--after) apply to ONE task and are exit 2 for two or more\n" +
-			"ids, and so is --title.\n" +
+			selectionHelp +
 			"\n" +
-			"A selection: instead of enumerating ids, SELECT the targets with -q, the read\n" +
-			"side's typed query, under the board scope exactly as in ls (--all-repos lifts\n" +
-			"it). -q is the one flag that selects: every field flag here WRITES, so a label\n" +
-			"is selected with `-q label:<label>` and added with --add-label. The selection\n" +
-			"previews until --yes by running the write where nothing lands, applies as the\n" +
-			"same single all-or-nothing write, matches-nothing is exit 0 with a stderr\n" +
-			"note, and it refuses to combine with ids, the position flags (a position\n" +
-			"places ONE task) or --title — the full contract is spelled out in\n" +
-			"`furrow done --help`.\n" +
 			"\n" +
-			"The preview of a selection: `refused`, `refusals`, `moves` and `series` are\n" +
-			"`furrow done --help`'s preview contract; a flag the apply would refuse on its\n" +
-			"own, like an epic or rule that does not resolve, is exit 2 before any preview\n" +
-			"— except a --follows epic with no day yet, which the apply judges after every\n" +
-			"row, so a row the preview marks refused shows first. The human preview prints\n" +
-			"each dated row the write would re-date with the start or the due it would get\n" +
-			"(`start →`, `due →`); with --due-shift a row with no due is one --yes refuses.\n" +
-			"With --lane naming the done lane the preview also says what each close would\n" +
-			"do to its series (the row tag and JSON `series` of `furrow done --help`),\n" +
-			"answered from the task as THIS write would leave it: --clear-repeat ends the\n" +
-			"series and mints nothing (no tag, no entry), --repeat hands the new rule on —\n" +
-			"from a row that carried none, too — and a --due, --due-shift or --start moves\n" +
-			"the date the next occurrence is counted from. An explicit id list gets that\n" +
-			"preview through `-q 'id:<a>,<b>'` — under the board scope, so add --all-repos\n" +
-			"to see every id the id form would write; there is no dry-run flag on the id\n" +
-			"form.",
-		Example: "  furrow set t-k3m9p --lane ready --value 4 --effort 2 --add-label bug\n" +
-			"  furrow set t-k3m9p --title \"a clearer, shorter title\"\n" +
-			"  furrow set t-k3m9p --lane ready --before t-x1y2z\n" +
-			"  furrow set t-k3m9p --priority 90\n" +
-			"  furrow set t-k3m9p --add-ref internal/cli/root.go:42 --rm-ref docs/old.md:10\n" +
-			"  furrow set t-k3m9p --add-dep t-a1b2c --add-dep t-d4e5f   # wait on both, one write\n" +
-			"  furrow set t-k3m9p --rm-dep t-a1b2c\n" +
-			"  furrow set t-k3m9p -e e-v0zdq\n" +
-			"  furrow set t-k3m9p --clear-epic          # unfile it\n" +
-			"  furrow set t-k3m9p t-x1y2z t-9f2qr --lane backlog --add-label triaged\n" +
-			"  furrow set t-a1b2c t-b2c3d t-c3d4e --add-repo owner/app   # bulk attach, one write\n" +
-			"  furrow set t-k3m9p --assignee-repo owner/tools            # owner/tools works it; its repos stay where the change lands\n" +
-			"  furrow set t-k3m9p --start 2026-12-30   # not before that day: next leaves it out until then\n" +
-			"  furrow set t-k3m9p --due 2026-08-04     # to finish by the end of that day\n" +
-			"  furrow set t-k3m9p --due +1d            # snooze a day from now\n" +
-			"  furrow set t-k3m9p --due-shift +7d      # a week later than it is now promised for\n" +
-			"  furrow set -q 'id:t-k3m9p,t-x1y2z' --all-repos --due-shift -1d   # ids, previewed via -q id: over the whole board\n" +
-			"  furrow set t-k3m9p --due 2026-11-07 --follows e-v0zdq   # promised for D-14 of the epic's day, and follows it\n" +
-			"  furrow set -q 'epic:e-v0zdq has:due no:repeat' --follows e-v0zdq   # preview: mark the dates that follow the epic's day\n" +
-			"  furrow ls -q 'has:due no:follows'        # the dates the other side (or the calendar) fixed\n" +
-			"  furrow set t-k3m9p --clear-value --rm-label wip\n" +
-			"  furrow set t-k3m9p --meta weather=rain --meta 'paths=[\"docs\"]'   # keys config.toml defines\n" +
-			"  furrow set -q 'lane:inbox label:bug' -e e-v0zdq        # preview\n" +
-			"  furrow set -q 'lane:inbox label:bug' -e e-v0zdq --yes  # one write",
+			"`furrow done --help` has the other keys of a preview. To preview an id list,\n" +
+			"select it: -q 'id:<id>,<id>' --all-repos.",
 		Args: f.sel.args,
 		RunE: func(cmd *cobra.Command, args []string) error { return runSet(cmd, args, &f) },
 	}
-	cmd.Flags().StringVar(&f.title, "title", "", "rename the task (the shard's title and the body's leading heading; one task per write)")
+	cmd.Flags().StringVar(&f.title, "title", "", "rename the task, and the heading that opens its body, if it has one")
 	cmd.Flags().StringVar(&f.lane, "lane", "", "move to this lane")
-	addNoteFlag(cmd, &f.note, "with --lane: append this note — why the task moves — to each task's body")
-	cmd.Flags().StringVarP(&f.epicRef, "epic", "e", "", "re-file under this epic (id, unique id prefix, or unique title substring)")
+	addNoteFlag(cmd, &f.note, "with --lane: append why it moves to each task's body")
+	cmd.Flags().StringVarP(&f.epicRef, "epic", "e", "", "file under this epic (id, unique id prefix, or unique title substring)")
 	cmd.Flags().BoolVar(&f.clearEpic, "clear-epic", false, "unfile the task (it then belongs to no epic)")
-	cmd.Flags().IntVarP(&f.priority, "priority", "p", 0, "set the sparse priority directly, -1000000000..1000000000 (a value already held in the lane is disclosed in a note)")
-	cmd.Flags().StringVar(&f.before, "before", "", "place immediately before this task (in the destination lane)")
-	cmd.Flags().StringVar(&f.after, "after", "", "place immediately after this task (in the destination lane)")
-	cmd.Flags().IntVar(&f.value, "value", 0, "set the 1..5 value estimate")
-	cmd.Flags().IntVar(&f.effort, "effort", 0, "set the 1..5 effort estimate")
+	cmd.Flags().IntVarP(&f.priority, "priority", "p", 0, "set the place in the lane as a number, -1000000000..1000000000 (lower is higher up)")
+	cmd.Flags().StringVar(&f.before, "before", "", "place just before this task")
+	cmd.Flags().StringVar(&f.after, "after", "", "place just after this task")
+	cmd.Flags().IntVar(&f.value, "value", 0, "set the value estimate, 1..5")
+	cmd.Flags().IntVar(&f.effort, "effort", 0, "set the effort estimate, 1..5")
 	cmd.Flags().BoolVar(&f.clearValue, "clear-value", false, "clear the value estimate")
 	cmd.Flags().BoolVar(&f.clearEffort, "clear-effort", false, "clear the effort estimate")
-	cmd.Flags().StringVar(&f.start, "start", "", "set the start date, before which the task is not to be started: 2026-12-30 (from the first instant of that day), 2026-12-30T10:30, an RFC3339 instant, or an offset like +1d")
+	cmd.Flags().StringVar(&f.start, "start", "", "not to be started before this, spelled as for --due (a day is its first instant)")
 	cmd.Flags().BoolVar(&f.clearStart, "clear-start", false, "clear the start date")
-	cmd.Flags().StringVar(&f.due, "due", "", "set the due date: 2026-08-04 (that whole day), 2026-08-04T10:30, an RFC3339 instant, or an offset like +1d (the snooze)")
+	cmd.Flags().StringVar(&f.due, "due", "", "to finish by this: 2026-08-04 (its last instant), 2026-08-04T10:30, an RFC3339 instant, or an offset from now like +1d")
 	cmd.Flags().BoolVar(&f.clearDue, "clear-due", false, "clear the due date")
-	cmd.Flags().StringVar(&f.dueShift, "due-shift", "", "move the due each task already carries by a signed offset: +7d, -1w, +2h (m/h/d/w; days and weeks are calendar days in the board's zone, hours and minutes exact); refused on a task with no due")
-	cmd.Flags().StringVar(&f.repeatSpec, "repeat", "", "recur when closed: daily | every 2 weeks on mon,thu | monthly on last fri | ... (the task must carry a due or a start; a raw RRULE line also works, minus a DTSTART)")
-	cmd.Flags().BoolVar(&f.clearRepeat, "clear-repeat", false, "stop this task recurring (drops the rule and its anchor)")
-	cmd.Flags().StringVar(&f.followsRef, "follows", "", "make the task's dates follow this epic's day (id, unique prefix, or unique title substring; the epic must carry one): when the day moves, so do they; needs a start or a due, refused beside --repeat")
-	cmd.Flags().BoolVar(&f.clearFollows, "clear-follows", false, "stop the task's dates following an epic's day (the dates stay)")
+	cmd.Flags().StringVar(&f.dueShift, "due-shift", "", "move the due each task carries by an offset: +7d, -1w, +2h (d and w are calendar days, m and h exact)")
+	cmd.Flags().StringVar(&f.repeatSpec, "repeat", "", "recur when closed: daily | every 2 weeks on mon,thu | monthly on last fri | ... (needs a due or a start)")
+	cmd.Flags().BoolVar(&f.clearRepeat, "clear-repeat", false, "end the series: drop the repeat rule")
+	cmd.Flags().StringVar(&f.followsRef, "follows", "", "move the task's dates with this epic's day (the epic named as for -e)")
+	cmd.Flags().BoolVar(&f.clearFollows, "clear-follows", false, "stop following the epic's day (the dates stay)")
 	// Without this the rebind is silently discarded: applySetSeries's switch puts
 	// --clear-repeat first, so `--repeat X --clear-repeat` looked like it took.
 	cmd.MarkFlagsMutuallyExclusive("repeat", "clear-repeat")
@@ -294,15 +119,15 @@ func newSetCmd() *cobra.Command {
 	cmd.Flags().StringSliceVar(&f.addLabels, "add-label", nil, "add a label (repeatable; comma-separated)")
 	cmd.Flags().StringSliceVar(&f.rmLabels, "rm-label", nil, "remove a label (repeatable; comma-separated)")
 	cmd.Flags().StringSliceVar(&f.addRepos, "add-repo", nil, "attach a repo (owner/repo or a unique short name; repeatable; comma-separated)")
-	cmd.Flags().StringSliceVar(&f.rmRepos, "rm-repo", nil, "detach a repo (same forms; removing the last one leaves a draft; repeatable; comma-separated)")
+	cmd.Flags().StringSliceVar(&f.rmRepos, "rm-repo", nil, "detach a repo (repeatable; comma-separated); a task left with none is a draft")
 	// StringArray, not StringSlice: a ref is free text (a URL keeps its query
 	// commas, a path may carry a quote), so each value is stored verbatim.
-	cmd.Flags().StringArrayVar(&f.addRefs, "add-ref", nil, "add a ref (file:line or URL; verbatim, never checked for existence; repeatable)")
-	cmd.Flags().StringArrayVar(&f.rmRefs, "rm-ref", nil, "remove a ref (exact match; verbatim; repeatable)")
-	cmd.Flags().StringSliceVar(&f.addDeps, "add-dep", nil, "add a dependency: the id of a task this one waits on (repeatable; comma-separated)")
-	cmd.Flags().StringSliceVar(&f.rmDeps, "rm-dep", nil, "remove a dependency (repeatable; comma-separated)")
+	cmd.Flags().StringArrayVar(&f.addRefs, "add-ref", nil, "add a ref, a file:line or a URL, stored as given (repeatable)")
+	cmd.Flags().StringArrayVar(&f.rmRefs, "rm-ref", nil, "remove a ref, spelled as it is stored (repeatable)")
+	cmd.Flags().StringSliceVar(&f.addDeps, "add-dep", nil, "wait on this task, named by id (repeatable; comma-separated)")
+	cmd.Flags().StringSliceVar(&f.rmDeps, "rm-dep", nil, "wait on this task no more (repeatable; comma-separated)")
 	cmd.Flags().StringVar(&f.assigneeRepo, "assignee-repo", "", "name the one repo that works the task (owner/repo or a unique short name; it need not be one of the task's repos)")
-	cmd.Flags().BoolVar(&f.clearAssigneeRepo, "clear-assignee-repo", false, "remove the assignee repo (the task then names no repo that works it)")
+	cmd.Flags().BoolVar(&f.clearAssigneeRepo, "clear-assignee-repo", false, "remove the assignee repo")
 	cmd.Flags().StringArrayVar(&f.meta, "meta", nil, metaFlagUsage)
 	cmd.Flags().StringArrayVar(&f.rmMeta, "rm-meta", nil, rmMetaFlagUsage)
 	cmd.MarkFlagsMutuallyExclusive("assignee-repo", "clear-assignee-repo")
