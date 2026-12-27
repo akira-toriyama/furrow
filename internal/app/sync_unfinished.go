@@ -204,12 +204,17 @@ func (s *syncRun) beginPull(ends gitrepo.RebaseEnds) (*gitrepo.PullStart, error)
 // A rebase that went through has pulled, and one that is still in progress is
 // not over: the record waits for whoever ends it. After any other end the
 // files are looked at, and put back where the rebase left upstream's.
+//
+// One that went through may have brought a series on that this checkout ended,
+// and it is said here (noteSeriesGoingOn): git merges that with no stop, so the
+// conflict's resolver never sees it.
 func (s *syncRun) endPull(start *gitrepo.PullStart, err error) error {
 	if start == nil {
 		return err
 	}
 	if err == nil {
 		s.forgetPull()
+		s.noteSeriesGoingOn(*start)
 		return nil
 	}
 	// A cancelled sync puts its files back too: nobody else will before the

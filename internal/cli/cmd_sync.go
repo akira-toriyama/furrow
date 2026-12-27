@@ -459,9 +459,10 @@ func newSyncCmd() *cobra.Command {
 			"the occurrence would carry that series on. details.occurrences then lists it\n" +
 			"under \"local\" beside an empty \"upstream\", and the steps are the ones above.\n" +
 			"A series THIS checkout ended while upstream closed the task the usual way is\n" +
-			"not stopped, as the occurrence is upstream's and published: where both sides\n" +
-			"archived the task, sync says on stderr that the series goes on, and names the\n" +
-			"task that carries it.\n" +
+			"not stopped here, as the occurrence is upstream's and published: once the pull\n" +
+			"is through, sync says on stderr that the series goes on, and names the task\n" +
+			"that carries it. It says the same of a series upstream began, by binding a\n" +
+			"rule, on a task this checkout closed.\n" +
 			"The check reads the `previous:` line furrow writes atop each minted\n" +
 			"body, since the two sides' merge base — under --pull-only in the working tree\n" +
 			"too, where a close nothing committed sits: it cannot see a chain cut by\n" +
