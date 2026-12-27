@@ -67,8 +67,8 @@ const (
 	KindSyncPushRejected      = "sync-push-rejected"      // co-writers won the push race through every retry — retryable (a push the remote refuses by a rule of its own is git-failed); not retryable when git push goes to another place than the branch pulls from, whose commits no re-run fetches
 	KindSyncStashStranded     = "sync-stash-stranded"     // the autostash could not re-apply; your edits sit in the stash, and until `git stash pop` a write or a sync in that checkout is refused with this kind
 	KindSyncUnmerged          = "sync-unmerged"           // unmerged paths with no operation in progress block sync
-	KindUnknownLane           = "unknown-lane"            // a lane token is outside the configured vocabulary; candidates carries it
-	KindUnknownSubcommand     = "unknown-subcommand"      // an unknown subcommand; candidates carries the known ones
+	KindUnknownLane           = "unknown-lane"            // a lane token is outside the configured vocabulary; candidates carries it, the near lanes first
+	KindUnknownSubcommand     = "unknown-subcommand"      // an unknown subcommand; the message lists the known ones, and candidates carries the command to type when the word is near one
 	KindWorktreeCopy          = "worktree-copy"           // the store is a git worktree's copy of a configured board; candidates carries the board (exit 2)
 )
 

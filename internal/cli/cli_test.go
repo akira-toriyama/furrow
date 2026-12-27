@@ -252,7 +252,7 @@ func TestCLINextEmptyExit0(t *testing.T) {
 }
 
 // TestCLIConfigUnknownSubcommandExit2 pins t-kx76 (b): a bogus `config`
-// subcommand is exit 2 with the known names in candidates — not the exit-0 help
+// subcommand is exit 2 with the known names in the message — not the exit-0 help
 // prose cobra swallows it as by default. Bare `config` still prints help (0).
 func TestCLIConfigUnknownSubcommandExit2(t *testing.T) {
 	initStore(t)
@@ -260,8 +260,8 @@ func TestCLIConfigUnknownSubcommandExit2(t *testing.T) {
 	if fe == nil || fe.Code != core.CodeValidation {
 		t.Fatalf("`config show` should exit 2, got %+v", fe)
 	}
-	if len(fe.Candidates) == 0 {
-		t.Errorf("unknown config subcommand should carry candidates, got %+v", fe)
+	if !strings.Contains(fe.Msg, "(known: init, set)") {
+		t.Errorf("unknown config subcommand should name the known ones, got %+v", fe)
 	}
 	// bare `config` prints help and exits 0 (unchanged).
 	if _, code := run(t, "config"); code != int(core.CodeOK) {

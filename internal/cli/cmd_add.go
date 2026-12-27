@@ -518,6 +518,7 @@ func newEditCmd() *cobra.Command {
 			// child process; the no-TTY arm only prints the path), so the
 			// post-run autocommit must not fire for this invocation.
 			disarmAutoCommit()
+			sayCopyWarning() // before the editor has the terminal
 			// The guard describes a write; the editor path never writes the
 			// shard, so a set flag there would be silently meaningless.
 			if cmd.Flags().Changed(expectUpdatedFlag) {
@@ -722,9 +723,11 @@ func isDashText(c *cobra.Command, err error, at int) bool {
 	}
 	last := commandLine[len(commandLine)-1]
 	if group := unknown.GetSpecifiedShortnames(); group != "" {
-		// A shorthand group is reported from its first unknown letter on.
+		// A shorthand group is reported from its first unknown letter on. One
+		// that spells a flag of the command is that flag with a `-` missing:
+		// told to add `--`, `add -json` made a task with the title "-json".
 		return strings.ContainsAny(group, " \t\n") ||
-			(strings.HasPrefix(last, "-") && !strings.HasPrefix(last, "--") && strings.HasSuffix(last, group))
+			(strings.HasPrefix(last, "-") && !strings.HasPrefix(last, "--") && strings.HasSuffix(last, group) && c.Flags().Lookup(group) == nil)
 	}
 	name := unknown.GetSpecifiedName()
 	return strings.ContainsAny(name, " \t\n") || last == "--"+name && !flagShaped(name)
