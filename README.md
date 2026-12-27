@@ -399,13 +399,13 @@ A bad key or value never stops a command: it falls back to the default, and `fur
 |---|---|---|
 | `init [dir]` | Create a .furrow store (at FURROW_DIR/FURROW_BOARD if set, else in dir or the current directory) | — |
 | `add <title>...` | Add a task (or many with --batch) | `--assignee-repo`, `--batch`, `--body`, `--body-file`, `--check`, `--dep`, `--draft`, `--due`, `--effort`, `-e/--epic`, `--follows`, `-l/--label`, `--lane`, `--meta`, `-p/--priority`, `--ref`, `--repeat`, `-r/--repo`, `--start`, `--unfiled`, `--value` |
-| `ls` | List tasks (open only by default; canonical lane->priority->id order), or group them by epic with --tree | `--all`, `--all-repos`, `--archived`, `-e/--epic`, `-l/--label`, `--lane`, `-n/--limit`, `-q/--query`, `-r/--repo`, `--reverse`, `--sort`, `--tree` |
-| `show <id>` | Show one task or epic with metadata and markdown body | `--archived`, `--backlinks`, `--no-body`, `--outline`, `--section` |
-| `next` | Show actionable tasks (in the next-lanes, all deps done, in an active epic) | `--all-epics`, `--all-repos`, `-e/--epic`, `-l/--label`, `--lanes`, `-n/--limit`, `-q/--query`, `-r/--repo` |
-| `brief` | One-shot session-orient read: due and start-passed bands, active epics, next picks (bodies with --json), blocked, revisit, drafts | `--all-repos`, `-e/--epic`, `-l/--label`, `-n/--limit`, `-r/--repo`, `--stale-days` |
-| `revisit` | List tasks (or, with --epics, epics) due a second look, each with the signal that says why | `--all-repos`, `-e/--epic`, `--epics`, `-l/--label`, `--lane`, `-n/--limit`, `-q/--query`, `-r/--repo`, `--stale-days` |
-| `search <term>` | Full-text search over every task's title, checklist, refs and body | `--all-matches`, `--all-repos`, `--archived`, `-e/--epic`, `-l/--label`, `--lane`, `-n/--limit`, `-q/--query`, `--regex`, `-r/--repo` |
-| `stats` | Summarize the board: counts by lane, repo, and label | `--all-repos`, `-e/--epic`, `-l/--label`, `--lane`, `-q/--query`, `-r/--repo`, `--since`, `--until` |
+| `ls` | List tasks, the open ones by default, or group them by epic (--tree) | `--all`, `--all-repos`, `--archived`, `-e/--epic`, `-l/--label`, `--lane`, `-n/--limit`, `-q/--query`, `-r/--repo`, `--reverse`, `--sort`, `--tree` |
+| `show <id>` | Show one task or epic with its metadata and body | `--archived`, `--backlinks`, `--no-body`, `--outline`, `--section` |
+| `next` | List the tasks to pick up now | `--all-epics`, `--all-repos`, `-e/--epic`, `-l/--label`, `--lanes`, `-n/--limit`, `-q/--query`, `-r/--repo` |
+| `brief` | Show where a session starts: due dates, active epics, next picks, blocked tasks | `--all-repos`, `-e/--epic`, `-l/--label`, `-n/--limit`, `-r/--repo`, `--stale-days` |
+| `revisit` | List the tasks (or, with --epics, the epics) that need a second look | `--all-repos`, `-e/--epic`, `--epics`, `-l/--label`, `--lane`, `-n/--limit`, `-q/--query`, `-r/--repo`, `--stale-days` |
+| `search <term>` | Search every task's title, checklist, refs and body | `--all-matches`, `--all-repos`, `--archived`, `-e/--epic`, `-l/--label`, `--lane`, `-n/--limit`, `-q/--query`, `--regex`, `-r/--repo` |
+| `stats` | Count the tasks by lane, repo and label | `--all-repos`, `-e/--epic`, `-l/--label`, `--lane`, `-q/--query`, `-r/--repo`, `--since`, `--until` |
 | `board` | Print the active board: store path, mode/layout, scope, lane vocabulary, and schema state | — |
 | `doctor [dir...]` | Diagnose this machine's board setup: config, boards, scopes, git freshness | — |
 | `edit <id>` | Edit a task's or epic's markdown body in $EDITOR, or replace it, or one --section of it, with --body, or strings in it with --replace | `--body`, `--body-file`, `--expect-updated`, `--replace`, `--section` |

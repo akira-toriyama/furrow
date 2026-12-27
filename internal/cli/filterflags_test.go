@@ -34,8 +34,8 @@ func TestFilterFlagUsagesAreUniform(t *testing.T) {
 		"furrow next/epic":   true, // swaps the active-epic scope, not a member filter
 		"furrow brief/epic":  true, // next's -e, for brief's next band
 		"furrow brief/limit": true, // caps body-attached picks; next_total uncapped
-		"furrow stats/since": true, // adds the created/closed flow section
-		"furrow stats/until": true, // the flow window's other bound
+		// The one read where it excludes another flag.
+		"furrow show/archived": true,
 	}
 	// A flag registered by an entry of its own, not by a wantUsage override,
 	// is held to that entry's canonical line.
