@@ -17,8 +17,8 @@ const readScope = "The board's repo scope applies: a read covers this checkout's
 // readRows is what the Long of a read that lists rows says of its output; read
 // is its name in `furrow schema`.
 func readRows(read string) string {
-	return "--json is an array, --ndjson one row per line; `furrow schema " + read + "` has the\n" +
-		"keys. An empty list is exit 0."
+	return "--json is an array, --ndjson one row per line; `furrow schema " + read + "`\n" +
+		"has the keys. An empty list is exit 0."
 }
 
 func newLsCmd() *cobra.Command {

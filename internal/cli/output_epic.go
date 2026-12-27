@@ -620,7 +620,7 @@ func emitAnchorPreview(a *app.App, p *app.AnchorPlan, pending []string) {
 // <title>` line. A first set and a same-day set say so in one line; a move
 // lists every row it wrote (the preview's rows, now past tense); a clear
 // discloses the followers left pointing at an epic with no day. JSON carries
-// the same plan under the envelope's `anchor` key, so this prints nothing
+// the same plan under the envelope's `anchor_move` key, so this prints nothing
 // there.
 func printAnchorReport(a *app.App, p *app.AnchorPlan) {
 	if jsonMode() {

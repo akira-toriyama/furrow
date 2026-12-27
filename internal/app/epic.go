@@ -886,6 +886,10 @@ func (a *App) applyEpicAnchor(idx *core.Index, e *core.Epic, o EpicSetOpts) (*An
 // against the loaded epic set: the cases a merge could still land (lint's
 // epic-successor-* rules) and the ones only this moment can refuse — a loop
 // through the chain, and a declaration that contradicts the epic's own wait.
+//
+// Allowed on purpose: an active target (`epic done` answers for it), several
+// epics that declare one successor (the first to close proposes it; a real join
+// is the target's own deps), and a standing target, which can be what opens next.
 func checkSuccessor(e *core.Epic, successor string, epics []core.Epic, lanes core.EpicLanes) error {
 	if successor == e.ID {
 		return core.Validationf(e.ID, "an epic cannot be its own successor")
