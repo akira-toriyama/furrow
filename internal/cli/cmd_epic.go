@@ -75,14 +75,14 @@ func newEpicCmd() *cobra.Command {
 			"same repo (computed from each epic's `activated`, the instant it was last\n" +
 			"activated; `unknown` when no epic there has one) — but activating it\n" +
 			"stays your call.",
-		// `furrow epic` alone prints help; an unknown subcommand is exit 2 with
-		// the known names in candidates, the root's and `config`'s contract.
+		// `furrow epic` alone prints help; an unknown subcommand is exit 2 naming
+		// the known ones, the root's and `config`'s contract.
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
 				return cmd.Help()
 			}
-			return unknownSubcommandErr(cmd, args[0])
+			return unknownSubcommandErr(cmd, args)
 		},
 	}
 	cmd.AddCommand(newEpicAddCmd(), newEpicLsCmd(), newEpicShowCmd(), newEpicSearchCmd(), newEpicSetCmd(),

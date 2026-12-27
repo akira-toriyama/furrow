@@ -67,8 +67,8 @@ func TestWorktreeCopy_ReadsWarnAndWritesAreRefused(t *testing.T) {
 	if canonicalPath(a.CopyOf) != canonicalPath(board) {
 		t.Fatalf("CopyOf = %q, want the board %q", a.CopyOf, board)
 	}
-	if len(a.ScopeWarnings) != 1 || !strings.Contains(a.ScopeWarnings[0], "FURROW_DIR="+a.CopyOf) {
-		t.Errorf("the read warning must name the way to the board, got %q", a.ScopeWarnings)
+	if w := a.CopyWarning(); !strings.Contains(w, "FURROW_DIR="+a.CopyOf) || len(a.ScopeWarnings) != 0 {
+		t.Errorf("the read warning must name the way to the board, apart from the scope warnings, got %q and %q", w, a.ScopeWarnings)
 	}
 	if _, _, err := a.Get(id); err != nil {
 		t.Errorf("a read must still answer from the copy: %v", err)
@@ -233,7 +233,7 @@ func TestWorktreeCopy_RepoLocalBoardIsLeftAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.CopyOf != "" || len(a.ScopeWarnings) != 0 {
+	if a.CopyOf != "" || a.CopyWarning() != "" || len(a.ScopeWarnings) != 0 {
 		t.Fatalf("no [[board]] is configured: CopyOf = %q, warnings = %q", a.CopyOf, a.ScopeWarnings)
 	}
 	if _, err := a.Add("rides on the branch", AddOpts{}); err != nil {

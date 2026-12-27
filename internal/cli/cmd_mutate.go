@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -654,7 +656,7 @@ func newCheckCmd() *cobra.Command {
 			"the next item. --rm moves every item below up by one, so remove from the\n" +
 			"highest index down. A second tick changes nothing: it is not a toggle. --reword\n" +
 			"keeps the tick. An index out of range is exit 2.",
-		Args: cobra.RangeArgs(1, 2),
+		Args: checkArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
 			if err != nil {
@@ -753,6 +755,50 @@ func newCheckCmd() *cobra.Command {
 	cmd.Flags().StringVar(&reword, "reword", "", "replace the text of the item at the index")
 	cmd.MarkFlagsMutuallyExclusive("add", "rm", "reword", "off")
 	return cmd
+}
+
+// checkModes are the flags of `check` that say what to do to the checklist.
+var checkModes = []string{"add", "rm", "reword", "off"}
+
+// checkArgs answers the two ways `check` is typed without those flags: the mode
+// as a word (`check <id> add <text>`, `check <id> 2 rm`), and the text of a new
+// item where the index goes.
+func checkArgs(cmd *cobra.Command, args []string) error {
+	if slices.ContainsFunc(checkModes, cmd.Flags().Changed) || len(args) < 2 || strings.TrimSpace(args[1]) == "" {
+		return cobra.RangeArgs(1, 2)(cmd, args)
+	}
+	refuse := func(why string, rest ...string) error {
+		line := append([]string{"check", args[0]}, rest...)
+		for _, name := range []string{"json", "ndjson"} {
+			if cmd.Flags().Changed(name) {
+				line = append(line, "--"+name)
+			}
+		}
+		said := core.Validationf(args[0], "%s: `%s`", why, furrowLine(line))
+		said.Candidates = []string{furrowLine(line)}
+		return said
+	}
+	words := args[1:]
+	at := slices.IndexFunc(words[:min(2, len(words))], func(w string) bool { return slices.Contains(checkModes, w) })
+	if at < 0 {
+		if _, err := strconv.Atoi(words[0]); err == nil {
+			return cobra.RangeArgs(1, 2)(cmd, args)
+		}
+		return refuse(fmt.Sprintf("item-index must be an integer, got %q; the text of a new item goes with --add", words[0]), "--add", strings.Join(words, " "))
+	}
+	mode := words[at]
+	why := "--" + mode + " is a flag of `check`"
+	if mode == "add" {
+		return refuse(why, "--add", cmp.Or(strings.Join(words[at+1:], " "), "<text>"))
+	}
+	words = slices.Concat(words[:at], words[at+1:])
+	if len(words) == 0 {
+		words = []string{"<item-index>"}
+	}
+	if mode == "reword" {
+		return refuse(why, words[0], "--reword", cmp.Or(strings.Join(words[1:], " "), "<text>"))
+	}
+	return refuse(why, words[0], "--"+mode)
 }
 
 // checkRow is one checklist item as `check` echoes it: its index, the item as

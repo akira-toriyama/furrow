@@ -391,18 +391,12 @@ func matchAnyToken(filter string, hit func(tok string) bool) bool {
 
 // unknownLaneErr is the shared "unknown lane" validation error. Every lane gate
 // (add --lane, move, ls --lane) returns it, so the message is identical and the
-// configured lanes ride along in Candidates — an agent branches on the array
-// instead of regexing the prose, the same did-you-mean contract the repo path
-// already honors. id tags the offending task ("" when the lane came from a
-// filter, not a task).
+// configured lanes ride along in Candidates, the ones the word can have meant
+// first — an agent branches on the array instead of regexing the prose, the
+// same did-you-mean contract the repo path already honors. id tags the
+// offending task ("" when the lane came from a filter, not a task).
 func (a *App) unknownLaneErr(id, lane string) *core.Error {
-	return &core.Error{
-		Code:       core.CodeValidation,
-		Kind:       core.KindUnknownLane,
-		Subject:    id,
-		Msg:        fmt.Sprintf("unknown lane %q (configured: %s)", lane, strings.Join(a.Cfg.Lanes, ", ")),
-		Candidates: append([]string(nil), a.Cfg.Lanes...),
-	}
+	return laneMissErr(id, "lane", lane, a.Cfg.Lanes, nearLanes(lane, a.Cfg.Lanes, a.taskLaneRoles()))
 }
 
 // laneWritable is the gate of every write that puts a task in lane: the lane
