@@ -699,7 +699,7 @@ func (r *Repo) RebaseUpstream(ctx context.Context, upstream string) error {
 				"does not track. Track again what was removed with `git -C %s add -- %s`, or move it out of the working "+
 				"tree, then re-run furrow sync", strings.Join(files, ", "), core.ShellQuote(r.top), shellWords(files))
 		}
-		if files := untrackedUnder(stderr, "checkout"); len(files) > 0 {
+		if files := append(untrackedUnder(stderr, "checkout"), untrackedDirs(stderr)...); len(files) > 0 {
 			// git's first line ends at the colon, and the names are on the next.
 			return &untrackedStop{files: files, failure: gitFailed("git rebase: upstream added %s, and this checkout has an "+
 				"untracked file there, which git refuses to overwrite: nothing was rebased. Move %s out of the working tree (or "+
@@ -722,8 +722,9 @@ func (e *untrackedStop) Unwrap() error { return e.failure }
 
 // UntrackedInTheWay lists the untracked files over which git refused to begin
 // the rebase that failed with err (RebaseUpstream), relative to the toplevel;
-// nil for any other failure. git names them before it writes a file, so each
-// is this checkout's own and holds what it held before the pull.
+// nil for any other failure. A directory stands for the ones in it. git names
+// them before it writes a file, so each is this checkout's own and holds what
+// it held before the pull.
 func UntrackedInTheWay(err error) []string {
 	var stop *untrackedStop
 	if errors.As(err, &stop) {
@@ -739,7 +740,17 @@ func UntrackedInTheWay(err error) []string {
 // --autostash, and "checkout" for the checkout of upstream's tip a rebase
 // begins with. nil for any other failure.
 func untrackedUnder(stderr, by string) []string {
-	_, list, found := strings.Cut(stderr, "untracked working tree files would be overwritten by "+by+":\n")
+	return namedAfter(stderr, "untracked working tree files would be overwritten by "+by+":\n")
+}
+
+// untrackedDirs is untrackedUnder for the directories with untracked files in
+// them where the checkout has a file to write.
+func untrackedDirs(stderr string) []string {
+	return namedAfter(stderr, "Updating the following directories would lose untracked files in them:\n")
+}
+
+func namedAfter(stderr, heading string) []string {
+	_, list, found := strings.Cut(stderr, heading)
 	if !found {
 		return nil
 	}

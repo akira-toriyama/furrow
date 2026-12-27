@@ -92,31 +92,28 @@ func stashSummary(entries []StashEntry) string {
 //
 // With the conflict in the tree, that pop is refused ("needs merge"), and the
 // message used to name it all the same, for changes it said were not in the
-// working tree (t-79qd). git has merged what it could by then: the files hold
-// everything the stash does, and the entry is a copy.
+// working tree (t-79qd). git has merged what it could by then, so the entry is
+// a copy, except of a file it writes no markers into (a binary one): that one
+// has nothing of the change, and a drop would lose it. Only this pull's entry
+// is named: any other may be the only place its changes are in.
 func (s *syncRun) strandedInTree() string {
 	ctx, r := context.WithoutCancel(s.ctx), s.r
 	unmerged := r.ConflictedPaths(ctx)
 	if len(unmerged) == 0 {
 		return ""
 	}
-	// The entry of this pull, by what it holds; else the one that is new.
-	ref := r.StashHolding(ctx, s.snapshot)
-	for _, e := range s.p.PendingStash {
-		if ref == "" && !s.stashBefore[e.Commit] {
-			ref = e.Ref
-		}
+	mine := s.strandedEntries(ctx)
+	entry := "<entry>"
+	if len(mine) == 1 {
+		entry = core.ShellQuote(mine[0].Ref)
 	}
-	top := core.ShellQuote(r.Toplevel())
-	drop := "drop that entry of the stash"
-	if ref != "" {
-		drop = fmt.Sprintf("drop the copy with `git -C %s stash drop %s`", top, core.ShellQuote(ref))
-	}
+	git := "`git -C " + core.ShellQuote(r.Toplevel())
 	return fmt.Sprintf("git could not put your uncommitted changes back: its re-apply stopped on a conflict, which is in the "+
 		"working tree now (%s), and the stash keeps the changes as they were: %s. `git stash pop` refuses over an unmerged file. "+
-		"Resolve the conflict markers and `git -C %s add` each file (or `git -C %s checkout HEAD -- <path>` to discard your "+
-		"change to one), %s",
-		strings.Join(unmerged, ", "), stashSummary(s.p.PendingStash), top, top, drop)
+		"Resolve the conflict markers and %s add` each file; %s checkout HEAD -- <path>` discards your change to one, and "+
+		"%s checkout %s -- <path>` takes your version whole, which a file without markers (a binary one) has nothing of. "+
+		"After that, drop the copy with %s stash drop %s`",
+		strings.Join(unmerged, ", "), stashSummary(mine), git, git, git, entry, git, entry)
 }
 
 // ClearedRebase is SyncProgress.ClearedRebase: the commit the dead rebase had

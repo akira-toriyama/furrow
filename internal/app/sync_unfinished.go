@@ -41,7 +41,6 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -187,7 +186,7 @@ func (s *syncRun) endPull(start *gitrepo.PullStart, err error) error {
 	// A cancelled sync puts its files back too: nobody else will before the
 	// next write.
 	ctx := context.WithoutCancel(s.ctx)
-	put, over, rerr := undoPull(ctx, s.r, *start)
+	put, over, rerr := undoPull(ctx, s.r, *start, gitrepo.UntrackedInTheWay(err)...)
 	if rerr != nil {
 		return pullNotUndone(err, rerr, *start)
 	}
@@ -195,12 +194,6 @@ func (s *syncRun) endPull(start *gitrepo.PullStart, err error) error {
 		return err
 	}
 	s.forgetPull()
-	// A file git would not begin the rebase over is this checkout's own and
-	// untracked, as the pull found it, and the stop has named it. RestorePull
-	// cannot tell it from one that somebody wrote over upstream's since.
-	if own := gitrepo.UntrackedInTheWay(err); len(own) > 0 {
-		put.Kept = slices.DeleteFunc(put.Kept, func(p string) bool { return slices.Contains(own, p) })
-	}
 	if len(put.Restored)+len(put.Kept) == 0 {
 		return err
 	}
@@ -288,8 +281,8 @@ func (s *syncRun) forgetPull() {
 // told: a rebase is in progress, or another branch is checked out. With over
 // true and no error, the record has done its work, whether files were put back
 // (put) or the branch has moved on, which is a rebase that went through after
-// all or history somebody changed by hand.
-func undoPull(ctx context.Context, r *gitrepo.Repo, start gitrepo.PullStart) (put gitrepo.PutBack, over bool, err error) {
+// all or history somebody changed by hand. own is RestorePull's.
+func undoPull(ctx context.Context, r *gitrepo.Repo, start gitrepo.PullStart, own ...string) (put gitrepo.PutBack, over bool, err error) {
 	if r.RebaseInProgress(ctx) {
 		return put, false, nil
 	}
@@ -307,7 +300,7 @@ func undoPull(ctx context.Context, r *gitrepo.Repo, start gitrepo.PullStart) (pu
 	if tip != start.Head && tip != start.Released {
 		return put, true, nil
 	}
-	put, err = r.RestorePull(ctx, start)
+	put, err = r.RestorePull(ctx, start, own...)
 	return put, err == nil, err
 }
 

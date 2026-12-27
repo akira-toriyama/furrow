@@ -861,8 +861,12 @@ func (s *syncRun) preflight(beforeFetch bool) error {
 			"Resolve the conflict markers and `git add` them (or `git checkout HEAD -- <path>` to discard), then re-run furrow sync",
 			strings.Join(unmerged, ", "))
 		if len(s.p.PendingStash) > 0 {
-			msg += fmt.Sprintf(". This is what a stash git could not re-apply leaves behind, and the stash still holds those "+
-				"changes as they were: %s — a copy to `git stash drop` once the markers are resolved, not to pop", stashSummary(s.p.PendingStash))
+			// The stash is the repository's, so which entry the conflict came from
+			// is not known here, and any other may hold what is nowhere else.
+			msg += fmt.Sprintf(". This is what a stash git could not re-apply leaves behind. The stash holds %s: the entry this "+
+				"conflict came from is a copy to `git stash drop` once it is resolved, not to pop, and no other entry is. A file "+
+				"without markers (a binary one) has nothing of your change: `git checkout <entry> -- <path>` takes your version",
+				stashSummary(s.p.PendingStash))
 		}
 		return &core.Error{
 			Code:    core.CodeValidation,

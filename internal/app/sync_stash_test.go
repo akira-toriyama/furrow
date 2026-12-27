@@ -194,6 +194,68 @@ func TestSyncPreflightExplainsUnmergedIndex(t *testing.T) {
 	}
 }
 
+// The two ways the stash of a conflict could be lost on this message's word.
+// git writes no markers into a binary file: it holds upstream's side alone, and
+// "resolve the markers, add, drop the copy" dropped the only other one. And an
+// entry that was in the stash before is no copy of this conflict (t-79qd).
+func TestAStrandedConflictNamesWhatOnlyTheStashHolds(t *testing.T) {
+	t.Parallel()
+	git, cloneA, cloneB := setupClones(t)
+	ctx := context.Background()
+	push := func(content string) {
+		t.Helper()
+		writeFiles(t, cloneA, map[string]string{"pic.bin": content})
+		gittest.RunGit(t, git, cloneA, "add", "-A")
+		gittest.RunGit(t, git, cloneA, "commit", "-qm", "pic")
+		gittest.RunGit(t, git, cloneA, "push", "-q")
+	}
+	push("\x00base")
+	gittest.RunGit(t, git, cloneB, "pull", "-q", "--rebase")
+	// An autostash of before, of a change that is nowhere else.
+	writeFiles(t, cloneB, map[string]string{"pic.bin": "\x00older"})
+	older := strings.TrimSpace(gittest.RunGit(t, git, cloneB, "stash", "create"))
+	gittest.RunGit(t, git, cloneB, "stash", "store", "-m", "autostash", older)
+	writeFiles(t, cloneB, map[string]string{"pic.bin": "\x00from B"})
+	push("\x00from A")
+
+	_, err := openBoard(t, cloneB).Sync(ctx, SyncOpts{})
+	fe := core.AsError(err)
+	if fe == nil || fe.Kind != core.KindSyncStashStranded {
+		t.Fatalf("Sync = %v; want sync-stash-stranded", err)
+	}
+	if got := readFile(t, cloneB, "pic.bin"); got != "\x00from A" {
+		t.Fatalf("pic.bin = %q; want upstream's side alone, the state this message is for", got)
+	}
+	take := " checkout 'stash@{0}' -- <path>` takes your version whole"
+	if !strings.Contains(fe.Msg, take) || !strings.Contains(fe.Msg, " stash drop 'stash@{0}'`") || strings.Contains(fe.Msg, "stash@{1}") {
+		t.Errorf("the message must name this pull's entry alone, and how to take a file from it: %s", fe.Msg)
+	}
+
+	_, err = openBoard(t, cloneB).Sync(ctx, SyncOpts{})
+	fe = core.AsError(err)
+	if fe == nil || fe.Kind != core.KindSyncUnmerged {
+		t.Fatalf("the next Sync = %v; want sync-unmerged", err)
+	}
+	for _, want := range []string{"the entry this conflict came from is a copy to `git stash drop`", "no other entry is", "`git checkout <entry> -- <path>` takes your version"} {
+		if !strings.Contains(fe.Msg, want) {
+			t.Errorf("the message must carry %q: %s", want, fe.Msg)
+		}
+	}
+
+	// The way out they name.
+	gittest.RunGit(t, git, cloneB, "checkout", "stash@{0}", "--", "pic.bin")
+	gittest.RunGit(t, git, cloneB, "stash", "drop", "-q", "stash@{0}")
+	if p, err := openBoard(t, cloneB).Sync(ctx, SyncOpts{}); err != nil || !p.Pushed {
+		t.Fatalf("Sync after the way out = %+v, %v; want it through", p, err)
+	}
+	if got := readFile(t, cloneB, "pic.bin"); got != "\x00from B" {
+		t.Errorf("pic.bin = %q; want this checkout's version", got)
+	}
+	if left := gittest.RunGit(t, git, cloneB, "stash", "list", "--format=%H"); strings.TrimSpace(left) != older {
+		t.Errorf("the stash holds %q; want the older entry alone, %s", left, older)
+	}
+}
+
 // A pre-existing autostash that no sync of this checkout recorded (another
 // tool's, or one from a furrow before stranded.go) is reported on every sync —
 // it sits there silently until someone pops it — but it does not fail a sync

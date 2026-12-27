@@ -208,12 +208,14 @@ type PutBack struct {
 // ran out of disk), or git left it unmerged. Anything else was written by
 // somebody since, a hand edit in the same moment included, and is Kept. A file
 // upstream added, which this checkout's index does not name, is removed by the
-// same rule.
+// same rule. own are untracked files known to be this checkout's, wherever
+// upstream adds one (UntrackedInTheWay): they are left alone and not named,
+// since that rule takes an empty file for the beginning of upstream's.
 //
 // It is safe to run again: it compares before it writes, and a second run
 // after a first that failed half-way finishes the rest. An error leaves
 // everything it did not get to as it was.
-func (r *Repo) RestorePull(ctx context.Context, start PullStart) (PutBack, error) {
+func (r *Repo) RestorePull(ctx context.Context, start PullStart, own ...string) (PutBack, error) {
 	var done PutBack
 	files, index := start.Head, start.Head
 	if start.Snapshot != "" {
@@ -230,7 +232,10 @@ func (r *Repo) RestorePull(ctx context.Context, start PullStart) (PutBack, error
 	for p, ch := range pulled {
 		within[p], want[p] = []string{ch.New, ch.Old}, ch.Old
 	}
-	ours := map[string]bool{} // the files this checkout's own uncommitted changes name
+	ours := map[string]bool{} // own, and the files this checkout's own uncommitted changes name
+	for _, p := range own {
+		ours[p] = true
+	}
 	if start.Snapshot != "" {
 		for _, rev := range []string{start.Snapshot, start.Snapshot + "^2"} {
 			dirty, err := r.treeChanges(ctx, start.Head, rev)

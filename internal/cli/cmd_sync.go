@@ -334,15 +334,16 @@ func newSyncCmd() *cobra.Command {
 			"pending_stash, and the message names the way out for where the changes are.\n" +
 			"Where the re-apply left its conflict in the working tree, the files hold both\n" +
 			"sides and the stash a copy, which `git stash pop` refuses over: resolve the\n" +
-			"markers, `git add`, and drop the copy. That unmerged index is explained by a\n" +
-			"pre-flight of the next sync too (kind \"sync-unmerged\", exit 2), not relayed\n" +
-			"as git's opaque \"<path>: unmerged\". Where it left none, the changes are in\n" +
-			"the stash alone: the board is without those files until `git stash pop`, and\n" +
-			"every furrow write and sync in the checkout is refused with the same kind\n" +
-			"until then: one made meanwhile is what the pop conflicts with. Relatedly, a\n" +
-			"body still carrying conflict markers is never auto-committed (kind\n" +
-			"\"body-conflict-marker\", exit 2): a commit cannot be un-published, and\n" +
-			"`furrow lint` flags any that got in already.\n" +
+			"markers, `git add`, and drop the copy. A binary file gets no markers and holds\n" +
+			"upstream's side alone: take yours from the stash before the drop. That\n" +
+			"unmerged index is explained by a pre-flight of the next sync too (kind\n" +
+			"\"sync-unmerged\", exit 2), not relayed as git's opaque \"<path>: unmerged\".\n" +
+			"Where it left none, the changes are in the stash alone: the board is without\n" +
+			"those files until `git stash pop`, and every furrow write and sync in the\n" +
+			"checkout is refused with the same kind until then: one made meanwhile is what\n" +
+			"the pop conflicts with. Relatedly, a body still carrying conflict markers is\n" +
+			"never auto-committed (kind \"body-conflict-marker\", exit 2): a commit cannot\n" +
+			"be un-published, and `furrow lint` flags any that got in already.\n" +
 			"\n" +
 			"One dirty file stops sync before that: an uncommitted edit of a file upstream\n" +
 			"removed (its task removed or archived there). git's re-apply would put the\n" +
