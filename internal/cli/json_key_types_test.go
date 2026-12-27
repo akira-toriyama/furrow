@@ -31,8 +31,8 @@ type jsonKeyUse struct {
 	where string
 }
 
-// TestJSONKeysHaveOneBaseType is the guard behind root help's "one key, one
-// type": it type-checks every package in internal/ and fails when two writers
+// TestJSONKeysHaveOneBaseType holds that a key has one type in every command's
+// output: it type-checks every package in internal/ and fails when two writers
 // of the same JSON key encode different JSON base types (a string here, an
 // object there). It reads the source rather than a list of view types, so a
 // struct nobody registered is still held, and so is a key that exists only in

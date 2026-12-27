@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// The shapes behind root help's "a key is one thing wherever it appears",
+// A key is one thing in every command's output. The shapes behind that,
 // read off the commands themselves. TestJSONKeysHaveOneBaseType holds the
 // types; this holds what each renamed key carries.
 

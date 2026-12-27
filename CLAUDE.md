@@ -4,7 +4,7 @@
 
 ## この branch は `v12`（`main` に入れる前に、この節を消す）
 
-furrow v12（layout v14）の統合ブランチ。flag day まで、`main` は v11 のままにする。
+furrow v12（schema v14）の統合ブランチ。flag day まで、`main` は v11 のままにする。
 
 - **ここから build した furrow を、中央 board に使わない。** `upgrade --yes` を中央 board に打つと、ほかの
   セッションが board を読めなくなる。動作の確認は、使い捨ての board か、`FURROW_DIR` で指した写しで行う。
@@ -14,7 +14,7 @@ furrow v12（layout v14）の統合ブランチ。flag day まで、`main` は v
   commit から作る）。
 - 作業は `origin/v12` から切った worktree で行い、主の checkout は `main` のままにする。
 - tag は切らない: release と flag day は 1 回だけである。
-- layout は v14 に上げてある。もう上げず、shard の変更は v14 に足す。手順は
+- schema は v14 に上げてある。もう上げず、shard の変更は v14 に足す。手順は
   `TestUpgradeTurnsTheV13BoardIntoTheFrozenBoard` の doc comment にある。
 
 ## Claude Code へ — 連携の契約（最初に読む）
@@ -44,7 +44,7 @@ store は、それが仕える repo の**中**に置くか（**repo-local board*
 **mode** で、git の remote があり、ほかの書き手がいる board は **shared board**（既定。何も書かないことで宣言する）、
 remote の無い 1 台の機械の上の board は `mode = "standalone"` を設定する。構造化されたメタデータは、
 task ごとに 1 つの JSON の shard `.furrow/tasks/<id>.json` にあり（`epics/` も同じ。決定的で、機械が書く）、
-board 全体の layout の版は `.furrow/meta.json`（`{"schema_version": 14}`）にある。長い文章は
+board 全体の schema の版は `.furrow/meta.json`（`{"schema_version": 14}`）にある。長い文章は
 `.furrow/bodies/<id>.md` にあり（手でも agent でも編集できる）、人間の設定は `.furrow/config.toml` にある。
 cobra の CLI がこれを動かす。Go 製で、クロスプラットフォーム、brew/nix でパッケージしている。
 
@@ -143,7 +143,7 @@ command の `--json` の schema（`furrow schema <command>`）は、view の str
 **版の関門は両側にあり、`core.SchemaVersion` は、この binary が書く版である — board が宣言する版ではない**。
 より**新しい** board は `schema-too-new`（`core.CheckSchemaVersion`）、より**古い** board は、読み取り
 （`core.CheckReadable`）でも書き込み（`core.CheckWritable`）でも `schema-upgrade-required` になる。この binary が
-書かない layout を読むコードは無い — docs/architecture.md の "two-sided version gate"。そのため、**普通の書き込みは
+書かない schema を読むコードは無い — docs/architecture.md の "two-sided version gate"。そのため、**普通の書き込みは
 `meta.json` の `schema_version` に決して触らない**（`fsstore.Save` が版を書き込むのは、新しい空の store だけ）。
 `scripts/check-schema-write-guard.sh` が、これが崩れていないことを grep で確かめる（このガードのきっかけになった
 2026-07-13 の障害は、docs/non-goals.md に記録がある）。**版を上げるのは `furrow upgrade` だけ**で、それは
@@ -169,7 +169,7 @@ command の `--json` の schema（`furrow schema <command>`）は、view の str
   させ、**同じ変更の中で docs/ の層を見渡して直す**: drift は、ちょうどガードの見ていないところに溜まる。見ている
   ガードは 3 つあり、何を守るかはそれぞれの header にある。
   [`scripts/check-readme-parity.sh`](scripts/check-readme-parity.sh) は、README の workflow の pin、literal と文章の
-  両方の layout の版、Go の path の module major を見る。[`scripts/check-docs-vocab.sh`](scripts/check-docs-vocab.sh) も
+  両方の schema の版、Go の path の module major を見る。[`scripts/check-docs-vocab.sh`](scripts/check-docs-vocab.sh) も
   その 1 つである。[`scripts/check-docs-budget.sh`](scripts/check-docs-budget.sh) は、README を除く文書ごとの分量の上限を
   見る。
   **閉じた語彙（コマンド、`[section]`、revisit の signal、`-q` の qualifier）に要素を足したら、
