@@ -46,16 +46,17 @@ func TestVersionJSON(t *testing.T) {
 	}
 }
 
-// Every high-traffic command leads with a copy-pasteable Examples: block in
-// --help (clig.dev "Lead with examples").
+// Every high-traffic command has copy-pasteable commands in --help, right below
+// its first line or in an Examples: block (clig.dev "Lead with examples").
 func TestHighTrafficCommandsHaveExamples(t *testing.T) {
 	for _, name := range []string{"add", "ls", "next", "move", "done", "sync", "set"} {
 		out, code := run(t, name, "--help")
 		if code != 0 {
 			t.Fatalf("%s --help exit = %d, want 0", name, code)
 		}
-		if !strings.Contains(out, "Examples:") {
-			t.Errorf("%s --help has no Examples: section:\n%s", name, out)
+		_, below, _ := strings.Cut(out, "\n\n")
+		if !strings.HasPrefix(below, "  furrow "+name+" ") && !strings.Contains(out, "Examples:") {
+			t.Errorf("%s --help has no example command below its first line and no Examples: section:\n%s", name, out)
 		}
 	}
 }

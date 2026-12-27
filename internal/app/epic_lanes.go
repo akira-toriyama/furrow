@@ -70,7 +70,7 @@ func (a *App) unknownEpicLaneErr(id, lane string) *core.Error {
 	}
 }
 
-// validateEpicLaneFilter is validateLaneFilter for `epic ls --lane`. While
+// validateEpicLaneFilter is validateLaneFilter for a --lane over epic lanes. While
 // [epic.lanes] has a mistake the refusal says so: the lane asked for may well
 // be the board's, and the candidates are then furrow's defaults.
 func (a *App) validateEpicLaneFilter(filter string) error {

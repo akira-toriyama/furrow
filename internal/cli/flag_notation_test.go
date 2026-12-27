@@ -46,7 +46,9 @@ func TestRepeatableFlagNotationFrozen(t *testing.T) {
 		"add --repo":           "stringSlice",
 		"archive --repo":       "stringSlice",
 		"epic add --label":     "stringSlice",
+		"epic set --add-dep":   "stringSlice",
 		"epic set --add-label": "stringSlice",
+		"epic set --rm-dep":    "stringSlice",
 		"epic set --rm-label":  "stringSlice",
 		"set --add-dep":        "stringSlice",
 		"set --add-label":      "stringSlice",
@@ -77,6 +79,7 @@ func TestRepeatableFlagNotationFrozen(t *testing.T) {
 		"epic ls --label":     "stringArray",
 		"epic ls --lane":      "stringArray",
 		"epic search --label": "stringArray",
+		"epic search --lane":  "stringArray",
 		"lint --code":         "stringArray",
 		"lint --exclude-code": "stringArray",
 		"ls --label":          "stringArray",
@@ -84,6 +87,7 @@ func TestRepeatableFlagNotationFrozen(t *testing.T) {
 		"next --label":        "stringArray",
 		"next --lanes":        "stringArray",
 		"revisit --label":     "stringArray",
+		"revisit --lane":      "stringArray",
 		"search --label":      "stringArray",
 		"search --lane":       "stringArray",
 		"stats --label":       "stringArray",
@@ -93,8 +97,9 @@ func TestRepeatableFlagNotationFrozen(t *testing.T) {
 		// occurrence and ANDed by app.JoinQueries; -r and -e hold ONE identifier
 		// and are arrays only so that a second occurrence can be refused
 		// (singleFlag) instead of silently replacing the first (t-mp2t). A
-		// comma never splits them: `-r a,b` is one (unknown) repo, and the OR
-		// spelling is -q 'repo:a,b'.
+		// comma never splits them: `-r a,b` is one (unknown) repo, and its
+		// refusal names the OR spelling, -q 'repo:a,b' (severalMiss).
+		"brief --epic":       "stringArray",
 		"brief --repo":       "stringArray",
 		"done --query":       "stringArray",
 		"epic ls --repo":     "stringArray",
@@ -118,11 +123,9 @@ func TestRepeatableFlagNotationFrozen(t *testing.T) {
 		"stats --repo":       "stringArray",
 
 		// epic search's -e repeats for real: each occurrence names one epic
-		// to read, verbatim — a title substring may carry a comma. An epic's
-		// dep is the same kind of reference.
+		// to read, verbatim, as every other read's -e does — a title substring
+		// may carry a comma. (epic set's deps are a set, split as a task's are.)
 		"epic search --epic": "stringArray",
-		"epic set --add-dep": "stringArray",
-		"epic set --rm-dep":  "stringArray",
 	}
 
 	got := map[string]string{}

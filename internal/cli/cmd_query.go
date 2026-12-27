@@ -200,7 +200,7 @@ func newLsCmd() *cobra.Command {
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if reverse && sortBy == "" {
-				return core.Validationf("", "--reverse flips the order --sort gives, and there is no --sort; name the field: `furrow ls --sort updated --reverse`")
+				return core.Validationf("", "--reverse flips the order --sort gives, and there is no --sort; name the field: `%s`", lsWithSort())
 			}
 			a, err := openApp()
 			if err != nil {
@@ -276,6 +276,20 @@ func newLsCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&tree, "tree", false, "group the rows by epic (★ = actionable now); with -e, just that epic's group")
 	addQueryFlag(cmd, &queryStr)
 	return cmd
+}
+
+// lsWithSort is the running `ls --reverse` with the --sort it lacks, every
+// other flag kept as it was typed: the line is pasted, and one without the
+// --tree or --archived of the first run answers another question.
+func lsWithSort() string {
+	words := []string{"furrow"}
+	for _, arg := range commandLine {
+		if arg == "--reverse" || strings.HasPrefix(arg, "--reverse=") {
+			words = append(words, "--sort", "updated")
+		}
+		words = append(words, core.ShellQuote(arg))
+	}
+	return strings.Join(words, " ")
 }
 
 // addQueryFlag registers the -q/--query typed-query flag — the ONE registrar
@@ -662,7 +676,7 @@ func newNextCmd() *cobra.Command {
 		// next's -e MEANS something different: it does not filter the listing,
 		// it swaps the active-epic scope for the named epic (active or not) —
 		// so the canonical "only that epic's members" line would understate it.
-		wantUsage("epic", "read one epic explicitly, active or not (id, unique id prefix, or unique title substring; strict — no unfiled carve-out)"),
+		wantUsage("epic", usageOneEpic),
 		want("limit"))
 	cmd.Flags().BoolVar(&allEpics, "all-epics", false, "ignore the active-epic scope and consider the whole board")
 	cmd.Flags().StringArrayVar(&lanes, "lanes", nil, "override [next].lanes for THIS call (OR; comma-separated or repeated; an unknown or a terminal lane = exit 2 + candidates); config untouched")
@@ -734,6 +748,11 @@ func newBriefCmd() *cobra.Command {
 			"bodies (prose is --json's payload). Read-only: it never touches git — run\n" +
 			"`furrow sync && furrow brief` to orient on a shared board.\n" +
 			"\n" +
+			"-e <epic> orients on one epic, active or not: next reads it as `next -e` does,\n" +
+			"every section of tasks holds its members alone, `active_epics` is that epic\n" +
+			"whatever its lane, and `revisit` counts that epic alone. `drafts` and `lint`\n" +
+			"stay the board's.\n" +
+			"\n" +
 			"Each section keeps the contract of the command it summarizes. They follow, one\n" +
 			"paragraph per --json key, in the order the read prints them.\n" +
 			"\n" +
@@ -794,14 +813,15 @@ func newBriefCmd() *cobra.Command {
 			"`lint` = sync's error-count ride-along (omitted when clean).",
 		Example: "  furrow sync && furrow brief   # session start, one orientation read\n" +
 			"  furrow brief --json -n1       # just the top pick, with its body\n" +
-			"  furrow brief -r furrow",
+			"  furrow brief -r furrow\n" +
+			"  furrow brief -e travel        # one epic, active or not",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
 			if err != nil {
 				return err
 			}
-			o, err := scopedQuery(cmd, a, joinOrFilter(f.label), f.repoValue(), "")
+			o, err := scopedQuery(cmd, a, joinOrFilter(f.label), f.repoValue(), f.epicValue())
 			if err != nil {
 				return err
 			}
@@ -835,6 +855,8 @@ func newBriefCmd() *cobra.Command {
 	}
 	addFilterFlags(cmd, &f,
 		want("label"), want("repo"),
+		// next's -e: brief's next band is that read.
+		wantUsage("epic", usageOneEpic),
 		// brief's -n MEANS something different: it caps the body-attached next
 		// PICKS, and next_total stays uncapped — not a row limit.
 		wantUsage("limit", "how many next picks to include, bodies attached (0 = all; next_total is never capped)"))
@@ -862,26 +884,27 @@ func newRevisitCmd() *cobra.Command {
 			"attach the same reasons per task as a `signals` array so an agent can fix\n" +
 			"them with the setters (repo/value/effort/dep); this command never mutates.\n" +
 			"Drafts surface regardless of the board scope. An empty result is healthy\n" +
-			"and exits 0. Use --repo to restrict to a repo and --stale-days to override\n" +
-			"the staleness window (0 disables it).\n\n" +
-			"A terminal lane is out of this read: finished or parked work has nothing\n" +
-			"to re-weigh. A parked lane the board names in [revisit].watch_lanes is\n" +
-			"the exception, watched for the two signals that say a wait may be over:\n" +
-			"dep-done, and stale unless the wait has a clock of its own — a start or a due\n" +
-			"still ahead in a lane [start] or [due] reads, or a dependency this read still\n" +
-			"reads (one frozen in a lane it does not watch never reports back, so it holds\n" +
-			"nothing back). Answer a stale one with `furrow note <id> \"still waiting\"`:\n" +
-			"`updated` advances, stale stays off until the next window, and the body keeps\n" +
-			"the record. dep-done stays, as on an open task, until the task leaves the lane\n" +
-			"or the edge is pruned (`furrow tidy --done-deps`). `furrow lint`'s\n" +
-			"reconcile-gap reads the same lanes.\n\n" +
+			"and exits 0. Use --repo to restrict to a repo, --lane to the tasks of some\n" +
+			"lanes, and --stale-days to override the staleness window (0 disables it).\n\n" +
+			"A terminal lane is out of this read: finished or parked work has nothing to\n" +
+			"re-weigh, and --lane with one is exit 2. A parked lane the board names in\n" +
+			"[revisit].watch_lanes is the exception, watched for the two signals that say a\n" +
+			"wait may be over: dep-done, and stale unless the wait has a clock of its own —\n" +
+			"a start or a due still ahead in a lane [start] or [due] reads, or a dependency\n" +
+			"this read still reads (one frozen in a lane it does not watch never reports\n" +
+			"back, so it holds nothing back). Answer a stale one with `furrow note <id>\n" +
+			"\"still waiting\"`: `updated` advances, stale stays off until the next window,\n" +
+			"and the body keeps the record. dep-done stays, as on an open task, until the\n" +
+			"task leaves the lane or the edge is pruned (`furrow tidy --done-deps`).\n" +
+			"`furrow lint`'s reconcile-gap reads the same lanes.\n\n" +
 			"--epics lists the EPICS with a signal instead — the four epic codes\n" +
 			"(epic-all-done, epic-stuck, epic-stale, epic-dep-done)\n" +
 			"that `sync` and `brief` count — one row per epic ending the same\n" +
 			"`← code: detail`, and in --json/--ndjson the epic record plus the same\n" +
 			"`signals` array (an array of epics, never mixed with task rows: the two\n" +
 			"are different entities). It honors -r, -n and --stale-days (epic-stale)\n" +
-			"and refuses the task-shaped filters -q/-l/-e (exit 2).\n\n" +
+			"and refuses the task-shaped filters -q/-l/-e/--lane (exit 2; --lane names\n" +
+			"task lanes).\n\n" +
 			"The two member signals name a state someone can act on. epic-all-done:\n" +
 			"every member is in the done lane, whether or not the epic is active — ask\n" +
 			"for the close, or, for a permanent epic that was opened for work, move it\n" +
@@ -931,14 +954,14 @@ func newRevisitCmd() *cobra.Command {
 				return err
 			}
 			days := staleDaysOr(cmd, a, staleDays)
-			if epics && (cmd.Flags().Changed("query") || cmd.Flags().Changed("label") || cmd.Flags().Changed("epic")) {
-				return core.Validationf("", "cannot combine --epics with -q/-l/-e (those filter tasks; --epics lists epics)")
+			if epics && slices.ContainsFunc([]string{"query", "label", "epic", "lane"}, cmd.Flags().Changed) {
+				return core.Validationf("", "cannot combine --epics with -q/-l/-e/--lane (those filter tasks; --epics lists epics)")
 			}
 			o, err := scopedQuery(cmd, a, joinOrFilter(f.label), f.repoValue(), f.epicValue())
 			if err != nil {
 				return err
 			}
-			o.Limit = f.limit
+			o.Lane, o.Limit = joinOrFilter(f.lane), f.limit
 			if o.Query, err = app.JoinQueries(queryStr); err != nil {
 				return err
 			}
@@ -975,7 +998,7 @@ func newRevisitCmd() *cobra.Command {
 			return emitRevisit(a, items)
 		},
 	}
-	addFilterFlags(cmd, &f, want("label"), want("repo"), want("limit"), want("epic"))
+	addFilterFlags(cmd, &f, want("lane"), want("label"), want("repo"), want("limit"), want("epic"))
 	addStaleDaysFlag(cmd, &staleDays)
 	cmd.Flags().BoolVar(&epics, "epics", false, "list the epics with a signal instead of tasks (the epic-* codes sync and brief count)")
 	addQueryFlag(cmd, &queryStr)

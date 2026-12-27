@@ -68,7 +68,8 @@ type briefView struct {
 	// active_epics is the epic(s) in the active lane, which next scopes to ([], never
 	// null); epics_declared tells the two empty cases apart (false = the board
 	// has no epics and the scope discipline is off; true = empty means nothing
-	// active, so next is deliberately empty). Not `active`: that key is an
+	// active, so next is deliberately empty). Under -e it is the epic named,
+	// which next reads whatever its lane. Not `active`: that key is an
 	// epic's own bool.
 	Active        []epicView `json:"active_epics"`
 	EpicsDeclared bool       `json:"epics_declared"`
@@ -319,9 +320,10 @@ func printBriefDue(a *app.App, b *app.BriefData, wLane int) {
 	// On a board with epics each band says it is not scoped to the focus the
 	// next band obeys: a due-today task outside the active epic appears here
 	// and not below, and a drill session read the two bands as one scope
-	// (t-kvsa). A board with no epics has no focus to differ from.
+	// (t-kvsa). A board with no epics has no focus to differ from, and under -e
+	// the bands hold that epic's members alone.
 	scopeNote := ""
-	if b.EpicsDeclared {
+	if b.EpicsDeclared && b.Epic == "" {
 		scopeNote = ", every epic"
 	}
 	// Each is printed only when there is something to say — an empty band every
@@ -376,8 +378,8 @@ func printBriefDelegated(b *app.BriefData, wLane int) {
 	}
 }
 
-// printBriefEpics is the focus header: which epic `next` is scoped to, or the
-// fact that none is.
+// printBriefEpics is the focus header: which epic `next` is scoped to (the one
+// -e names, in any lane), or the fact that none is.
 func printBriefEpics(a *app.App, b *app.BriefData) {
 	// The focus header, only on a participating board: which epic `next` is
 	// scoped to — or the fact that none is, which is WHY next holds no plan
@@ -406,7 +408,11 @@ func printBriefEpics(a *app.App, b *app.BriefData) {
 			fmt.Fprintf(out, "epic: (none active — next has no focus until `furrow epic move <id> %s`; pick with `furrow epic ls`)\n", core.ShellQuote(a.EpicLanes().Active))
 		}
 		for _, it := range b.Active {
-			line := fmt.Sprintf("epic: ▶ %s  %d/%d  %s", it.Epic.ID, it.Progress.Done, it.Progress.Total, it.Epic.Title)
+			mark, lane := "▶ ", ""
+			if !it.Epic.IsActive(a.EpicLanes()) { // -e named it
+				mark, lane = "", epicLaneTag(&it.Epic)
+			}
+			line := fmt.Sprintf("epic: %s%s  %d/%d  %s%s", mark, it.Epic.ID, it.Progress.Done, it.Progress.Total, it.Epic.Title, lane)
 			if it.Stuck {
 				line += stuckMark
 			}

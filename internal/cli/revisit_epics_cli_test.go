@@ -99,6 +99,7 @@ func TestCLIRevisitBoxesRefusesTaskFilters(t *testing.T) {
 		{"revisit", "--epics", "-q", "label:cli"},
 		{"revisit", "--epics", "-l", "cli"},
 		{"revisit", "--epics", "-e", "e-none"},
+		{"revisit", "--epics", "--lane", "ready"},
 	} {
 		fe, _ := runErr(t, append([]string{"--json"}, args...)...)
 		if fe == nil || fe.Code != core.CodeValidation || fe.Kind != core.KindValidation || !strings.Contains(fe.Msg, "--epics") {

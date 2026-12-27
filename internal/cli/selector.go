@@ -41,11 +41,22 @@ type writeSelector struct {
 	yes   bool
 }
 
-// addSelectorFlags registers the selection flags on a write command. The -q
-// and --all-repos registrars are the read side's, so the help text and the
-// grammar pointer can never fork from ls/next's.
+// selectionHelp is the paragraph on -q that each command taking a selection
+// carries in its Long, in one wording.
+const selectionHelp = "A selection: -q '<query>' names the tasks instead of ids. It takes what\n" +
+	"`furrow ls --all -q '<query>'` lists, closed tasks too, under the board scope,\n" +
+	"which --all-repos lifts. Without --yes it is a preview: the write runs where\n" +
+	"nothing lands, and each row that --yes would refuse is tagged `refused`, with\n" +
+	"the reason below. One refused row refuses the whole write. A selection that\n" +
+	"matches nothing is exit 0. In JSON a preview is one object, {dry_run: true,\n" +
+	"tasks} and more."
+
+// addSelectorFlags registers the selection flags on a write command. The usage
+// of -q names no part of the grammar, only the help that holds it: the reads'
+// own text (addQueryFlag) is long, and three writes would each repeat it.
 func addSelectorFlags(cmd *cobra.Command, s *writeSelector) {
-	addQueryFlagAs(cmd, &s.query, "names the tasks to write, instead of ids")
+	cmd.Flags().StringArrayVarP(&s.query, "query", "q", nil,
+		"select the tasks with a typed query instead of ids, e.g. 'label:bug lane:inbox' (repeated -q ANDs the queries; the grammar: furrow ls --help)")
 	// Worded for a write: here the flag widens a selection, and alone it
 	// names no target (guard).
 	addAllReposFlag(cmd, "widen a -q selection from the board's repo scope to the whole board (needs -q)")
