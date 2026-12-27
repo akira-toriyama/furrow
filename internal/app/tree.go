@@ -114,7 +114,7 @@ func (a *App) Tree(o QueryOpts) ([]TreeGroup, error) {
 		return nil, err
 	}
 
-	doneIDs, now := a.doneSet(idx), a.Clock.Now()
+	doneIDs, now := a.readDone(idx, o.Archived), a.Clock.Now()
 
 	// members[epicID] preserves the incoming order, so tasks inside a group keep
 	// whatever order the query produced (canonical lane->priority->id, or --sort's).

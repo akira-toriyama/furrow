@@ -608,10 +608,11 @@ func (c *queryCompiler) whereElse(term query.Term, ids []string, extra map[strin
 // other returns the snapshot this read is NOT scanning: the union read's other
 // snapshot when the caller passed one (wider), else the archive under a live
 // read or the live board under an archived one (loadOther), taken once per
-// compile and only on a miss; nil when there is none — an in-memory store
-// has no archive. A snapshot read resolves nothing there: it consults it to
+// compile and only when a term needs it; nil when there is none — an in-memory
+// store has no archive. A snapshot read resolves no ref there: it consults it to
 // SAY where a missed ref lives (whereElse), the way `show`'s not-found hints
-// at the archive. A union read (wider) resolves against both, findTask and
+// at the archive, and an archived one to learn which deps are done
+// (archivedDone). A union read (wider) resolves against both, findTask and
 // reach reading the other snapshot's edges too, because the union promised both.
 func (c *queryCompiler) other() *core.Index {
 	if c.wider != nil {
@@ -651,9 +652,9 @@ func (c *queryCompiler) findTask(id string) *core.Task {
 // edgeRefs is resolveTaskRefs for the two qualifiers that read the NAMED
 // task's own deps (blocks:, ancestor-of:): every ref must be a task of this
 // snapshot — or, in a union read, of the other snapshot, whose task is then
-// read through findTask — because a snapshot read never derives facts from the
-// other store (GetBatchArchived's reasoning — two reads disagreeing about one
-// task is the defect that rule closes). A ref this snapshot only carries as a
+// read through findTask — because the rows and the edges of a read are its own
+// snapshot's. All an archived read takes from the board is which deps are done
+// (archivedDone). A ref this snapshot only carries as a
 // dep is exit 2 (details.outside) saying where its edges are readable, or
 // that no store holds it — on the live board, lint's dep-missing.
 func (c *queryCompiler) edgeRefs(term query.Term) ([]string, error) {
@@ -748,7 +749,11 @@ func (a *App) compileQuery(raw string, idx *core.Index, r queryRead) (taskPred, 
 			switch t.Field {
 			case "actionable", "blocked":
 				if c.doneIDs == nil {
-					c.doneIDs = a.doneSet(idx)
+					if r.archived {
+						c.doneIDs = a.archivedDone(idx, c.other())
+					} else {
+						c.doneIDs = a.doneSet(idx)
+					}
 				}
 			}
 		}

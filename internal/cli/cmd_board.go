@@ -51,8 +51,9 @@ func newBoardCmd() *cobra.Command {
 			"  schema_version         the layout the BOARD declares (0 = unstamped)\n" +
 			"  binary_schema_version  the layout THIS furrow writes\n" +
 			"  schema_state           current | outdated | too-new | unreadable\n" +
-			"  writable               true only when the board is on this furrow's layout\n" +
-			"                         and copy_of is empty\n" +
+			"  writable               true only when the board is on this furrow's layout,\n" +
+			"                         copy_of is empty, and no symbolic link that leads\n" +
+			"                         out of the board halts its writes (`furrow doctor`)\n" +
 			"  copy_of                the board this store is a git worktree's copy of\n" +
 			"                         (\"\" = not a copy). Writes here are refused (kind\n" +
 			"                         worktree-copy); FURROW_DIR=<copy_of> reaches the board\n" +
@@ -218,10 +219,12 @@ func schemaLine(b app.BoardInfo) string {
 			line += "; the board itself is writable"
 		}
 		return line
-	case !b.Writable:
+	case b.CopyOf != "":
 		// The layout is current and writes are refused all the same: the
-		// store is a worktree copy, which the `copy of:` line explains.
+		// `copy of:` line explains.
 		return line + " — current; not writable (worktree copy)"
+	case b.LinkErr != nil:
+		return line + fmt.Sprintf(" — current; not writable: %v", b.LinkErr)
 	default:
 		return line + " — writable"
 	}

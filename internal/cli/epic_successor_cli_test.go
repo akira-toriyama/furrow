@@ -242,3 +242,75 @@ func TestEpicSetYesUsageNamesTheAnchorMove(t *testing.T) {
 		t.Errorf("epic set --help must tie --yes to the --anchor move:\n%s", help)
 	}
 }
+
+// A successor declared before it has a task belongs to no repo, and is taken to
+// follow in its declarer's: the reads scoped to that repo name it, as the whole
+// board's do. They asked for a task under an `<epic>` of the reader's choice,
+// where v11 named the plan (t-ayjw).
+func TestTheReadsOfARepoNameASuccessorWithNoTask(t *testing.T) {
+	initExclusiveStore(t)
+	older := addEpicIn(t, "older", "me/r1")
+	mustRun(t, "epic", "move", older, "active")
+	mustRun(t, "epic", "move", older, "someday")
+	mustRun(t, "done", epicWork(t, older))
+	from := addEpicIn(t, "from", "me/r1")
+	next := addEpic(t, "the next one")
+	mustRun(t, "epic", "set", from, "--successor", next)
+	mustRun(t, "epic", "move", from, "active")
+	mustRun(t, "done", epicWork(t, from))
+
+	got := mustRun(t, "epic", "done", from)
+	if !strings.Contains(got, "successor: "+next+` "the next one" — open with`) || strings.Contains(got, "previous") {
+		t.Errorf("the plan answers for the repo it follows in, so there is no previous line:\n%s", got)
+	}
+	plan := next + ` "the next one" was declared to follow ` + from
+	if got := mustRun(t, "brief", "-r", "me/r1"); !strings.Contains(got, "(none active — "+plan) {
+		t.Errorf("brief must name the plan:\n%s", got)
+	}
+	open, add := "`furrow epic move "+next+" active`", "`furrow add \"<title>\" -e "+next+" -r me/r1`"
+	nextNote := func(repo string) string {
+		t.Helper()
+		fe, _, stderr := execCLI(t, "", "next", "-r", repo)
+		if fe != nil {
+			t.Fatalf("next -r %s: %+v", repo, fe)
+		}
+		return stderr
+	}
+	if got := nextNote("me/r1"); !strings.Contains(got, plan) || !strings.Contains(got, open) || !strings.Contains(got, add) || strings.Contains(got, "<epic>") {
+		t.Errorf("next must name the plan, the move that opens it and its first task's command:\n%s", got)
+	}
+
+	// Another repo of the board is none of the plan's.
+	elsewhere := addTask(t, "elsewhere", "-r", "me/r2", "--lane", "ready")
+	if got := nextNote("me/r2") + mustRun(t, "brief", "-r", "me/r2"); strings.Contains(got, next) {
+		t.Errorf("a repo the declarer never belonged to must not be sent to %s:\n%s", next, got)
+	}
+
+	// A task no epic holds goes under the plan, not beside it.
+	loose := addTask(t, "loose", "-r", "me/r1", "--lane", "ready")
+	if got := nextNote("me/r1"); !strings.Contains(got, open) || !strings.Contains(got, "`furrow set "+loose+" -e "+next+"`") {
+		t.Errorf("next must file the repo's open task under the plan:\n%s", got)
+	}
+	mustRun(t, "done", loose, elsewhere)
+
+	// Opened, it still belongs to no repo: the advice names it as it stands.
+	mustRun(t, "epic", "move", next, "active")
+	want := next + " is active and has no task in a repo yet"
+	if got := nextNote("me/r1"); !strings.Contains(got, want) {
+		t.Errorf("next must name the open epic that waits for a task:\n%s", got)
+	}
+	if got := mustRun(t, "brief", "-r", "me/r1"); !strings.Contains(got, want) {
+		t.Errorf("brief must name it too:\n%s", got)
+	}
+	// A draft names no repo, so with one the epic is still in none.
+	draft := addTask(t, "a draft", "-e", next, "--lane", "ready")
+	if got := nextNote("me/r1"); !strings.Contains(got, want) {
+		t.Errorf("next must say no more of an epic that holds %s alone:\n%s", draft, got)
+	}
+
+	// Its first task gives it the repo, and the reads their focus.
+	first := addTask(t, "first", "-r", "me/r1", "-e", next, "--lane", "ready")
+	if got := mustRun(t, "next", "-r", "me/r1"); !strings.Contains(got, first) {
+		t.Errorf("next must hand out the plan's first task:\n%s", got)
+	}
+}
