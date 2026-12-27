@@ -18,47 +18,20 @@ func newTidyCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "tidy",
-		Short: "Prune dead bookkeeping: satisfied done-lane dep edges, parked unknown shard keys (preview unless --yes)",
-		Long: "The mechanized tidy pass: report — and with --yes, prune — the two pieces of\n" +
-			"dead bookkeeping a periodic hand-tidy keeps re-finding. Everything\n" +
-			"judgment-shaped (what a parked dep should become, whether a task should\n" +
-			"retire) stays lint/revisit's to report; tidy applies only what is safe blind.\n\n" +
-			"Two classes, each behind its own selector because each is a policy call:\n\n" +
-			"  --done-deps     dep edges from OPEN tasks to done-lane tasks. Satisfied\n" +
-			"                  edges gate nothing (`next` treats them met) — but a board\n" +
-			"                  may keep them as history on purpose (epic slices wired as\n" +
-			"                  deps), so this is per-run opt-in, never config or default.\n" +
-			"  --unknown-keys  the unknown keys the passthrough parks in task/epic\n" +
-			"                  shards and meta.json, the board's and archive/'s alike (a\n" +
-			"                  row's file names its store) — what `furrow upgrade` \"kept\n" +
-			"                  for a human\" and lint's unknown-shard-key keep naming.\n" +
-			"                  This IS that human's tool: the only alternative was\n" +
-			"                  hand-editing a machine-written shard, which the store\n" +
-			"                  contract forbids. Accepting it accepts that a key a NEWER\n" +
-			"                  furrow wrote is dropped with the junk — the preview names\n" +
-			"                  every key first. A shard still in an older layout's shape\n" +
-			"                  (lint's shard-outdated) holds that layout's keys, not\n" +
-			"                  unknown ones: while the board has one, this class is\n" +
-			"                  refused, preview and --yes alike (schema-upgrade-required,\n" +
-			"                  exit 2) — run `furrow upgrade --yes` first. So is a store\n" +
-			"                  with an epic to prune and an epic shard whose filename is\n" +
-			"                  not the id it holds (validation, exit 2): the prune\n" +
-			"                  writes each epic to epics/<id>.json.\n\n" +
-			"With no selector it previews BOTH classes; --yes requires naming what to\n" +
-			"apply. The apply never advances `updated` (a prune is bookkeeping, not\n" +
-			"progress — respace's rule), rewrites only the shards whose bytes change, and\n" +
-			"is idempotent: a re-run finds only what is still there. The board repo's git\n" +
-			"history is the record of what a tidy removed.\n\n" +
-			"--json is one report, {dry_run, applied, pending, done_deps, unknown_keys}:\n" +
-			"`dry_run` says this run is a preview (no --yes), `pending` that the preview\n" +
-			"found something a --yes run would prune, `applied` that this run pruned what\n" +
-			"it lists; `applied` and `pending` both false is a board with nothing to tidy.\n" +
-			"Both lists are always there, [] for a class that found nothing or was not\n" +
-			"selected.",
-		Example: "  furrow tidy                        # preview both classes\n" +
-			"  furrow tidy --unknown-keys --yes   # drop the parked legacy keys\n" +
-			"  furrow tidy --done-deps --yes      # prune satisfied dep edges\n" +
-			"  furrow tidy --json                 # machine preview",
+		Short: "Prune deps on done tasks and unknown shard keys (preview unless --yes)",
+		Long: "Prune two kinds of dead bookkeeping.\n\n" +
+			"  furrow tidy                        # preview both\n" +
+			"  furrow tidy --done-deps --yes\n" +
+			"  furrow tidy --unknown-keys --yes\n\n" +
+			"--done-deps drops the deps of open tasks on done ones. They block nothing, but\n" +
+			"a board may keep them as history.\n\n" +
+			"--unknown-keys drops the keys that this furrow does not know from the shards\n" +
+			"and meta.json, archive/ included. A newer furrow may have written one, so read\n" +
+			"the preview: it names every key.\n\n" +
+			"A prune does not advance `updated`.\n\n" +
+			"--json is {dry_run, applied, pending, done_deps, unknown_keys}. `pending`: the\n" +
+			"preview found something to prune. `applied`: this run pruned it. Both false:\n" +
+			"there is nothing to tidy.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()

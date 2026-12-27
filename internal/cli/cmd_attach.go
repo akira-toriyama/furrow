@@ -12,30 +12,21 @@ import (
 func newAttachCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "attach <id> <file>",
-		Short: "Attach a file of any kind to a task (copies into bodies/assets/, links it from the body)",
-		Long: "Copy a file into the task's asset area (.furrow/bodies/assets/<id>-*) and append a\n" +
-			"relative markdown reference to the task body (a prose write: `updated` advances). Any kind of file: a screenshot, a\n" +
-			"video, a received PDF or quote, an email, a log — furrow never inspects the type,\n" +
-			"so whatever git can hold, attach can hold. Because the body is a committed .md,\n" +
-			"the whole attach lands in git from the terminal alone — no web session, no\n" +
-			"external upload. Images (png/jpg/gif/webp/svg/bmp/avif) embed inline (![...]);\n" +
-			"every other file is a plain link ([...]). A file that should stay where it is\n" +
-			"(outside the board) is a ref, not an asset: `furrow set <id> --add-ref <path>`.\n" +
-			"LFS-independent: if .gitattributes tracks the extension, git-lfs handles the blob\n" +
-			"transparently — track it before the first commit.\n" +
-			"\n" +
-			"The stored name is in lower case. Every run of characters other than ASCII\n" +
-			"letters, digits, `.`, `_` and `-` becomes one `-`, and `file` stands in where that\n" +
-			"leaves nothing before the extension: Shot 1.PNG is <id>-shot-1.png, 画面.png is\n" +
-			"<id>-file.png. A name the board has gets -2, -3, … before the extension. The link\n" +
-			"in the body shows the name as you gave it.\n" +
-			"\n" +
+		Short: "Copy a file into the board and link it from a task's body",
+		Long: "Copy a file of any kind into the board and link it from the task's body.\n\n" +
+			"  furrow attach t-k3m9p ./screenshot.png\n" +
+			"  furrow attach t-k3m9p ./received/quote.pdf\n\n" +
+			"An image (png, jpg, gif, webp, svg, bmp, avif) shows in the body, and any\n" +
+			"other file is a link. For a file that should stay where it is, use `furrow set\n" +
+			"<id> --add-ref <path>` instead.\n\n" +
+			"The copy is .furrow/bodies/assets/<id>-<name>. The name is in lower case, with\n" +
+			"each run of characters other than ASCII letters, digits, `.`, `_` and `-` as\n" +
+			"one `-`: Shot 1.PNG becomes <id>-shot-1.png, and 画面.png <id>-file.png. A name\n" +
+			"that is taken gets -2, -3, … before the extension. The link shows the name as\n" +
+			"you gave it.\n\n" +
 			"The file stays in the board's git history for good, so remove secrets from it\n" +
-			"first. `furrow lint` warns on an asset of 5 MiB or more (oversized-asset), one no\n" +
-			"body shows (orphan-asset) and a body's reference to a file that is not there\n" +
-			"(asset-missing).",
-		Example: "  furrow attach t-k3m9p ./screenshot.png\n" +
-			"  furrow attach t-k3m9p ./received/quote.pdf",
+			"first. To keep a large kind of file in git-lfs, track its extension in\n" +
+			".gitattributes before the first commit.",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
