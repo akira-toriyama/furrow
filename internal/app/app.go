@@ -341,13 +341,19 @@ func (a *App) load() (*core.Index, error) {
 // that splits on commas. A blank sorts first, so it also led every rendered
 // label list. Nothing dropped a value silently and nothing caught it later —
 // which is why this refuses at the door instead of filtering.
+//
+// The refusal gives the empty entry as its reason only where the flag stores
+// what it is given. An --rm-* flag and sync's --include-body name what is there
+// already, and a blank names nothing.
 func requireNonBlank(id, flag string, vals []string) error {
-	for _, v := range vals {
-		if strings.TrimSpace(v) == "" {
-			return core.Validationf(id, "%s: a blank value is not allowed (it would be stored as an empty entry); drop the flag or pass a real value", flag)
-		}
+	if !hasBlank(vals) {
+		return nil
 	}
-	return nil
+	reason := " (it would be stored as an empty entry)"
+	if strings.HasPrefix(flag, "--rm-") || flag == "--include-body" {
+		reason = ""
+	}
+	return core.Validationf(id, "%s: a blank value is not allowed%s; drop the flag or pass a real value", flag, reason)
 }
 
 // cloneIntp returns a copy of an optional int so callers and the store never
