@@ -234,10 +234,13 @@ func TestNextSaysOfAnActiveEpicWhatRevisitSays(t *testing.T) {
 			}
 
 			_, stderr := mustSplit(t, "next", "-r", "me/r1")
-			if want := e + " is active: " + rows[0].Revisit[0].Detail; !strings.Contains(stderr, want) {
+			allDone, is := c.code == core.RevisitEpicAllDone, "stuck"
+			if allDone {
+				is = "finished"
+			}
+			if want := e + ` "otter plan" is ` + is + " — " + rows[0].Revisit[0].Detail; !strings.Contains(stderr, want) {
 				t.Errorf("next must say what revisit does, %q:\n%s", want, stderr)
 			}
-			allDone := c.code == core.RevisitEpicAllDone
 			if got := strings.Contains(stderr, "furrow epic done"); got != allDone {
 				t.Errorf("next names the close: %v, want %v:\n%s", got, allDone, stderr)
 			}
@@ -273,7 +276,7 @@ func TestAFinishedActiveEpicIsStillItsReposToClose(t *testing.T) {
 		}
 		_, stderr := mustSplit(t, "next", "-r", "me/r1")
 		if want := "note: no active epic has open work in me/r1, so next is deliberately empty"; !strings.Contains(stderr, want) ||
-			!strings.Contains(stderr, e+" is active: its one member is done — consider closing it (`furrow epic done "+e+"`)") {
+			!strings.Contains(stderr, e+" \"finished\" is finished — its one member is done — consider closing it (`furrow epic done "+e+"`)") {
 			t.Errorf("next must name the epic in the way, not ask for another:\n%s", stderr)
 		}
 		addTask(t, "a draft", "-e", e, "--lane", "ready")

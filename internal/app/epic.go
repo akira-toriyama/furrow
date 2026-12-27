@@ -32,6 +32,9 @@ type EpicItem struct {
 	// Waiting is what the epic waits for (EpicWait), nil unless nothing left in
 	// it can move before a date still ahead.
 	Waiting *EpicWait
+	// Successor is EpicDetail.Successor, for the text row: --json's row holds the
+	// declared id alone.
+	Successor *ResolvedSuccessor
 }
 
 // EpicDetail is `epic show`: the epic, its roll-up, its members in canonical
@@ -296,7 +299,8 @@ func (a *App) epicListIn(epics []core.Epic, members epicMembers, o EpicQueryOpts
 		}
 		st := stats[e.ID]
 		out = append(out, EpicItem{Epic: e, Repos: repos[e.ID], Progress: st.progress(), Stuck: st.stuck(&e, lanes),
-			OpenDeps: openEpicDeps(&e, epics, lanes), Waiting: st.waiting()})
+			OpenDeps: openEpicDeps(&e, epics, lanes), Waiting: st.waiting(),
+			Successor: successorSuggestIn(epics, e.ID, members, lanes, a.Cfg.EpicMaxActivePerRepo)})
 	}
 	slices.SortStableFunc(out, func(x, y EpicItem) int { return compareEpics(&x.Epic, &y.Epic, lanes) })
 	return out

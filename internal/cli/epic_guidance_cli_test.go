@@ -72,7 +72,7 @@ func TestNoActiveEpicSaysWhatNextSaysOfAFinishedOne(t *testing.T) {
 
 	msg := noActive(t)
 	subject, advice, _ := strings.Cut(msg, " — ")
-	if subject != "no active epic has open work in o/r" || !strings.HasPrefix(advice, e+" is active: its one member is done — ") || strings.Contains(msg, "epic ls") {
+	if subject != "no active epic has open work in o/r" || !strings.HasPrefix(advice, e+" \"Alpha\" is finished — its one member is done — ") || strings.Contains(msg, "epic ls") {
 		t.Fatalf("lint = %q, want the finished epic and no epic to pick", msg)
 	}
 	if notes := nextNotes(t, "-r", "o/r"); !strings.Contains(notes, subject) || !strings.Contains(notes, advice) {
@@ -209,7 +209,7 @@ func TestAnArchivedEpicIsStillAllDoneInItsRepo(t *testing.T) {
 			t.Errorf("%v must report the epic:\n%s", args, out)
 		}
 	}
-	if notes := nextNotes(t, "-r", "o/r"); !strings.Contains(notes, "no active epic has open work in o/r") || !strings.Contains(notes, e+" is active: "+says) {
+	if notes := nextNotes(t, "-r", "o/r"); !strings.Contains(notes, "no active epic has open work in o/r") || !strings.Contains(notes, e+" \"Alpha\" is finished — "+says) {
 		t.Errorf("next must name the epic in the way:\n%s", notes)
 	}
 	if brief := mustRun(t, "brief", "-r", "o/r"); !strings.Contains(brief, "epic: ▶ "+e+"  1/1  Alpha") || !strings.Contains(brief, "epics: 1 epic-all-done") {
