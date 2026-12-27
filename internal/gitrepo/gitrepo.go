@@ -1903,7 +1903,7 @@ func lastWords(said string) string {
 		}
 	}
 	if more := len(lines) - most; more > 0 {
-		return fmt.Sprintf("… (%d more in details.stderr); %s", more, strings.Join(lines[more:], "; "))
+		return fmt.Sprintf("… (%d more before these); %s", more, strings.Join(lines[more:], "; "))
 	}
 	return strings.Join(lines, "; ")
 }

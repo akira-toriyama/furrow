@@ -615,7 +615,7 @@ func gitSaid(err error) (command, said string) {
 }
 
 // namesStash reports whether a failed sync's error tells of the stash itself:
-// it lists the entries in details.pending_stash (sync-stash-stranded,
+// its message names an entry, beside details.pending_stash (sync-stash-stranded,
 // sync-unmerged, a sync-conflict whose abort left some).
 func namesStash(err error) bool {
 	var fe *core.Error
@@ -623,7 +623,7 @@ func namesStash(err error) bool {
 		return false
 	}
 	m, ok := fe.Details.(map[string]any)
-	return ok && m["pending_stash"] != nil
+	return ok && m["pending_stash"] != nil && strings.Contains(fe.Msg, "stash@{")
 }
 
 // stashWarning is the stderr warning of a sync that found autostash entries in

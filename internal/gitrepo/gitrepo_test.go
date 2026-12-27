@@ -498,7 +498,7 @@ func TestPushSaysWhyAHookRefused(t *testing.T) {
 		},
 		"on stdout, at length": {
 			hook: "for n in 1 2 3 4 5; do echo \"epic-required: t-$n\"; done",
-			want: "… (2 more in details.stderr); epic-required: t-3; epic-required: t-4; epic-required: t-5",
+			want: "… (2 more before these); epic-required: t-3; epic-required: t-4; epic-required: t-5",
 			all:  []string{"epic-required: t-1\nepic-required: t-2\n"},
 		},
 		"on both, in the order written": {
@@ -539,7 +539,7 @@ func TestPushSaysWhyAHookRefused(t *testing.T) {
 			if m["command"] != CommandPush || !strings.HasSuffix(said, closing) {
 				t.Errorf("details = %#v; want the command and all that the push printed, down to git's closing line", fe.Details)
 			}
-			for _, part := range append(tc.all, strings.Split(strings.TrimPrefix(tc.want, "… (2 more in details.stderr); "), "; ")...) {
+			for _, part := range append(tc.all, strings.Split(strings.TrimPrefix(tc.want, "… (2 more before these); "), "; ")...) {
 				if !strings.Contains(said, part) {
 					t.Errorf("details.stderr lacks %q:\n%s", part, said)
 				}
