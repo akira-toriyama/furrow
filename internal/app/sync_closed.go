@@ -608,7 +608,7 @@ func closeRemedy(top string, ds []closeDispute, read, pullOnly bool) string {
 		var onward []string
 		for _, d := range ds {
 			if len(d.Local) > 0 && len(d.Carriers) > 0 {
-				onward = append(onward, strings.Join(d.Carriers, ", ")+" upstream carries on "+d.ID+"'s")
+				onward = append(onward, strings.Join(d.Carriers, ", ")+" upstream carries on "+d.ID+"'s series")
 			}
 		}
 		alarm := ""
@@ -666,7 +666,7 @@ func closeRemedy(top string, ds []closeDispute, read, pullOnly bool) string {
 //     upstream's stamp is no later (a merge keeps the first close). A later one
 //     is upstream's own work, a task it reopened and closed again.
 //     A third clone that had pulled the first close is told as well: no history
-//     says whose close it was.
+//     says whose close it was, so the line says only that the task is closed here.
 //
 // Best-effort, as mintedSince is: a read git cannot make says nothing.
 func (s *syncRun) noteSeriesGoingOn(start gitrepo.PullStart) {
@@ -674,7 +674,13 @@ func (s *syncRun) noteSeriesGoingOn(start gitrepo.PullStart) {
 		return
 	}
 	minted := mintedSince(s.ctx, s.r, s.spec, s.fork, start.Onto)
+	added := slices.Concat(slices.Collect(maps.Values(minted))...)
 	for _, id := range slices.Sorted(maps.Keys(minted)) {
+		// Not at the fork, so nothing below holds of it. A pull that catches up
+		// on a long series would ask git for each of its occurrences.
+		if slices.Contains(added, id) {
+			continue
+		}
 		mine, _ := taskAt(s.ctx, s.r, s.spec, start.Head, id)
 		if mine == nil || mine.Closed == nil {
 			continue
@@ -700,7 +706,7 @@ func (s *syncRun) noteSeriesGoingOn(start gitrepo.PullStart) {
 		found := "%s was closed in this checkout and upstream, and its series goes on: upstream's close minted %s, which " +
 			"still repeats, and this checkout holds no occurrence of its own. If this checkout's close was to end the series"
 		if was.Repeat == "" {
-			found = "%s was closed in this checkout, and a series goes on that upstream began on it: upstream's close minted " +
+			found = "%s is closed in this checkout, and a series goes on that upstream began on it: upstream's close minted " +
 				"%s, which still repeats. If that series is to end too"
 		}
 		s.a.note(found+" (--clear-repeat), end it there: `furrow set %s --clear-repeat` takes the rule off",

@@ -65,7 +65,7 @@ func TestCloseRemedyTakesUpstreamsShardOnlyWhereClosedIsDisputed(t *testing.T) {
 
 	// rm says that the series ends with the occurrence it deletes. The remedy
 	// names the task that carries it on, and only where there is one.
-	alarm := "(rm says that this ends the series, as it sees this checkout alone: t-up upstream carries on t-k3m9p's)"
+	alarm := "(rm says that this ends the series, as it sees this checkout alone: t-up upstream carries on t-k3m9p's series)"
 	if !strings.Contains(msg, alarm) {
 		t.Errorf("remedy for a fork lacks %q:\n%s", alarm, msg)
 	}

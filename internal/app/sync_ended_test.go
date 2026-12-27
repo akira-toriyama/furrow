@@ -323,7 +323,7 @@ func TestSyncSaysThatASeriesBegunUpstreamGoesOn(t *testing.T) {
 			}
 			assertSeriesNotes(t, seriesNotes(syncGoesOn(t, git, minting)), "", nil) // the series is this side's own
 			assertSeriesNotes(t, seriesNotes(syncGoesOn(t, git, ending)),
-				" was closed in this checkout, and a series goes on that upstream began on it", carrierOf)
+				" is closed in this checkout, and a series goes on that upstream began on it", carrierOf)
 			open := openCarriers(t, ending)
 			slices.Sort(open)
 			if want := slices.Sorted(maps.Values(carrierOf)); !slices.Equal(open, want) {
