@@ -312,7 +312,7 @@ func TestHelpStatesWhoWorksATask(t *testing.T) {
 	}{
 		{"next", []string{"is in that repo's next and in no other", "then the tasks assigned to this repo"}},
 		{"brief", []string{"the tasks of other repos that are assigned to this one, in any open lane", "next: assignee-repo <owner/repo>"}},
-		{"add", []string{"-r names where it belongs INSTEAD", "`assignee_repo` is set to", "--clear-assignee-repo"}},
+		{"add", []string{"-r names where it belongs INSTEAD", "`assignee_repo` is set to"}},
 	} {
 		help := strings.Join(strings.Fields(mustRun(t, c.cmd, "--help")), " ")
 		for _, w := range c.want {

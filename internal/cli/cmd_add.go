@@ -40,127 +40,64 @@ func newAddCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "add <title>...",
 		Short: "Add a task (or many with --batch)",
-		Long: "Add a task. The id is assigned automatically (frozen, never reused) and a\n" +
-			"bodies/<id>.md file is created, seeded with the title as a heading. It takes\n" +
-			"one title, or a file of task objects:\n" +
+		Long: "Add a task, or with --batch one for each line of a file.\n" +
 			"\n" +
 			"  furrow add \"<title>\" --lane ready -e <epic>\n" +
-			"  furrow add --batch plan.ndjson --json    # one JSON object per task\n" +
-			"\n" +
-			"The paragraphs go in this order: where the task belongs, its epic, its body,\n" +
-			"its meta, its estimates and place; the bulk form, --batch; then the dates,\n" +
-			"due, start and repeat.\n" +
-			"\n" +
-			"Where a task belongs: with no -r it belongs to the board repo (the repo of the\n" +
-			"checkout the add runs in; `furrow board` prints it as the scope), and with no\n" +
-			"board repo it is a draft, which stderr says when neither --draft nor a scope\n" +
-			"declared as `repo = \"\"` asked for one. -r names where it belongs INSTEAD: the\n" +
-			"board repo is not added to the repos -r names. A task filed for another repo\n" +
-			"this way is delegated to the board repo — `assignee_repo` is set to it, a\n" +
-			"stderr note says so — so a `next` scoped to this checkout's repo still lists\n" +
-			"what was filed here, whichever repo it belongs to. Name the board repo among\n" +
-			"the -r values and the task belongs to it too, with no assignee repo.\n" +
-			"--assignee-repo <repo> names the repo that works the task yourself (resolved\n" +
-			"as -r is; it need not be one of the task's repos) and replaces that\n" +
-			"derivation: `-r <repo> --assignee-repo <repo>` files a wish for another repo\n" +
-			"to act on, in that repo's `next` and not in this one's.\n" +
-			"`furrow set <id> --clear-assignee-repo` removes an assignee repo afterwards.\n" +
-			"\n" +
-			"Epic: an -e/--epic miss is exit 2 (epic-not-found, with the nearest few\n" +
-			"epics in candidates when the board has any), and a task's id is a miss also\n" +
-			"when an epic's title quotes it. A bare add (no -e) files under the active\n" +
-			"epic that is using the scope's repo (its `slot_repos`, `furrow epic --help`),\n" +
-			"and says so on stderr. When none is, it files under the board's only active\n" +
-			"epic while that one uses no repo: a new epic's first task, whatever its\n" +
-			"repo, and the next task of a finished epic when they share a repo (its\n" +
-			"`repos`). With two candidates, or none, the task is unfiled.\n" +
-			"--unfiled creates the task in no epic, also where a bare add would\n" +
-			"inherit one. Leaving a task unfiled is legal; a board that sets\n" +
-			"[lint].epic_required gets lint's epic-required error for an open one.\n" +
-			"\n" +
-			"Body: --body is the markdown ITSELF (`-` reads stdin); --body-file <path>\n" +
-			"reads it from a file, and an empty body is exit 2 from either. A one-line\n" +
-			"--body naming an existing file is exit 2 with the spellings that work in\n" +
-			"candidates — never a task whose body is the path.\n" +
-			"\n" +
-			"Meta: --meta key=value writes one of the board's own items, a key config.toml\n" +
-			"defines in a [meta.<key>] table, with a value of its type (`furrow set\n" +
-			"--help`). A key it does not define is exit 2, and nothing is created.\n" +
-			"\n" +
-			"Estimates and place: --value and --effort are whole numbers from 1 to 5; leave\n" +
-			"one out to record no estimate. A task goes to the end of its lane unless\n" +
-			"--priority gives its place, a whole number from -1000000000 to 1000000000. A\n" +
-			"number outside its range is exit 2 and creates nothing, in a --batch line too.\n" +
-			"\n" +
-			"With --batch <file|->, read NDJSON — one JSON object per line, one task each —\n" +
-			"and create them all in a single write with per-task fields: title (required),\n" +
-			"lane, priority, value, effort, labels, repos, draft, assignee_repo, epic,\n" +
-			"unfiled (true = no epic, on purpose), deps, refs, body, checklist, start, due,\n" +
-			"repeat, follows (the epic whose day start and due follow), meta (an object of\n" +
-			"the board's own items, each value JSON of its key's type) and key. An unknown\n" +
-			"field is exit 2 with the vocabulary in candidates; a field written twice on a\n" +
-			"line, one of the wrong type and an empty string are exit 2 too. The shared\n" +
-			"flags are the defaults: a scalar field on the line replaces the flag's value,\n" +
-			"a list field (labels, repos, deps, refs, checklist) unions with it, and a\n" +
-			"meta key replaces the same key of --meta. A\n" +
-			"checklist entry is a string (an unticked item) or the shard's own item object\n" +
-			"{\"text\": \"...\", \"done\": true}, so a board exported with its ticks reads\n" +
-			"back with them; a key the object does not have is exit 2, like an unknown\n" +
-			"field.\n" +
-			"\n" +
-			"Keys in a batch: `key` names the line INSIDE the batch only: a dep may cite\n" +
-			"another line's key instead of an id, and a [[key]] in a title, body, or\n" +
-			"checklist item becomes [[id]] once ids are minted — so an epic with a\n" +
-			"dependency graph is written in one file, in any order, with no id known in\n" +
-			"advance. Keys never reach the board; --json echoes each task's key beside it\n" +
-			"(null for none), which is how a caller learns the ids. A duplicate key, a key\n" +
-			"that is an existing id, a dep naming neither an id nor a key, or a dep cycle\n" +
-			"inside the batch is exit 2 and writes nothing.\n" +
-			"\n" +
-			"Due: --due is the deadline, the instant to finish by: `2026-08-04` (that WHOLE\n" +
-			"day — it binds 23:59:59 in the board's calendar, so the day never starts out\n" +
-			"overdue), `2026-08-04T10:30` in that calendar (a clock a DST change skips\n" +
-			"lands the gap's width later, and one it repeats is its first pass), an RFC3339\n" +
-			"instant, or a signed offset such as `+1d`.\n" +
-			"\n" +
-			"Start: --start is the instant before which the task is not to be started — a\n" +
-			"date you set, never a record of when work began — in the same spellings, a\n" +
-			"bare day binding the FIRST instant of that day. Until then `next` leaves the\n" +
-			"task out and it is not is:actionable, except in a lane [start].ignore_lanes\n" +
-			"names; nothing stops you starting it by hand. A --start later than --due is\n" +
-			"exit 2, the same instant for both is not. Use it for work a calendar day\n" +
-			"holds back; for work another task holds back use --dep, which needs no\n" +
-			"re-dating when that one ends early or late.\n" +
-			"\n" +
-			"Repeat: --repeat makes the task RECUR: a short spelling (daily, every <n>\n" +
-			"days, weekly, weekly on <days>, every <n> weeks on <days>, monthly, monthly on\n" +
-			"<day-of-month>, monthly on last, monthly on <nth> <weekday>, monthly on last\n" +
-			"<weekday>, every <n> months on <day-of-month>, yearly, every <n> years),\n" +
-			"optionally ending in `until <date>` or `for <n> times` (never both), or a raw\n" +
-			"RFC 5545 RRULE line — minus a DTSTART, which is exit 2 in either spelling: the\n" +
-			"series counts from --due, or from --start when the task has no due, so\n" +
-			"--repeat requires one of them, and that first date becomes the immovable\n" +
-			"series anchor. In a raw line an UNTIL that is a bare date (`UNTIL=20270108`)\n" +
-			"takes in that whole day, as `until 2027-01-08` does; one with a clock is UTC,\n" +
-			"Z or not; and a part written twice is exit 2. With a due and a start both,\n" +
-			"each next occurrence keeps the days between the two (`furrow done --help`).\n" +
-			"The anchor need not land on the rule: an off-lattice one is a live occurrence\n" +
-			"OUTSIDE the series (`--due <a Friday> --repeat 'weekly on mon for 3 times'` is\n" +
-			"four tasks), and a stderr note names the rule's own first date. A day past 28\n" +
-			"SKIPS the months that lack it (`monthly on last` always lands), as does a 5th\n" +
-			"weekday (`monthly on last fri` always lands), and February 29 skips the years\n" +
-			"that lack one, as day 366 and week 53 do in a raw line. Each, counted from\n" +
-			"either end, says so at bind time, and --json carries the same messages in\n" +
-			"`repeat_warnings` beside the created task ([] when there are none). Only a\n" +
-			"close advances a series — see `furrow done --help`.",
-		Example: "  furrow add \"Wire up the config loader\"\n" +
-			"  furrow add \"Fix flaky sync test\" --lane ready -l bug --value 4 --effort 2\n" +
-			"  furrow add \"Cross-repo epic\" -r akira-toriyama/furrow -r akira-toriyama/cifail\n" +
-			"  furrow add \"Expose the exit code\" -r owner/lib --assignee-repo owner/lib   # owner/lib works it\n" +
-			"  furrow add \"File the report\" --due 2026-08-04T10:30\n" +
-			"  furrow add \"Post the New Year cards\" --lane ready --start 2026-12-30 --due 2026-12-31\n" +
+			"  furrow add \"Fix the flaky sync test\" -l bug --value 4 --effort 2\n" +
 			"  furrow add \"Design the cache\" --body-file notes.md\n" +
-			"  furrow add --batch plan.ndjson -e travel --json   # per-task fields, keys for deps and [[links]]",
+			"  furrow add \"File the report\" --due 2026-08-04T10:30\n" +
+			"  furrow add \"Water the plants\" --due 2026-08-03 --repeat 'weekly on mon,thu'\n" +
+			"  furrow add \"Expose the exit code\" -r owner/lib --assignee-repo owner/lib\n" +
+			"  furrow add --batch plan.ndjson --json   # many tasks in one write\n" +
+			"\n" +
+			"--json is the created task, or with --batch an array of them. A value that is\n" +
+			"refused is exit 2, and nothing is created.\n" +
+			"\n" +
+			"Repo: with no -r the task belongs to the board repo (the `scope` of `furrow\n" +
+			"board`), and with no board repo it is a draft, which belongs to none. -r names\n" +
+			"where it belongs INSTEAD. When that leaves the board repo out, the task is\n" +
+			"delegated to it: `assignee_repo` is set to the board repo, so `furrow next`\n" +
+			"here still lists the task. --assignee-repo names another repo to work it.\n" +
+			"`-r <repo> --assignee-repo <repo>` files a wish for another repo to act on, in\n" +
+			"that repo's `next` and not in this one's.\n" +
+			"\n" +
+			"Epic: with no -e the task goes to the one active epic that uses the board\n" +
+			"repo, or else to the board's only active epic, while that uses no repo or when\n" +
+			"there is no board repo. stderr names the epic. With none or several, the task\n" +
+			"is in no epic, as with --unfiled.\n" +
+			"\n" +
+			"Dates: --due is the deadline. --start is the date before which `furrow next`\n" +
+			"leaves the task out; for work that another task holds back, use --dep. A bare\n" +
+			"date is a whole day: a due is its last instant, and a start its first. A date\n" +
+			"without a zone is read in the board's [due].timezone.\n" +
+			"\n" +
+			"Repeat: closing the task writes its next occurrence (`furrow done --help`). The\n" +
+			"rule is a raw RFC 5545 RRULE line without a DTSTART, or one of these, which may\n" +
+			"end in `until <date>` or `for <n> times`:\n" +
+			"  daily, every <n> days\n" +
+			"  weekly, weekly on <days>, every <n> weeks on <days>\n" +
+			"  monthly, monthly on <day-of-month>, monthly on last,\n" +
+			"  monthly on <nth> <weekday>, monthly on last <weekday>,\n" +
+			"  every <n> months on <day-of-month>\n" +
+			"  yearly, every <n> years\n" +
+			"The series counts from the due, or from the start when there is no due, so give\n" +
+			"the date of the first occurrence. A date that the rule does not land on is one\n" +
+			"occurrence more, ahead of the series. A note on stderr, also in\n" +
+			"`repeat_warnings`, says so, and so does one when the rule skips months or years.\n" +
+			"\n" +
+			"--batch <file|-> reads NDJSON, one JSON object a line, and creates all the tasks\n" +
+			"in one write or none. A line has per-task fields: title (required), lane,\n" +
+			"priority, value, effort, labels, repos, draft, assignee_repo, epic, unfiled\n" +
+			"(true = no epic), deps, refs, body, checklist, start, due, repeat, follows, meta\n" +
+			"(an object) and key. An unknown field is exit 2.\n" +
+			"- The flags beside --batch are the defaults. A field on the line replaces the\n" +
+			"  flag's value, but a list (labels, repos, deps, refs, checklist) and meta add\n" +
+			"  to it.\n" +
+			"- A checklist entry is a string, or {\"text\": \"...\", \"done\": true} for a ticked\n" +
+			"  item.\n" +
+			"- `key` names the line inside the batch: deps may cite the key of any other\n" +
+			"  line, and a [[key]] in a title, a body or a checklist item becomes [[id]].\n" +
+			"  --json has each task's `key` beside its id, null for none.",
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// The board lock is taken once stdin is read to its end — the body
@@ -238,27 +175,27 @@ func newAddCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&lane, "lane", "", "lane (default: config lanes.default)")
-	cmd.Flags().IntVarP(&priority, "priority", "p", 0, "explicit priority, -1000000000..1000000000 (default: append in lane; a value already held in the lane is disclosed in a note)")
-	cmd.Flags().IntVar(&value, "value", 0, "coarse 1..5 value estimate (omit to leave unset)")
-	cmd.Flags().IntVar(&effort, "effort", 0, "coarse 1..5 effort estimate (omit to leave unset)")
+	cmd.Flags().IntVarP(&priority, "priority", "p", 0, "place in the lane, -1000000000..1000000000 (default: the end)")
+	cmd.Flags().IntVar(&value, "value", 0, "coarse 1..5 value estimate")
+	cmd.Flags().IntVar(&effort, "effort", 0, "coarse 1..5 effort estimate")
 	cmd.Flags().StringSliceVarP(&labels, "label", "l", nil, "label (repeatable; comma-separated)")
-	cmd.Flags().StringSliceVarP(&repos, "repo", "r", nil, "repo the task belongs to (owner/repo, or a unique short name; repeatable; comma-separated; default: the board repo, which -r replaces)")
-	cmd.Flags().BoolVar(&draft, "draft", false, "create as a draft (no repo attached; suppresses the board repo); conflicts with -r")
+	cmd.Flags().StringSliceVarP(&repos, "repo", "r", nil, "repo the task belongs to (owner/repo or a unique short name; repeatable; comma-separated; default: the board repo)")
+	cmd.Flags().BoolVar(&draft, "draft", false, "create as a draft, in no repo; conflicts with -r")
 	cmd.Flags().StringVar(&assignee, "assignee-repo", "", "name the one repo that works the task (owner/repo or a unique short name; it need not be one of the task's repos)")
-	cmd.Flags().StringVarP(&epicRef, "epic", "e", "", "epic to file this task under (id, unique id prefix, or unique title substring; default: the scope's single active epic)")
-	cmd.Flags().BoolVar(&unfiled, "unfiled", false, "create in no epic (suppresses the active-epic inheritance); conflicts with -e")
+	cmd.Flags().StringVarP(&epicRef, "epic", "e", "", "epic to file the task under (id, unique id prefix, or unique title substring; default: the active epic)")
+	cmd.Flags().BoolVar(&unfiled, "unfiled", false, "create in no epic; conflicts with -e")
 	cmd.MarkFlagsMutuallyExclusive("epic", "unfiled")
-	cmd.Flags().StringVar(&start, "start", "", "do not start this before a date: 2026-12-30 (from the first instant of that day), 2026-12-30T10:30, an RFC3339 instant, or an offset like +1d; next leaves the task out until then")
-	cmd.Flags().StringVar(&due, "due", "", "the deadline, to finish this by: 2026-08-04 (that whole day), 2026-08-04T10:30, an RFC3339 instant, or an offset like +1d")
-	cmd.Flags().StringVar(&repeatSpec, "repeat", "", "recur when closed: daily | every 2 weeks on mon,thu | monthly on last fri | ... (needs --due or --start; a raw RRULE line also works, minus a DTSTART — the series counts from --due, or from --start when there is no due)")
-	cmd.Flags().StringVar(&followsRef, "follows", "", "make the task's dates follow this epic's day (the epic must carry one; needs --due or --start, refused beside --repeat): when the day moves, so do they")
+	cmd.Flags().StringVar(&start, "start", "", "the date before which the task is not to be started, spelled as --due is")
+	cmd.Flags().StringVar(&due, "due", "", "the deadline: 2026-08-04 (that whole day), 2026-08-04T10:30, an RFC3339 instant, or an offset like +1d")
+	cmd.Flags().StringVar(&repeatSpec, "repeat", "", "recur when closed: daily | every 2 weeks on mon,thu | monthly on last fri | ... (needs --due or --start)")
+	cmd.Flags().StringVar(&followsRef, "follows", "", "make the task's dates move with this epic's day (needs --due or --start; conflicts with --repeat)")
 	cmd.MarkFlagsMutuallyExclusive("follows", "repeat")
 	cmd.Flags().StringSliceVar(&deps, "dep", nil, "dependency task id (repeatable; comma-separated)")
 	cmd.Flags().StringArrayVar(&refs, "ref", nil, "reference (file:line or URL; verbatim; repeatable)")
 	body.register(cmd, "initial body markdown itself, never a path ('-' reads stdin; default: a heading from the title)")
 	cmd.Flags().StringArrayVar(&checks, "check", nil, "seed an unchecked checklist item (repeatable; text verbatim)")
 	cmd.Flags().StringArrayVar(&meta, "meta", nil, metaFlagUsage)
-	cmd.Flags().StringVar(&batch, "batch", "", "read NDJSON (one task object per line; '-' = stdin) with per-task fields and batch-local keys for deps and [[links]]; create all in one write")
+	cmd.Flags().StringVar(&batch, "batch", "", "read NDJSON, one task object per line ('-' reads stdin), and create them all in one write")
 	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
 		// --batch brings the titles itself, so beside it an unknown flag is
 		// never one.
@@ -385,109 +322,61 @@ func newEditCmd() *cobra.Command {
 	var replace string
 	cmd := &cobra.Command{
 		Use:   "edit <id>",
-		Short: "Edit a task's or epic's markdown body in $EDITOR, or replace it, or one --section of it, with --body, or strings in it with --replace",
-		Long: "Open bodies/<id>.md in an editor: $FURROW_EDITOR, else $VISUAL, else $EDITOR,\n" +
-			"else vi. In a non-interactive context (no TTY) it prints the absolute body\n" +
-			"path instead of launching an editor, so an agent can edit the file directly.\n" +
-			"Either way that is a hand edit: `updated` does not advance.\n\n" +
-			"--body \"<markdown>\" skips the editor entirely: it REPLACES the whole body\n" +
-			"AND stamps the entity's `updated`, in one command — the non-interactive\n" +
-			"edit. Pass `-` to read the new body from stdin (the shared `-`=stdin\n" +
-			"convention; `add --body`, `note`, and `done --note` honor it too), or\n" +
-			"--body-file <path> to read it from a file. --body is never a path: a\n" +
-			"one-line value naming an existing file is exit 2 with both spellings in\n" +
-			"candidates, not a body that says only the path. An\n" +
-			"empty replacement is exit 2, never a silent clear. A replacement equal to\n" +
-			"the stored body (after trailing newlines collapse to one) writes nothing\n" +
-			"and leaves `updated` alone — writing back an unchanged editor buffer\n" +
-			"resets no staleness clock; the line reads `unchanged <id>`, and --json\n" +
-			"omits `replaced_bytes` (when present, the bytes written). Unlike a\n" +
-			"direct file edit, which leaves `updated` stale, --body keeps the\n" +
-			"staleness signals (revisit, lint's reconcile-gap) honest — prefer\n" +
-			"`furrow note <id>` when you mean to APPEND a progress paragraph rather\n" +
-			"than rewrite.\n\n" +
-			"--section <heading> makes the replacement one section's instead of the\n" +
-			"whole body's: the section `furrow show <id> --section <heading>` prints,\n" +
-			"named as that flag takes it (the heading's text, or `## text` for that\n" +
-			"level alone; the heading that says exactly that, else the one that begins\n" +
-			"so). The replacement is that one section, with or without its heading. When\n" +
-			"its first line is a heading of the section's level, the heading is replaced\n" +
-			"too: what `show --section` printed goes back as it came, and a heading can\n" +
-			"be reworded. Any other first line keeps the heading and replaces what is\n" +
-			"under it, the sections below it included. The other lines are written as\n" +
-			"they are, except that a heading at or above the section's level is exit 2,\n" +
-			"as is a first line above it and a code fence or an HTML comment left open\n" +
-			"ahead of a later heading: the section written would not end where the\n" +
-			"replacement does. A replacement that leaves the body a heading it already\n" +
-			"holds, a second time, is exit 2 too, as section-ambiguous with that heading\n" +
-			"in candidates: no --section could name either one after it. To add a\n" +
-			"section after this one, `furrow note <id> --section <heading>` with the new\n" +
-			"heading as the first line. Nothing outside the section changes by a\n" +
-			"byte; inside it, one blank line sets the replacement off from a kept heading\n" +
-			"and from the heading that follows. A section is never made by naming it: a\n" +
-			"heading the body does not have (kind section-not-found) or has several of\n" +
-			"(section-ambiguous) is exit 2 with the headings in candidates, and nothing\n" +
-			"is written. The line reads `edited <id> in ## <heading>`, and --json carries\n" +
-			"`section`, the heading as the body now holds it — read it, since a text that\n" +
-			"only begins a heading may reach another than you meant — beside\n" +
-			"`replaced_bytes`, which then counts the section's bytes as `show --outline`\n" +
-			"does. A section that already reads so writes nothing, as a whole body does.\n\n" +
-			"--replace <file|-> changes strings in the body and leaves every other byte of\n" +
-			"it: the edit for one sentence, or one row of a table. The input is NDJSON,\n" +
-			"{\"old\": \"<text>\", \"new\": \"<text>\"} a line, read as strictly as `add --batch`\n" +
-			"reads its own. In a text a line break is written \\n, a double quote \\\" and a\n" +
-			"backslash \\\\, as JSON has it; an empty `new` takes the text out. The\n" +
-			"replacements are made in line order, each in the body the ones before it\n" +
-			"left, and `old` must be there in exactly one place, white space included.\n" +
-			"When one of them cannot be made none is: exit 2, nothing is written, and\n" +
-			"`details` {replacement, old_matches, new_matches} says which one it was,\n" +
-			"counted from 1, and in how many places its two texts are. With `old` in\n" +
-			"several places, add the text around the one you mean to both. A replacement\n" +
-			"that is in the body already is refused too, so a command whose answer was\n" +
-			"lost can be run again. Read the body before that when a line changes what an\n" +
-			"earlier line wrote, or `new` and the text beside it read `old` again: such a\n" +
-			"replacement may be made twice. The body is read and written in one turn: what\n" +
-			"others wrote to it stays, and --expect-updated is not needed. A task's\n" +
-			"`# title` line is not changed this way but by `furrow set <id> --title`, and\n" +
-			"an epic's, while it reads the title, by `furrow epic set <id> --title`.\n" +
-			"--json carries `replacements`, how many were made, unless the body reads\n" +
-			"as it did.\n\n" +
-			"A new body or section carries only what its author read, so whatever anyone\n" +
-			"wrote there after that read is gone once it lands. --expect-updated\n" +
-			"<updated> stops that: pass the `updated` that `furrow show <id> --json`\n" +
-			"gave with the body you rewrote, and a task or epic written since then is\n" +
-			"refused — exit 2, kind `stale-read`, `details` {expected, actual}, and\n" +
-			"nothing is written, neither the body nor `updated`. The way on is to read\n" +
-			"it again (`furrow show <id> --json`), redo the edit on that body, and pass\n" +
-			"its `updated`. An edit that would change nothing is not refused, so one that\n" +
-			"landed can be sent again as it was. Instants are compared, so any zone's\n" +
-			"spelling of the stamp matches. The flag sees what moves `updated` and\n" +
-			"nothing else: a write in the same second as the stamp (it has one-second\n" +
-			"resolution), a hand edit of the body file, and the [[id]] links `rm --force`\n" +
-			"rewrites in a body are not seen. Without the flag the replacement lands whatever\n" +
-			"happened in between. Only this write takes the flag: no other write\n" +
-			"undoes what another writer made.\n\n" +
-			"The flag compares with this checkout's copy of the board. What another\n" +
-			"clone wrote and this one has not pulled is not seen: the replacement\n" +
-			"lands here, and the `furrow sync` where the two writes meet merges the\n" +
-			"bodies line by line and keeps both sides' lines (the `merge=union` that\n" +
-			"`furrow init` sets for bodies). Nothing is lost, and a section both\n" +
-			"rewrote then holds both versions. So run `furrow sync` before the read,\n" +
-			"and read the body again after the sync that follows the write.\n\n" +
-			"<id> may name a TASK or an EPIC — both entities' prose lives in the one\n" +
-			"bodies/ directory, so this is the same file either way; store membership\n" +
-			"routes it, never the id's prefix. A task id the board does not hold is exit 1\n" +
-			"(kind not-found), also when an epic's title quotes it.",
-		Example: "  furrow edit t-k3m9p\n" +
-			"  furrow edit t-k3m9p --body-file plan.md    # replace the body from a file\n" +
-			"  ridge-editor-save | furrow edit t-k3m9p --body -   # replace from stdin\n" +
-			"  furrow edit t-k3m9p --body-file plan.md --expect-updated 2026-12-15T07:02:09Z   # refused if written since that read\n" +
-			"  furrow show t-k3m9p --section Plan > plan.md    # one section: read it, edit the file,\n" +
+		Short: "Edit the body of a task or an epic: the whole, one section, or some strings",
+		Long: "Edit the body of a task or an epic: the whole, one section, or some strings.\n" +
+			"\n" +
+			"  furrow edit t-k3m9p --body-file plan.md         # replace the whole body\n" +
+			"  furrow show t-k3m9p --section Plan > plan.md    # read one section, edit it,\n" +
 			"  furrow edit t-k3m9p --section Plan --body-file plan.md   # and write it back\n" +
-			"  furrow edit t-k3m9p --replace - <<'EOF'    # quote EOF, or the shell reads $ and ` in the text\n" +
+			"  furrow edit t-k3m9p                             # open it in an editor\n" +
+			"  furrow edit t-k3m9p --replace - <<'EOF'    # quote EOF, else $ and ` expand\n" +
 			"  {\"old\": \"| port | open |\", \"new\": \"| port | closed |\"}\n" +
 			"  {\"old\": \"Next: measure.\\n\", \"new\": \"Next: write it up.\\n\\nMeasured twice.\\n\"}\n" +
-			"  EOF",
+			"  EOF\n" +
+			"\n" +
+			"To add a paragraph, use `furrow note <id>`, which leaves the rest as it is.\n" +
+			"\n" +
+			"--body is the markdown itself, --body-file is a file that holds it, and `-`\n" +
+			"reads stdin for either. The write advances `updated`. A body that reads so\n" +
+			"already is not written: the line says `unchanged <id>`, and --json leaves out\n" +
+			"`replaced_bytes`, the bytes written.\n" +
+			"\n" +
+			"--section <heading> replaces one section, with the ones below it: what\n" +
+			"`furrow show <id> --section <heading>` prints. The new text may open with the\n" +
+			"section's heading, reworded or not. Without one, the heading stays. A heading\n" +
+			"that the body does not have (kind section-not-found) or has several times\n" +
+			"(section-ambiguous) is exit 2, with the headings in candidates. The start of a\n" +
+			"heading will do, so read which one it reached: `edited <id> in ## <heading>`, or\n" +
+			"`section` in JSON.\n" +
+			"\n" +
+			"--replace <file|-> leaves every other byte of the body. It reads NDJSON, one\n" +
+			"{\"old\": \"<text>\", \"new\": \"<text>\"} a line, with a line break as \\n and a\n" +
+			"backslash as \\\\. An empty `new` takes the text out. The replacements are made\n" +
+			"in line order, and each `old` has to be in exactly one place of the body as it\n" +
+			"then stands. When one cannot be made, none is: exit 2, and the message says\n" +
+			"which and why. One that is in the body already is refused as a rule, but not\n" +
+			"always: after a lost answer, read the body before you run it again. --json has\n" +
+			"`replacements`, how many were made.\n" +
+			"\n" +
+			"--expect-updated: a new body or section takes out what others wrote there after\n" +
+			"you read it. Pass the `updated` that `furrow show <id> --json` gave with the\n" +
+			"body, and a task or epic written since is refused: exit 2, kind `stale-read`,\n" +
+			"nothing written. It does not see a hand edit of the body file, or a write in the\n" +
+			"same second. --replace reads the body as it writes, so it does not need the\n" +
+			"flag. No other command undoes what another writer made, so none takes it.\n" +
+			"\n" +
+			"Another clone's write is not seen until `furrow sync` brings it here. The sync\n" +
+			"where the two writes meet merges the body line by line and keeps both sides'\n" +
+			"lines, so a section that both rewrote then holds both versions. Run `furrow\n" +
+			"sync` before the read, and read the body again after the sync that follows the\n" +
+			"write.\n" +
+			"\n" +
+			"With no flag, the body opens in $FURROW_EDITOR, else $VISUAL, $EDITOR or vi.\n" +
+			"Without a terminal, the command prints the path of bodies/<id>.md for you to\n" +
+			"edit. Both are hand edits, which leave `updated` as it was.\n" +
+			"\n" +
+			"An unknown id is exit 1 (kind not-found), and an unknown epic id is exit 2\n" +
+			"(epic-not-found).",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 1 {
 				// `-` after the id is note's way to say stdin, and an unquoted
@@ -556,9 +445,9 @@ func newEditCmd() *cobra.Command {
 			return nil
 		},
 	}
-	body.register(cmd, "replace the WHOLE body, or the one --section, with this markdown itself, never a path, and advance updated unless it equals what is stored ('-' reads stdin); empty is exit 2")
-	section.register(cmd, "replace only the section under this heading, or the one that begins so, with --body / --body-file (none or several = exit 2 + candidates, nothing written)")
-	cmd.Flags().StringVar(&replace, "replace", "", "make the replacements this NDJSON file holds, one {\"old\", \"new\"} object a line ('-' reads stdin); the body must hold each old text in exactly one place, or nothing is written (exit 2)")
+	body.register(cmd, "the new body, or the new --section, as the markdown itself ('-' reads stdin)")
+	section.register(cmd, "replace only the section under this heading, or the one that begins so, with --body or --body-file")
+	cmd.Flags().StringVar(&replace, "replace", "", "change strings in the body: an NDJSON file, one {\"old\", \"new\"} object a line ('-' reads stdin)")
 	addExpectUpdatedFlag(cmd)
 	return cmd
 }

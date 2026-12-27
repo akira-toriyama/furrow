@@ -32,7 +32,7 @@ const expectUpdatedFlag = "expect-updated"
 // whose write replaces what another writer made).
 func addExpectUpdatedFlag(cmd *cobra.Command) {
 	cmd.Flags().String(expectUpdatedFlag, "",
-		"the updated stamp from the read this body was written from (RFC3339); when the task or epic was written since, the replacement is refused (stale-read, exit 2) and nothing is written")
+		"refuse the replacement (stale-read) unless the task or epic still has this updated stamp, the one you read")
 }
 
 // expectUpdatedArg reads --expect-updated off cmd: nil when the caller didn't

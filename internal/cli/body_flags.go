@@ -21,7 +21,7 @@ type bodyFlags struct {
 
 func (b *bodyFlags) register(cmd *cobra.Command, bodyUsage string) {
 	cmd.Flags().StringVar(&b.body, "body", "", bodyUsage)
-	cmd.Flags().StringVar(&b.file, "body-file", "", "read the body markdown from this file ('-' reads stdin); --body takes the markdown itself, never a path")
+	cmd.Flags().StringVar(&b.file, "body-file", "", "read the body markdown from this file ('-' reads stdin)")
 	cmd.MarkFlagsMutuallyExclusive("body", "body-file")
 }
 
