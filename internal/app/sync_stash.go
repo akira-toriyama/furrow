@@ -96,6 +96,12 @@ func stashSummary(entries []StashEntry) string {
 // a copy, except of a file it writes no markers into (a binary one): that one
 // has nothing of the change, and a drop would lose it. Only this pull's entry
 // is named: any other may be the only place its changes are in.
+//
+// A file one side removed has no markers either, and not both versions to take
+// one of: `git checkout <entry> -- <path>` finds no file that was removed here,
+// and `git checkout HEAD -- <path>` none that HEAD removed, and the message
+// named both for every file (t-w2zk). Those are named apart, with the `git rm`
+// and the `git add` that do go through.
 func (s *syncRun) strandedInTree() string {
 	ctx, r := context.WithoutCancel(s.ctx), s.r
 	unmerged := r.ConflictedPaths(ctx)
@@ -108,12 +114,44 @@ func (s *syncRun) strandedInTree() string {
 		entry = core.ShellQuote(mine[0].Ref)
 	}
 	git := "`git -C " + core.ShellQuote(r.Toplevel())
+	// HEAD's side and the stash's, for each path: a path git does not tell of
+	// is taken for one that both sides have.
+	sides := r.UnmergedSides(ctx)
+	var both, removedHere, removedInHead []string
+	for _, p := range unmerged {
+		switch side, known := sides[p]; {
+		case known && !side.Theirs:
+			removedHere = append(removedHere, p)
+		case known && !side.Ours:
+			removedInHead = append(removedInHead, p)
+		default:
+			both = append(both, p)
+		}
+	}
+	var steps []string
+	if len(both) > 0 {
+		in := ""
+		if len(both) < len(unmerged) {
+			in = " in " + strings.Join(both, ", ")
+		}
+		steps = append(steps, fmt.Sprintf("Resolve the conflict markers%s and %s add` each file; %s checkout HEAD -- <path>` "+
+			"discards your change to one, and %s checkout %s -- <path>` takes your version whole, which a file without markers "+
+			"(a binary one) has nothing of.", in, git, git, git, entry))
+	}
+	if len(removedHere) > 0 {
+		steps = append(steps, fmt.Sprintf("You had removed %s, which HEAD has changed since, and the working tree holds HEAD's "+
+			"version, with no markers: %s rm -- %s` takes your removal, and %s add -- <path>` keeps HEAD's version of a file instead.",
+			strings.Join(removedHere, ", "), git, shellWords(removedHere), git))
+	}
+	if len(removedInHead) > 0 {
+		steps = append(steps, fmt.Sprintf("You had changed %s, which HEAD has removed since, and the working tree holds your "+
+			"version, with no markers: %s add -- %s` keeps your version, and %s rm -- <path>` takes HEAD's removal of a file instead.",
+			strings.Join(removedInHead, ", "), git, shellWords(removedInHead), git))
+	}
 	return fmt.Sprintf("git could not put your uncommitted changes back: its re-apply stopped on a conflict, which is in the "+
 		"working tree now (%s), and the stash keeps the changes as they were: %s. `git stash pop` refuses over an unmerged file. "+
-		"Resolve the conflict markers and %s add` each file; %s checkout HEAD -- <path>` discards your change to one, and "+
-		"%s checkout %s -- <path>` takes your version whole, which a file without markers (a binary one) has nothing of. "+
-		"After that, drop the copy with %s stash drop %s`",
-		strings.Join(unmerged, ", "), stashSummary(mine), git, git, git, entry, git, entry)
+		"%s After that, drop the copy with %s stash drop %s`",
+		strings.Join(unmerged, ", "), stashSummary(mine), strings.Join(steps, " "), git, entry)
 }
 
 // ClearedRebase is SyncProgress.ClearedRebase: the commit the dead rebase had

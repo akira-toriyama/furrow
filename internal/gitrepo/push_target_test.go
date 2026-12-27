@@ -2,9 +2,11 @@ package gitrepo
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/gittest"
 )
 
@@ -162,5 +164,91 @@ func TestPushFallsBackToAPlainPush(t *testing.T) {
 	}
 	if got := strings.TrimSpace(gittest.RunGit(t, git, origin, "rev-parse", "main")); got == head {
 		t.Error("origin's main moved: the push went where the branch pulls from, and git sends it to the pushRemote")
+	}
+}
+
+// Under push.default=simple, git's default, a plain push from a branch named
+// unlike the one it pulls sends nothing and dies. No other place has anything
+// of such a branch, so the tracking ref answers for it (PushTargetFetched) and
+// a sync with nothing to send runs no push; one with something to send is told
+// the setting that changes it, where it got the first line of git's advice.
+// Each case is held against git's own answer, by --dry-run.
+func TestSimpleMismatchIsWhereGitRefusesToPush(t *testing.T) {
+	git := gittest.GitOrSkip(t)
+	other := func(t *testing.T, dir string) {
+		t.Helper()
+		elsewhere := t.TempDir()
+		gittest.RunGit(t, git, elsewhere, "init", "-q", "--bare", "-b", "main")
+		gittest.RunGit(t, git, dir, "remote", "add", "other", elsewhere)
+		gittest.RunGit(t, git, dir, "push", "-q", "other", "work:main")
+		gittest.RunGit(t, git, dir, "fetch", "-q", "other")
+	}
+	for _, tc := range []struct {
+		name     string
+		config   [][2]string
+		setup    func(t *testing.T, dir string)
+		branch   string
+		mismatch bool
+	}{
+		{name: "a branch named unlike its upstream", branch: "work", mismatch: true},
+		{name: "the same, with simple spelled out", branch: "work", config: [][2]string{{"push.default", "simple"}}, mismatch: true},
+		{name: "a branch named like its upstream", branch: "main"},
+		{name: "push.default=upstream", branch: "work", config: [][2]string{{"push.default", "upstream"}}},
+		{name: "push.default=current", branch: "work", config: [][2]string{{"push.default", "current"}}},
+		{name: "push.default=nothing", branch: "work", config: [][2]string{{"push.default", "nothing"}}},
+		{name: "a push refspec of the remote's", branch: "work", config: [][2]string{{"remote.origin.push", "refs/heads/work:refs/heads/main"}}},
+		{name: "a pushRemote", branch: "work", config: [][2]string{{"branch.work.pushRemote", "other"}}, setup: other},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, _ := pushClone(t, git)
+			if tc.branch != "main" {
+				gittest.RunGit(t, git, dir, "branch", "-m", "main", tc.branch)
+			}
+			if tc.setup != nil {
+				tc.setup(t, dir)
+			}
+			for _, kv := range tc.config {
+				gittest.RunGit(t, git, dir, "config", kv[0], kv[1])
+			}
+			ctx := context.Background()
+			r, err := Open(ctx, dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			remote, ref, mismatch := r.simpleMismatch(ctx, tc.branch)
+			if mismatch != tc.mismatch || mismatch && (remote != "origin" || ref != "main") {
+				t.Fatalf("simpleMismatch = %q, %q, %v; want %v, of main on origin", remote, ref, mismatch, tc.mismatch)
+			}
+			// git's own answer: it dies with these words for this reason alone.
+			_, stderr, dryErr := runGit(ctx, git, dir, "push", "--dry-run")
+			if died := dryErr != nil && strings.Contains(stderr, "The upstream branch of your current branch does not match"); died != tc.mismatch {
+				t.Fatalf("simpleMismatch = %v, and a plain push says (%v):\n%s", mismatch, dryErr, stderr)
+			}
+			if !tc.mismatch {
+				return
+			}
+
+			if err := r.Fetch(ctx, "origin", 0); err != nil {
+				t.Fatal(err)
+			}
+			if !r.PushTargetFetched(ctx, tc.branch) {
+				t.Error("PushTargetFetched = false; the upstream is the only place this branch can be compared with")
+			}
+			pushErr := r.Push(ctx, tc.branch, r.Head(ctx), 0)
+			fe := core.AsError(pushErr)
+			if !errors.Is(pushErr, ErrPushUnresolved) || fe == nil || fe.Kind != core.KindGitFailed || fe.Retryable {
+				t.Fatalf("push = %+v; want ErrPushUnresolved around a git-failed that is not retryable", pushErr)
+			}
+			for _, want := range []string{"nothing is pushed from branch work", "main on origin", "`git -C " + core.ShellQuote(r.Toplevel()) + " config push.default upstream`"} {
+				if !strings.Contains(fe.Msg, want) {
+					t.Errorf("the message lacks %q: %s", want, fe.Msg)
+				}
+			}
+			// The way on it names.
+			gittest.RunGit(t, git, dir, "config", "push.default", "upstream")
+			if err := r.Push(ctx, tc.branch, r.Head(ctx), 0); err != nil {
+				t.Errorf("push after the setting the message names: %v", err)
+			}
+		})
 	}
 }

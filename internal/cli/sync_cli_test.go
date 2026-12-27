@@ -191,9 +191,12 @@ func TestSyncRelaysPushHookStderr(t *testing.T) {
 	gitAt(boardRoot, "push", "-q", "-u", "origin", "main")
 	t.Setenv(app.EnvDir, filepath.Join(boardRoot, app.DirName))
 
+	// On both streams: a pre-push hook's stdout is git's own, and what a hook
+	// said there reached nobody (t-hqp5).
 	hook := filepath.Join(boardRoot, ".git", "hooks", "pre-push")
 	script := "#!/bin/sh\n" +
 		"echo 'error  epic-required: the new task is filed under no epic' >&2\n" +
+		"echo 'pre-push: the board has lint errors'\n" +
 		"echo 'escape hatch: git push --no-verify' >&2\n" +
 		"exit 1\n"
 	if err := os.WriteFile(hook, []byte(script), 0o755); err != nil {
@@ -206,21 +209,126 @@ func TestSyncRelaysPushHookStderr(t *testing.T) {
 	if fe == nil || fe.Kind != core.KindGitFailed {
 		t.Fatalf("sync = %+v, want kind git-failed", fe)
 	}
+	// The message was git's "failed to push some refs" alone.
+	if want := "git push: error  epic-required: the new task is filed under no epic; pre-push: the board has lint errors; escape hatch: git push --no-verify"; fe.Msg != want {
+		t.Errorf("message = %q\nwant      %q", fe.Msg, want)
+	}
 	m, ok := fe.Details.(map[string]any)
 	if !ok {
 		t.Fatalf("details = %#v, want a map carrying stderr", fe.Details)
 	}
-	if s, _ := m["stderr"].(string); !strings.Contains(s, "epic-required") {
-		t.Errorf("details.stderr %q should carry the hook's block reason", s)
+	said, _ := m["stderr"].(string)
+	if m["command"] != "git push" {
+		t.Errorf("details.command = %v, want git push", m["command"])
 	}
 
-	if !strings.Contains(relay, "note: git push said:") {
-		t.Errorf("stderr should introduce the relay, got:\n%s", relay)
+	if !strings.Contains(relay, "note: git push said:\n"+said+"\n") {
+		t.Errorf("stderr should introduce the relay and carry details.stderr whole, got:\n%s", relay)
 	}
-	for _, want := range []string{"epic-required", "--no-verify"} {
-		if !strings.Contains(relay, want) {
-			t.Errorf("stderr relay should carry %q, got:\n%s", want, relay)
+	for _, want := range []string{"epic-required", "the board has lint errors", "--no-verify"} {
+		if !strings.Contains(said, want) {
+			t.Errorf("details.stderr should carry %q, got:\n%s", want, said)
 		}
+	}
+}
+
+// A commit a hook of the repository refuses is relayed as a refused push is,
+// under the name of the command that printed it. The message was the first line
+// the hook printed and the rest reached nobody (t-hqp5). The lint line stays a
+// refused push's: the hook furrow ships is a pre-push one.
+func TestSyncRelaysWhatACommitHookSaid(t *testing.T) {
+	clone := initGitBoard(t)
+	hook := "#!/bin/sh\necho 'hook: checking...'\necho\necho 'bad message: needs ticket id'\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(clone, ".git", "hooks", "commit-msg"), []byte(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	id := addTask(t, "waits on a task nobody filed")
+	addDanglingDep(t, id, "t-zzzz")
+
+	for _, args := range [][]string{{"sync"}, {"--json", "sync"}} {
+		fe, stdout, relay := execCLI(t, "", args...)
+		if fe == nil || fe.Kind != core.KindGitFailed || fe.Retryable {
+			t.Fatalf("%v = %+v, want kind git-failed, not retryable", args, fe)
+		}
+		if want := "git commit: hook: checking...; bad message: needs ticket id"; fe.Msg != want {
+			t.Errorf("%v: message = %q\nwant      %q", args, fe.Msg, want)
+		}
+		said := "hook: checking...\n\nbad message: needs ticket id"
+		if m, _ := fe.Details.(map[string]any); m["command"] != "git commit" || m["stderr"] != said {
+			t.Errorf("%v: details = %#v; want the command and all the hook printed", args, fe.Details)
+		}
+		if relay != "note: git commit said:\n"+said+"\n" {
+			t.Errorf("%v: stderr = %q; want the relay of the commit alone", args, relay)
+		}
+		if strings.Contains(stdout, "lint") {
+			t.Errorf("%v: a refused commit counts no lint errors:\n%s", args, stdout)
+		}
+	}
+}
+
+// The stash warning is for a sync whose own result does not tell of the stash.
+// It was printed beside sync-stash-stranded and sync-unmerged too, where the
+// error names the same entries and the way out for where the changes are, and
+// there it said `git stash pop`, which git refuses over the conflict those two
+// leave (t-hqp5). It read "1 autostash entr(ies)".
+func TestSyncWarnsOfAStashItsErrorDoesNotName(t *testing.T) {
+	clone := initGitBoard(t)
+	git := gittest.GitOrSkip(t)
+	gitAt := func(dir string, args ...string) string { return gittest.RunGit(t, git, dir, args...) }
+	notes := filepath.Join(clone, "notes.md")
+	write := func(path, content string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A file outside the board, which another clone changes and this one has
+	// changed without committing: git stashes it for the rebase, and cannot put
+	// it back.
+	write(notes, "base\n")
+	gitAt(clone, "add", "notes.md")
+	gitAt(clone, "commit", "-q", "-m", "seed notes")
+	gitAt(clone, "push", "-q")
+	other := filepath.Join(t.TempDir(), "other")
+	gitAt(filepath.Dir(other), "clone", "-q", strings.TrimSpace(gitAt(clone, "remote", "get-url", "origin")), other)
+	write(filepath.Join(other, "notes.md"), "from the other clone\n")
+	gitAt(other, "-c", "user.name=t", "-c", "user.email=t@e", "commit", "-q", "-am", "the other clone's")
+	gitAt(other, "push", "-q")
+	write(notes, "mine\n")
+	addTask(t, "something to sync")
+
+	// The sync that strands the changes, then the one that finds the conflict
+	// it left.
+	for _, kind := range []string{core.KindSyncStashStranded, core.KindSyncUnmerged} {
+		fe, stdout, stderr := execCLI(t, "", "sync")
+		if fe == nil || fe.Kind != kind || !strings.Contains(fe.Msg, "stash@{0}") {
+			t.Fatalf("sync = %+v; want %s, naming the entry", fe, kind)
+		}
+		if !strings.Contains(stdout, "pending_stash=1") {
+			t.Errorf("%s: the result line counts the entry:\n%s", kind, stdout)
+		}
+		if strings.Contains(stderr, "warning:") || strings.Contains(stderr, "autostash") {
+			t.Errorf("%s: the error tells of the stash, and stderr says it again:\n%s", kind, stderr)
+		}
+	}
+
+	// The conflict resolved, the entry is still in the stash, and the sync that
+	// finds it succeeds: the warning is all that tells of it.
+	gitAt(clone, "checkout", "HEAD", "--", "notes.md")
+	stdout, stderr := mustSplit(t, "sync")
+	want := "warning: 1 autostash entry holds uncommitted changes that git stashed for a rebase and did not put back — stash@{0}: notes.md\n" +
+		"  `git stash pop` puts an entry's changes back; `git stash drop` is for one whose changes the working tree already has\n"
+	if stderr != want || !strings.Contains(stdout, "pending_stash=1") {
+		t.Errorf("sync with a leftover entry: stdout %q, stderr:\n%s\nwant:\n%s", stdout, stderr, want)
+	}
+
+	// Two of them.
+	write(notes, "mine again\n")
+	entry := strings.TrimSpace(gitAt(clone, "stash", "create"))
+	gitAt(clone, "stash", "store", "-m", "autostash", entry)
+	gitAt(clone, "checkout", "HEAD", "--", "notes.md")
+	if _, stderr := mustSplit(t, "sync"); !strings.HasPrefix(stderr, "warning: 2 autostash entries hold uncommitted changes that git stashed") {
+		t.Errorf("sync with two leftover entries:\n%s", stderr)
 	}
 }
 

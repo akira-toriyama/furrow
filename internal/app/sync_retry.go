@@ -166,6 +166,9 @@ type pushSteps struct {
 	again func() (landed bool, err error)
 	// raced reports whether the remote's tip moved between the last two turns.
 	raced func() bool
+	// behind reports, by a fetch of its own, whether the remote has a commit
+	// the push was not prepared on. A fetch that fails is a no.
+	behind func() bool
 	// elsewhere says where git push goes and how to change that, when it is
 	// known to be another place than the branch pulls from ("" otherwise; nil
 	// is never asked).
@@ -173,19 +176,30 @@ type pushSteps struct {
 }
 
 // pushWithRetry pushes until the remote has this sync's commits, or until pol
-// runs out. Two refusals come from co-writers, and are not yet a failed sync:
+// runs out. Three refusals come from co-writers, and are not yet a failed sync:
 //
-//   - the push race (gitrepo.ErrNonFastForward): the remote moved;
+//   - the push race (gitrepo.ErrNonFastForward): the remote moved, and git or
+//     the remote said so;
 //   - any other failure while the board in this checkout moved. A pre-push hook
 //     judges the working tree, so a shard a co-writer wrote during the push gets
-//     the push refused, and committing that shard is the way through. The
-//     hook's words are never read: they are the board owner's to choose.
+//     the push refused, and committing that shard is the way through;
+//   - any other failure while the remote moved (behind). git hands the pre-push
+//     hook a push it is about to reject as "fetch first", and a hook that asks
+//     whether the remote's commit is an ancestor of the pushed one fails on a
+//     commit this clone does not have. git then prints no status line, so the
+//     race does not show in what the push said, and one fetch tells. The board
+//     of record's own hook asks that, and each race a clone lost under it was
+//     a git-failed that a re-run settled (t-hqp5).
 //
-// Any other failure on a board that did not move is about what was pushed or
-// where to (a lint error, a key that may not push), and is returned unchanged
-// at once. So is, on any board, a push the remote refuses by a rule of its own
-// (gitrepo.ErrRemoteRefused): it judged the commits it was sent, not this
-// working tree.
+// The hook's words are never read: they are the board owner's to choose.
+//
+// Any other failure, on a board and a remote that did not move, is about what
+// was pushed or where to (a lint error, a key that may not push), and is
+// returned unchanged at once. So is, whatever moved, a push the remote refuses
+// by a rule of its own (gitrepo.ErrRemoteRefused) or cannot store
+// (gitrepo.ErrRemoteUnpack): it judged the commits it was sent, not this
+// working tree. And so is one git gave up before it asked the remote
+// (gitrepo.ErrPushUnresolved), which no co-writer has a part in.
 //
 // A race is given up early when nobody else is in it (maxUnexplained). A push
 // stopped at PushLimit (gitrepo.ErrStopped) is not tried again at all: what
@@ -199,9 +213,10 @@ type pushSteps struct {
 // outcomes of a sync (sync-conflict, sync-stash-stranded, a stale ref lock),
 // which want a human: the local commits are intact and running again is the
 // whole fix. The race has a kind of its own, sync-push-rejected; the other
-// refusal stays git-failed with git's stderr in its details, since the hook's
-// words are what the reader needs. The flag is what tells a caller "run me
-// again" from "stop and fix me", which it must never read off the message.
+// refusals stay git-failed with all that the push said in its details, since
+// the hook's words are what the reader needs. The flag is what tells a caller
+// "run me again" from "stop and fix me", which it must never read off the
+// message.
 func pushWithRetry(st pushSteps, sleep func(time.Duration) error, pol retryPolicy) error {
 	backoff := pol.base
 	unexplained := 0
@@ -214,9 +229,18 @@ func pushWithRetry(st pushSteps, sleep func(time.Duration) error, pol retryPolic
 			return afterStop(err, "This sync's commit is intact here, and the remote may have taken it before it stopped answering: "+
 				"re-run 'furrow sync', which pushes it unless its fetch finds it there")
 		}
-		refused := errors.Is(err, gitrepo.ErrRemoteRefused)
-		if !refused && !errors.Is(err, gitrepo.ErrNonFastForward) && !st.moved() {
-			return err
+		if errors.Is(err, gitrepo.ErrPushUnresolved) {
+			return pushFinal(err, "git gave up this push before it asked the remote")
+		}
+		refused := errors.Is(err, gitrepo.ErrRemoteRefused) || errors.Is(err, gitrepo.ErrRemoteUnpack)
+		race := errors.Is(err, gitrepo.ErrNonFastForward)
+		// The cheaper question first: the board is on this disk, and the remote
+		// is a fetch away.
+		behind := false
+		if !refused && !race && !st.moved() {
+			if behind = st.behind(); !behind {
+				return err
+			}
 		}
 		if landed, lerr := st.landed(); lerr == nil && landed {
 			return nil
@@ -236,7 +260,7 @@ func pushWithRetry(st pushSteps, sleep func(time.Duration) error, pol retryPolic
 		if landed, aerr := st.again(); aerr != nil || landed {
 			return aerr
 		}
-		if errors.Is(err, gitrepo.ErrNonFastForward) && !st.raced() {
+		if race && !st.raced() {
 			unexplained++
 		} else {
 			unexplained = 0
@@ -246,26 +270,40 @@ func pushWithRetry(st pushSteps, sleep func(time.Duration) error, pol retryPolic
 			if unexplained == maxUnexplained && st.elsewhere != nil {
 				split = st.elsewhere()
 			}
-			return pushExhausted(err, retries+1, unexplained == maxUnexplained, split)
+			return pushExhausted(err, retries+1, unexplained == maxUnexplained, split, behind)
 		}
 	}
 }
 
-// pushRefused is the error for a push the remote refused by a rule of its own:
-// git-failed with the remote's words in the message, and not retryable.
+// pushRefused is the error for a push the remote gave its own, final answer
+// to: git-failed with the remote's words in the message, and not retryable. A
+// rule of the remote's and a push it could not store are told apart, as they
+// send the reader to different places.
 func pushRefused(err error) error {
+	why := "the remote refused the push by a rule of its own (a server hook, branch protection)"
+	if errors.Is(err, gitrepo.ErrRemoteUnpack) {
+		// Both checks, as git's "unpacker error" is one word for the two.
+		why = "the remote could not store what was pushed (check there that its repository can be written and its disk has room)"
+	}
+	return pushFinal(err, why)
+}
+
+// pushFinal is the error for a push that fails the same way however often it
+// is run: err's, not retryable, behind why and what the sync leaves.
+func pushFinal(err error, why string) error {
 	fe := core.AsError(err)
 	if fe == nil {
 		return err
 	}
-	return fe.WithPrefixf("the remote refused the push by a rule of its own (a server hook, branch protection), " +
-		"so a re-run alone fails the same way; this sync's commit is not on the remote, and is intact here — ")
+	return fe.WithPrefixf("%s", why+", so a re-run alone fails the same way; this sync's commit is not on the remote, and is intact here — ")
 }
 
 // pushExhausted is the error for the last of pushes refused pushes;
 // unexplained says that nobody else pushed meanwhile (maxUnexplained), and
 // split, when it does, where git push goes instead of where the branch pulls
-// from (pushSteps.elsewhere).
+// from (pushSteps.elsewhere). behind says that the last of them was tried
+// again because the remote had moved (pushSteps.behind), and not because the
+// board here had.
 //
 // It is retryable, with one exception. `retryable` promises that the same
 // command run again is the fix, and with a split it is not: sync fetches only
@@ -273,7 +311,7 @@ func pushRefused(err error) error {
 // arrive, and every re-run is refused for them again (t-gf4y). A race that a
 // co-writer wins is never that case — the remote's tip moved — and stays
 // retryable: sync-task-lane.yml drops a write on a kind that is not.
-func pushExhausted(err error, pushes int, unexplained bool, split string) error {
+func pushExhausted(err error, pushes int, unexplained bool, split string, behind bool) error {
 	const wayOut = "so this sync's commit is not on the remote yet; it is intact here — re-run 'furrow sync'"
 	if errors.Is(err, gitrepo.ErrNonFastForward) && unexplained && split != "" {
 		return &core.Error{
@@ -295,11 +333,15 @@ func pushExhausted(err error, pushes int, unexplained bool, split string) error 
 			Msg:       fmt.Sprintf("%s (%d pushes refused), %s (last error: %v)", why, pushes, wayOut, err),
 		}
 	}
+	why := "the board kept changing while it was pushed"
+	if behind {
+		why = "the push kept failing while the remote moved ahead"
+	}
 	e := &core.Error{
 		Code:      core.CodeInternal,
 		Kind:      core.KindGitFailed,
 		Retryable: true,
-		Msg:       fmt.Sprintf("the board kept changing while it was pushed (%d pushes refused), %s (last error: %v)", pushes, wayOut, err),
+		Msg:       fmt.Sprintf("%s (%d pushes refused), %s (last error: %v)", why, pushes, wayOut, err),
 	}
 	if fe := core.AsError(err); fe != nil {
 		e.Details = fe.Details

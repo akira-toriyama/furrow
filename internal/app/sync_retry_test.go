@@ -332,6 +332,8 @@ func TestPushWithRetry(t *testing.T) {
 	race := fmt.Errorf("rejected: %w", gitrepo.ErrNonFastForward)
 	hook := &core.Error{Code: core.CodeInternal, Kind: core.KindGitFailed, Msg: "git push: refused", Details: map[string]any{"stderr": "the hook's words"}}
 	rule := fmt.Errorf("%w: %w", gitrepo.ErrRemoteRefused, &core.Error{Code: core.CodeInternal, Kind: core.KindGitFailed, Msg: "git push: declined", Details: map[string]any{"stderr": "the remote's words"}})
+	stored := fmt.Errorf("%w: %w", gitrepo.ErrRemoteUnpack, &core.Error{Code: core.CodeInternal, Kind: core.KindGitFailed, Msg: "git push: unpacker error", Details: map[string]any{"stderr": "the remote's words"}})
+	unresolved := fmt.Errorf("%w: %w", gitrepo.ErrPushUnresolved, &core.Error{Code: core.CodeInternal, Kind: core.KindGitFailed, Msg: "git push: nothing is pushed", Details: map[string]any{"stderr": "git's words"}})
 	other := errors.New("disk on fire")
 	repeat := func(err error) []error { return slices.Repeat([]error{err}, 4) }
 	pol := testRebaseWait
@@ -342,16 +344,19 @@ func TestPushWithRetry(t *testing.T) {
 		pushErrs   []error // one per push attempt, nil = success
 		landed     bool    // the remote has our commits when a push is refused
 		moved      bool    // the board in this checkout changed during every push
+		behind     bool    // a fetch finds the remote ahead of what was pushed
 		alone      bool    // nobody else pushed to the remote
 		elsewhere  string  // git push goes to another place than the branch pulls from
 		lands      int     // the turn whose fetch finds our commits on the remote
 		againErr   error
 		wantKind   string
-		final      bool  // the error of wantKind is not retryable
-		wantErr    error // non-nil: must be returned as it is
+		final      bool   // the error of wantKind is not retryable
+		wantErr    error  // non-nil: must be returned as it is
+		wantSays   string // the error of wantKind says this
 		wantPushes int
 		wantTurns  int
 		wantSleeps int
+		wantAsked  int // fetches made to ask whether the remote is ahead
 	}{
 		{name: "a clean push takes no other turn", pushErrs: []error{nil}, wantPushes: 1},
 		{name: "a race whose winner carried our commits is a finished sync", pushErrs: []error{race}, landed: true, wantPushes: 1},
@@ -364,19 +369,27 @@ func TestPushWithRetry(t *testing.T) {
 		{name: "the same race is final when git push goes elsewhere: no re-run brings that place's commits in", pushErrs: repeat(race), alone: true, elsewhere: "git push goes to X", wantKind: core.KindSyncPushRejected, final: true, wantPushes: maxUnexplained, wantTurns: maxUnexplained, wantSleeps: maxUnexplained - 1},
 		{name: "a race co-writers keep winning stays retryable, wherever git push goes", pushErrs: repeat(race), elsewhere: "git push goes to X", wantKind: core.KindSyncPushRejected, wantPushes: 4, wantTurns: 4, wantSleeps: 2},
 		{name: "a hook that refused a board that moved is pushed again", pushErrs: []error{hook, nil}, moved: true, wantPushes: 2, wantTurns: 1},
-		{name: "a hook that refused a moving board to the end is retryable", pushErrs: repeat(hook), moved: true, wantKind: core.KindGitFailed, wantPushes: 4, wantTurns: 4, wantSleeps: 2},
+		{name: "a hook that refused a moving board to the end is retryable, and says so", pushErrs: repeat(hook), moved: true, wantKind: core.KindGitFailed, wantSays: "the board kept changing", wantPushes: 4, wantTurns: 4, wantSleeps: 2},
 		{name: "a hook that refused a moving board, with our commits on the remote, is a finished sync", pushErrs: []error{hook}, moved: true, landed: true, wantPushes: 1},
-		{name: "a hook that refused a board nobody touched stands", pushErrs: []error{hook}, wantErr: hook, wantPushes: 1},
-		{name: "it stands with nothing left to publish, too", pushErrs: []error{hook}, landed: true, wantErr: hook, wantPushes: 1},
-		{name: "a rule of the remote's stands, though the board moved", pushErrs: []error{rule}, moved: true, wantKind: core.KindGitFailed, final: true, wantPushes: 1},
+		{name: "a hook that refused a board and a remote nobody touched stands, after one fetch", pushErrs: []error{hook}, wantErr: hook, wantPushes: 1, wantAsked: 1},
+		{name: "it stands with nothing left to publish, too", pushErrs: []error{hook}, landed: true, wantErr: hook, wantPushes: 1, wantAsked: 1},
+		// git gives the hook a push it is about to reject as "fetch first", and
+		// prints no status line when the hook refuses first (t-hqp5).
+		{name: "a hook that refused while the remote moved is pushed again", pushErrs: []error{hook, nil}, behind: true, wantPushes: 2, wantTurns: 1, wantAsked: 1},
+		{name: "a hook that refused while the remote moved, with our commits there, is a finished sync", pushErrs: []error{hook}, behind: true, landed: true, wantPushes: 1, wantAsked: 1},
+		{name: "a hook that refused while the remote kept moving is retryable, and says so", pushErrs: repeat(hook), behind: true, wantKind: core.KindGitFailed, wantSays: "while the remote moved ahead", wantPushes: 4, wantTurns: 4, wantSleeps: 2, wantAsked: 4},
+		{name: "a board that moved is not asked about the remote", pushErrs: []error{hook, nil}, moved: true, behind: true, wantPushes: 2, wantTurns: 1},
+		{name: "a rule of the remote's stands, though the board moved", pushErrs: []error{rule}, moved: true, wantKind: core.KindGitFailed, final: true, wantSays: "by a rule of its own", wantPushes: 1},
 		{name: "it stands after a lost race, too", pushErrs: []error{race, rule}, wantKind: core.KindGitFailed, final: true, wantPushes: 2, wantTurns: 1},
 		{name: "a rule of the remote's, with our commits there by someone else's push, is a finished sync", pushErrs: []error{rule}, landed: true, wantPushes: 1},
-		{name: "a race, then a failure that is no co-writer's, is that failure", pushErrs: []error{race, other}, wantErr: other, wantPushes: 2, wantTurns: 1},
+		{name: "a remote that could not store the push stands, and is no rule of its own", pushErrs: []error{stored}, moved: true, behind: true, wantKind: core.KindGitFailed, final: true, wantSays: "could not store what was pushed", wantPushes: 1},
+		{name: "a push git gave up before the remote stands, whatever moved or landed", pushErrs: []error{unresolved}, moved: true, behind: true, landed: true, wantKind: core.KindGitFailed, final: true, wantSays: "before it asked the remote", wantPushes: 1},
+		{name: "a race, then a failure that is no co-writer's, is that failure", pushErrs: []error{race, other}, wantErr: other, wantPushes: 2, wantTurns: 1, wantAsked: 1},
 		{name: "a turn that fails is the real problem", pushErrs: []error{race}, againErr: other, wantErr: other, wantPushes: 1, wantTurns: 1},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			pushes, turns, sleeps := 0, 0, 0
+			pushes, turns, sleeps, asked := 0, 0, 0, 0
 			err := pushWithRetry(pushSteps{
 				push: func() error {
 					pushes++
@@ -389,11 +402,13 @@ func TestPushWithRetry(t *testing.T) {
 				moved:     func() bool { return tc.moved },
 				again:     func() (bool, error) { turns++; return turns == tc.lands, tc.againErr },
 				raced:     func() bool { return !tc.alone },
+				behind:    func() bool { asked++; return tc.behind },
 				elsewhere: func() string { return tc.elsewhere },
 			}, func(time.Duration) error { sleeps++; return nil }, pol)
 
-			if pushes != tc.wantPushes || turns != tc.wantTurns || sleeps != tc.wantSleeps {
-				t.Errorf("pushes, turns, sleeps = %d, %d, %d; want %d, %d, %d", pushes, turns, sleeps, tc.wantPushes, tc.wantTurns, tc.wantSleeps)
+			if pushes != tc.wantPushes || turns != tc.wantTurns || sleeps != tc.wantSleeps || asked != tc.wantAsked {
+				t.Errorf("pushes, turns, sleeps, fetches to ask = %d, %d, %d, %d; want %d, %d, %d, %d",
+					pushes, turns, sleeps, asked, tc.wantPushes, tc.wantTurns, tc.wantSleeps, tc.wantAsked)
 			}
 			switch {
 			case tc.wantErr != nil:
@@ -405,8 +420,8 @@ func TestPushWithRetry(t *testing.T) {
 				if fe == nil || fe.Kind != tc.wantKind || fe.Retryable == tc.final || fe.Code != core.CodeInternal {
 					t.Fatalf("err = %+v, want kind %q, retryable %v, exit 3", err, tc.wantKind, !tc.final)
 				}
-				if !strings.Contains(fe.Msg, "re-run") || !strings.Contains(fe.Msg, "intact here") {
-					t.Errorf("the error must say what a re-run does and where the commits are, got: %s", fe.Msg)
+				if !strings.Contains(fe.Msg, "re-run") || !strings.Contains(fe.Msg, "intact here") || !strings.Contains(fe.Msg, tc.wantSays) {
+					t.Errorf("the error must say what a re-run does, where the commits are and %q, got: %s", tc.wantSays, fe.Msg)
 				}
 				if tc.wantKind == core.KindGitFailed && fe.Details == nil {
 					t.Error("the hook's words were dropped from the details")
