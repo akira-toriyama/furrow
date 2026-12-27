@@ -179,7 +179,7 @@ func unknownFlagErr(c *cobra.Command, err error) error {
 	}
 	typed := unknown.GetSpecifiedName()
 	if group := unknown.GetSpecifiedShortnames(); group != "" {
-		typed = group // `-json` is read as shorthands
+		typed, _, _ = strings.Cut(group, "=") // `-repo=o/r` is read as shorthands
 	}
 	if scoped := repoOnIDErr(c, err, typed); scoped != nil {
 		return scoped

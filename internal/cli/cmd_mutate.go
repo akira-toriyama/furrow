@@ -767,9 +767,15 @@ func checkArgs(cmd *cobra.Command, args []string) error {
 	if slices.ContainsFunc(checkModes, cmd.Flags().Changed) || len(args) < 2 || strings.TrimSpace(args[1]) == "" {
 		return cobra.RangeArgs(1, 2)(cmd, args)
 	}
-	refuse := func(why string, line ...string) error {
-		said := core.Validationf(args[0], "%s: `%s`", why, furrowLine(append([]string{"check", args[0]}, line...)))
-		said.Candidates = []string{furrowLine(append([]string{"check", args[0]}, line...))}
+	refuse := func(why string, rest ...string) error {
+		line := append([]string{"check", args[0]}, rest...)
+		for _, name := range []string{"json", "ndjson"} {
+			if cmd.Flags().Changed(name) {
+				line = append(line, "--"+name)
+			}
+		}
+		said := core.Validationf(args[0], "%s: `%s`", why, furrowLine(line))
+		said.Candidates = []string{furrowLine(line)}
 		return said
 	}
 	words := args[1:]

@@ -161,6 +161,9 @@ func TestARefusalPrintsTheLineToPaste(t *testing.T) {
 		{[]string{"show", id, "-r", "furrow", "--no-body"}, "furrow show " + id + " --no-body"},
 		{[]string{"--json", "show", "--repo=o/r", id}, "furrow --json show " + id},
 		{[]string{"note", id, "-r", "o/r", "two words"}, "furrow note " + id + " 'two words'"},
+		{[]string{"show", id, "-repo", "o/r"}, "furrow show " + id},
+		{[]string{"show", "-repo=o/r", id}, "furrow show " + id},
+		{[]string{"show", id, "-all-repos"}, "furrow show " + id},
 		{[]string{"epic", "show", epic, "--all-repos"}, "furrow epic show " + epic},
 		// move takes the lane last, and by no flag.
 		{[]string{"move", id, "--lane", "done", "--note", "it's"}, `furrow move ` + id + ` --note 'it'\''s' done`},
@@ -172,6 +175,7 @@ func TestARefusalPrintsTheLineToPaste(t *testing.T) {
 		{[]string{"check", id, "write tests"}, "furrow check " + id + " --add 'write tests'"},
 		{[]string{"check", id, "write", "tests"}, "furrow check " + id + " --add 'write tests'"},
 		{[]string{"check", id, "add", "write tests"}, "furrow check " + id + " --add 'write tests'"},
+		{[]string{"--json", "check", id, "write tests"}, "furrow check " + id + " --add 'write tests' --json"},
 		{[]string{"check", id, "rm", "2"}, "furrow check " + id + " 2 --rm"},
 		{[]string{"check", id, "2", "off"}, "furrow check " + id + " 2 --off"},
 		{[]string{"check", id, "reword", "1", "new", "text"}, "furrow check " + id + " 1 --reword 'new text'"},

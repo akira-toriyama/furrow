@@ -22,23 +22,22 @@ func furrowLine(args []string) string {
 	return strings.Join(words, " ")
 }
 
-// lineWithout is commandLine less the flag --name (or -short), and the value
-// it was given. A switch takes none.
+// lineWithout is commandLine less the flag --name (typed so, as -name or as
+// -short), and the value it was given. A switch takes none.
 func lineWithout(name, short string, isSwitch bool) (rest []string, value string) {
 	for i := 0; i < len(commandLine); i++ {
 		arg := commandLine[i]
 		if arg == "--" {
 			return append(rest, commandLine[i:]...), value
 		}
-		if v, ok := strings.CutPrefix(arg, "--"+name+"="); ok {
-			value = v
-			continue
-		}
-		if arg != "--"+name && (short == "" || arg != "-"+short) {
+		word, v, joined := strings.Cut(arg, "=")
+		if word != "--"+name && word != "-"+name && (short == "" || word != "-"+short) {
 			rest = append(rest, arg)
 			continue
 		}
-		if !isSwitch && i+1 < len(commandLine) {
+		if joined {
+			value = v
+		} else if !isSwitch && i+1 < len(commandLine) {
 			i++
 			value = commandLine[i]
 		}
