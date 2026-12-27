@@ -563,3 +563,63 @@ func archiveWith(t *testing.T, a *App, id, note string) {
 		t.Fatal(err)
 	}
 }
+
+// A file both clones attached to one task under one name is untracked here,
+// where upstream has a file. The rebase keeps both, this checkout's under a
+// second name, and writes that name into the link of the body its commit
+// holds. A --pull-only sync holds no body of the board, so held with the
+// archive's untracked files, the attached one went through with its link as
+// written: the autostash merged the line into upstream's, the body named
+// upstream's file alone, and this checkout's file was attached to nothing.
+// The file is left to git, which begins no rebase over it, and the plain sync
+// keeps both with a link each.
+func TestSyncPullOnlyHoldsNoAttachedFileOfATaskOnTheBoard(t *testing.T) {
+	t.Parallel()
+	git, cloneA, cloneB, id, t1, t2 := mergeClones(t)
+	if _, err := boardAt(t, cloneA, t1).Attach(id, "shot.txt", []byte("from a\n")); err != nil {
+		t.Fatal(err)
+	}
+	syncBodies(t, cloneA, id)
+	att, err := boardAt(t, cloneB, t2).Attach(id, "shot.txt", []byte("from b\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	asset := DirName + "/bodies/assets/" + att.Name
+	head := strings.TrimSpace(gittest.RunGit(t, git, cloneB, "rev-parse", "HEAD"))
+	before := gittest.RunGit(t, git, cloneB, "status", "--porcelain", "-uall")
+	if !strings.Contains(before, "?? "+asset+"\n") {
+		t.Fatalf("status before the pull = %q; want the attached file untracked", before)
+	}
+	body := bodyOf(t, cloneB, id)
+
+	p, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{PullOnly: true})
+	fe := core.AsError(err)
+	if fe == nil || fe.Kind != core.KindGitFailed || !strings.Contains(fe.Msg, asset) || p.Pulled {
+		t.Fatalf("Sync --pull-only = %+v, %v; want git-failed that names %s", p, err, asset)
+	}
+	assertNothingBegun(t, git, cloneB, head)
+	assertNoPullRecord(t, cloneB)
+	if after := gittest.RunGit(t, git, cloneB, "status", "--porcelain", "-uall"); after != before {
+		t.Errorf("status = %q; want it as before the pull, %q", after, before)
+	}
+	if got := readFile(t, cloneB, asset); got != "from b\n" {
+		t.Errorf("%s = %q; want this checkout's file as it was attached", asset, got)
+	}
+	if got := bodyOf(t, cloneB, id); got != body {
+		t.Errorf("body = %q; want it as it was written, %q", got, body)
+	}
+
+	if p, _ := syncBodies(t, cloneB, id); !p.Complete {
+		t.Fatalf("plain sync = %+v; want it complete", p)
+	}
+	second := strings.TrimSuffix(att.Name, ".txt") + "-2.txt"
+	got := bodyOf(t, cloneB, id)
+	for _, name := range []string{att.Name, second} {
+		if !strings.Contains(got, "(assets/"+name+")") {
+			t.Errorf("body = %q; want a link to %s", got, name)
+		}
+	}
+	if got := readFile(t, cloneB, DirName+"/bodies/assets/"+second); got != "from b\n" {
+		t.Errorf("%s = %q; want this checkout's file", second, got)
+	}
+}

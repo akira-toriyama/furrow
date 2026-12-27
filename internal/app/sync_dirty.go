@@ -28,17 +28,27 @@ const heldTrailer = "Furrow-held: "
 // dirtyMeetsUpstream lists the uncommitted files under the board that meet a
 // change of upstream's since the two sides parted. machine is the ones furrow
 // writes (machineSyncPath): the tracked ones upstream changed too, and the
-// ones nothing tracks yet where upstream has a file. removed is every other
-// tracked one that upstream deleted while this checkout still has it. Both
-// sorted.
+// archive's ones nothing tracks yet where upstream has a file. removed is every
+// other tracked one that upstream deleted while this checkout still has it.
+// Both sorted.
 //
-// That is all the autostash can get wrong, and all git refuses. The autostash
-// re-applies each dirty file onto what the rebase made of it, and the rebase
-// changes a file only where upstream did: a file upstream left alone gets its
-// edit back as it was. An untracked file stays where it is, and git begins no
-// rebase onto a commit that has a file there. That is the archive of a task
-// both clones archived: a plain sync commits its files first, and a --pull-only
-// sync stopped with git-failed and steps that were not needed (hold).
+// That is all the autostash can get wrong, and all git refuses that a commit
+// settles. The autostash re-applies each dirty file onto what the rebase made
+// of it, and the rebase changes a file only where upstream did: a file
+// upstream left alone gets its edit back as it was. An untracked file stays
+// where it is, and git begins no rebase onto a commit that has a file there.
+// That is the archive of a task both clones archived: a plain sync commits its
+// files first, and a --pull-only sync stopped with git-failed and steps that
+// were not needed (hold).
+//
+// An untracked file outside the archive is left to git, which refuses as it
+// did. A file both clones attached under one name is one: the rebase keeps
+// both, this checkout's under a second name, and points the link at it in the
+// body its commit holds (keepAssetTwice). The body of a task on the board is
+// not held, so the link stayed as written, and the autostash merged it into
+// upstream's line: the body named upstream's file alone, and this checkout's
+// was attached to nothing (t-x8t5's review). In the archive the body is held
+// with the file.
 //
 // With no merge base there is no "since", and the pull goes on as before.
 func (s *syncRun) dirtyMeetsUpstream() (machine, removed []string, err error) {
@@ -51,7 +61,7 @@ func (s *syncRun) dirtyMeetsUpstream() (machine, removed []string, err error) {
 		switch {
 		case !ch.Untracked:
 			dirty[ch.Path], gone[ch.Path] = true, ch.Deleted
-		case machineSyncPath(s.spec, ch.Path):
+		case machineSyncPath(s.spec, ch.Path) && archivedPath(s.spec, ch.Path):
 			untracked[ch.Path] = true
 		}
 	}
@@ -78,6 +88,12 @@ func (s *syncRun) dirtyMeetsUpstream() (machine, removed []string, err error) {
 	sort.Strings(machine)
 	sort.Strings(removed)
 	return machine, removed, nil
+}
+
+// archivedPath says whether path is under the archive of the board at spec.
+func archivedPath(spec, path string) bool {
+	rel, ok := underSpec(spec, path)
+	return ok && strings.HasPrefix(rel, "archive/")
 }
 
 // refuseEditOfRemoved stops the pull before its rebase when this checkout

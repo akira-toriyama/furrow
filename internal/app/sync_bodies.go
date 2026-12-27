@@ -601,10 +601,11 @@ func (a *App) heldAsWritten(ctx context.Context, r *gitrepo.Repo, start gitrepo.
 // (t-ddwt's third review). The killed sync wrote under the rule of its own
 // pull, so that rule is the one asked.
 //
-// There is no take for a body furrow held uncommitted. One a killed sync had
-// rewritten and not yet recorded reads as the rewrite, and the journal still
-// has the write before it: it is left as it is, and the next plain sync lists
-// it as pending, which publishes nothing unasked.
+// There is no take for a body furrow held uncommitted, and it needs none. One
+// a killed sync had rewritten and not yet recorded reads as the rewrite, and
+// the journal still has the write before it, which no commit holds: that
+// record stands, and the next plain sync publishes the file as it publishes
+// whatever a body holds over such a write (written).
 //
 // With no body git merged it costs one git process, and none when this
 // checkout has no commit of its own. A journal that names a blob costs one
