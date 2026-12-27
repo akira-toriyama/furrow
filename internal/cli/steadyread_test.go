@@ -33,6 +33,9 @@ func markPull(t *testing.T, text string) {
 // in the middle of a merge. The run is thrown away, and the command waits for
 // the pull and runs again: one answer, the right one, and nothing of the
 // first run on either stream.
+//
+// bite-exempt: pins the read run again as it shipped. The base passes it too,
+// but for a rare third run (app's TestAReadSeesAPullThatEndsAsItAsksForTheLock).
 func TestAReadRunsAgainWhenAPullBeganUnderIt(t *testing.T) {
 	initStore(t)
 	id := addTask(t, "read across a pull")

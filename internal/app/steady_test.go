@@ -142,7 +142,7 @@ func TestAReadSaysWhatTheBoardWasLeftIn(t *testing.T) {
 		t.Parallel()
 		_, _, cloneB, _, _ := halfPulled(t)
 		got := notesOf(t, cloneB)
-		for _, want := range []string{"a furrow sync stopped while git was writing upstream's files", "part upstream's", "The next furrow write puts the files back"} {
+		for _, want := range []string{"a furrow sync stopped while git was writing upstream's files", "part upstream's, unless a `git rebase --abort` has put every file back since", "The next furrow write first puts back any that is not"} {
 			if !strings.Contains(got, want) {
 				t.Errorf("the note must carry %q: %s", want, got)
 			}
@@ -183,7 +183,7 @@ func TestAReadSaysWhatTheBoardWasLeftIn(t *testing.T) {
 					t.Errorf("%s refs: the note must carry %q: %s", refs, want, got)
 				}
 			}
-			for _, not := range []string{"part upstream's", "puts the files back"} {
+			for _, not := range []string{"part upstream's", "puts back"} {
 				if strings.Contains(got, not) {
 					t.Errorf("%s refs: the note says %q of a pull that rebased: %s", refs, not, got)
 				}

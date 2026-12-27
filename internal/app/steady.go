@@ -265,8 +265,9 @@ func (a *App) noteUnsettled() {
 			"answer is of the board as pulled: no file is half written. The next furrow write looks at those bodies first, " +
 			"`furrow sync` included")
 	case pull:
-		a.note("a furrow sync stopped while git was writing upstream's files into this checkout, and %s: part upstream's. "+
-			"The next furrow write puts the files back first, `furrow sync` included", answer)
+		// A pull whose rebase was aborted since looks the same without git.
+		a.note("a furrow sync stopped while git was writing upstream's files into this checkout, and %s: part upstream's, unless a "+
+			"`git rebase --abort` has put every file back since. The next furrow write first puts back any that is not, `furrow sync` included", answer)
 	}
 }
 
