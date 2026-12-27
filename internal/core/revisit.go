@@ -102,7 +102,7 @@ func RevisitReasons(t Task, now time.Time, staleDays int, doneIDs map[string]boo
 //   - stale, withheld while the wait has a clock of its own — a start or a due
 //     still ahead (startHolds, and dueCounts: the lane is one [start] or [due]
 //     reads, so the date speaks when it arrives) or a dep revisit still reads
-//     (readIDs: its close is the dep-done below, and until then the dep is
+//     (readIDs: its close may bring the dep-done below; until then the dep is
 //     itself in front of the reader). A parked task with none is the one no
 //     other read brings back, and elapsed time is all that is left to ask "still
 //     waiting?" with;
