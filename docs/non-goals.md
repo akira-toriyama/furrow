@@ -86,7 +86,7 @@ Pushing the pull-read to a schedule is the OS's job — see
 [scheduling.md](scheduling.md), Recipe 5.
 
 ### No recurrence on a CLOCK
-A task **can** recur (`--repeat`, schema v10), but only a `furrow done`
+A task **can** recur (`--repeat`), but only a `furrow done`
 ever makes it happen: the close that settles one occurrence writes the next and
 hands the rule on with it. Nothing
 generates a task while furrow is not running.
@@ -103,7 +103,7 @@ time). The next-date rule is
 `furrow done --help`'s.
 
 ### No stored offset, no cascade
-An epic can carry a calendar day (`epic set --anchor`, schema v11) and a task's
+An epic can carry a calendar day (`epic set --anchor`) and a task's
 start and due can **follow** it (`set --follows <epic>`); the reschedule is
 `furrow epic set --help`'s. Each date stays one absolute instant; no
 task stores "D-14" and no read recomputes a date from an offset; nothing
@@ -173,7 +173,7 @@ on what it says; jq reads it. A value something has to act on (rank, filter,
 hold back) gets a field of its own, with the schema bump.
 
 ### No claim on a task
-`claim` marked a task as taken in schema v13, and schema v14 drops it: nothing
+`claim` marked a task as taken until v14 of the schema dropped it: nothing
 contends for a task. Whoever hands work out names the task by id, and the
 `in-progress` lane says that it is being worked. A marker can come back in a
 minor release, if a measured case of two sessions starting one task asks for it.
@@ -241,13 +241,13 @@ JSON shards (fast `jq`/Go queries, field-level diffs) and prose in per-task
 markdown (no escaping, task-level diffs).
 
 ### No automatic schema migration
-furrow never raises a board's layout version on its own. An ordinary write to a
+furrow never raises a board's schema version on its own. An ordinary write to a
 board older than the binary is **refused** (`schema-upgrade-required`; so is a
 read) rather than silently upgraded; only the explicit `furrow upgrade`
 moves the number. —
 *A board is shared by default: one clone, many machines, and — through each repo's
 pinned `sync-task-lane.yml@vX.Y.Z` — many binaries that are deliberately NOT the
-newest. Raising the layout is therefore a **flag day** for every one of them, and
+newest. Raising the schema is therefore a **flag day** for every one of them, and
 a flag day cannot be a side effect. It was one, once: on 2026-07-13 a routine
 `furrow sync` from an unreleased source build migrated the shared central board
 3 → 4 because `Save` stamped `meta.json` with the binary's version on every
@@ -262,7 +262,7 @@ upgrade.
 ### No downgrade path
 There is no `furrow downgrade`, and `upgrade` refuses a board newer than the
 binary (`schema-too-new`, exit 3) rather than rewriting it downwards. — *A
-downgrade would have to drop the fields the older layout has no place for —
+downgrade would have to drop the fields the older schema has no place for —
 which is the precise damage the version gate exists to prevent, performed on
 purpose. And it is unnecessary: the board is a git repo, so the honest undo of a
 flag day is the one git already provides — `git revert` the upgrade commit on the
