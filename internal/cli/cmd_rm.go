@@ -8,50 +8,29 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const rmLongTail = "It is NOT `archive`: archive RETIRES done work into .furrow/archive/ and is a\n" +
-	"round trip (`unarchive`); rm WITHDRAWS a record that should not have been\n" +
-	"filed — shard, body, and attached assets are deleted, and nothing brings them\n" +
-	"back but the board repo's git history. An asset another body still shows (an\n" +
-	"occurrence's, an epic's) is KEPT, and the report says so — deleting it would\n" +
-	"blank that body's picture for good. Everyday parking is still the icebox\n" +
-	"lane; rm is the exception for a filing made before the decision was.\n\n" +
-	"Preview unless --yes (the destructive-op guard archive and tidy share). A\n" +
-	"target something still points at is refused — exit 2, kind `referenced`,\n" +
-	"every reference in details.references — unless --force, which SEVERS them:\n" +
-	"a dep edge is dropped, a live [[id]] link is de-linked to the bare id (the\n" +
-	"prose keeps its words), a member is unfiled, an epic dep is dropped, a\n" +
-	"successor declaration naming the epic is dropped, and a follower's `follows`\n" +
-	"is dropped (its start and due stay the instants they were).\n" +
-	"Severing never advances `updated` (bookkeeping, not progress). The id is\n" +
-	"never reused.\n" +
-	"The deletion is one furrow-owned change, so a plain `furrow sync` (or\n" +
-	"autocommit) publishes it."
+// rmLongTail is the part `rm` and `epic rm` say in the same words.
+const rmLongTail = "Only the board repo's git history brings a deleted record back. While\n" +
+	"something still points at it, the preview and the delete are both exit 2 (kind\n" +
+	"`referenced`, every reference in details.references). --force severs them: a\n" +
+	"[[link]] becomes the bare id, any other reference is dropped, and `updated`\n" +
+	"stays. A reference from archive/ counts too (`in_archive: true`). An attached\n" +
+	"file that another body still shows is kept, and the output says so."
 
 func newRmCmd() *cobra.Command {
 	var force, yes bool
 	cmd := &cobra.Command{
 		Use:   "rm <id>...",
-		Short: "Delete tasks outright — withdraw a filing, never retire done work (preview unless --yes)",
-		Long: "Delete tasks — the record itself, not a lane change. All-or-nothing: a miss\n" +
-			"removes nothing (exit 1, details.missing; an archived id says so — unarchive\n" +
-			"it first). References among the targets themselves never count, so a chain\n" +
-			"removes in one call. The deps of archived tasks count as the board's do:\n" +
-			"`references` marks them `in_archive: true`, and --force severs them in\n" +
-			"archive/, so an `unarchive` never brings back a task waiting on a deleted one.\n\n" +
-			"A target carrying a recurrence rule is the series' ONLY live occurrence (a\n" +
-			"close hands the rule to the next occurrence; a removal hands it to nobody),\n" +
-			"so removing it ENDS the series — no next occurrence is minted, and nothing\n" +
-			"afterwards records that the series existed. Preview and apply both say so. It is a\n" +
-			"disclosure, not a refusal: refusing is for a target something still points\n" +
-			"at.\n\n" + rmLongTail + "\n\n" +
-			"--json prints one report: {dry_run, force, tasks, references, assets} —\n" +
-			"`tasks` as they were (a live `repeat` among them is the series this ends),\n" +
-			"`references` what stands (and, with --force, was severed), `assets` what\n" +
-			"goes ({deleted}) and what stays ({kept: [{name, held_by}]}).",
-		Example: "  furrow rm t-k3m9p                 # preview: what would go, what points at it (exit 2 while referenced)\n" +
-			"  furrow rm t-k3m9p --yes           # delete (refused while referenced)\n" +
-			"  furrow rm t-k3m9p --force --yes   # sever the references, then delete\n" +
-			"  furrow rm t-a1b2c t-d4e5f --yes   # several, one all-or-nothing write",
+		Short: "Delete tasks that should not have been filed (preview unless --yes)",
+		Long: "Delete tasks that should not have been filed: shard, body and attached files.\n\n" +
+			"  furrow rm t-k3m9p                 # preview: what goes, what points at it\n" +
+			"  furrow rm t-k3m9p --yes\n" +
+			"  furrow rm t-k3m9p --force --yes   # sever the references\n" +
+			"  furrow rm t-a1b2c t-d4e5f --yes   # several, all-or-nothing\n\n" +
+			"For work that is done use `furrow archive`, and for work that may come back\n" +
+			"the icebox lane. A repeating task takes its series with it: no next occurrence\n" +
+			"is created, and the output says so.\n\n" +
+			rmLongTail + "\n\n" +
+			"--json is one object: {dry_run, force, tasks, references, assets}.",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
@@ -88,20 +67,15 @@ func newEpicRmCmd() *cobra.Command {
 	var force, yes bool
 	cmd := &cobra.Command{
 		Use:   "rm <epic>",
-		Short: "Delete an epic outright — withdraw an epic, never close one (preview unless --yes)",
-		Long: "Delete an epic — the record itself, not `epic done`. Its references are its\n" +
-			"members (each task's `epic` field), the followers of its day (each task's\n" +
-			"`follows` field), the epics whose deps name it, and the live [[e-…]] links in\n" +
-			"the board's other bodies. Archived members and followers count as the board's do:\n" +
-			"`references` marks them `in_archive: true`, and --force severs them in\n" +
-			"archive/, so an `unarchive` never brings back a task naming a deleted epic.\n\n" + rmLongTail + "\n\n" +
-			"--json prints one report: {dry_run, force, epics, references, assets} —\n" +
-			"`epics` holds the one epic, as `rm` lists its `tasks`. On a\n" +
-			"board that sets [lint].epic_required, an unfiled member is what `lint`'s\n" +
-			"epic-required then names — refile it with `set -e`.",
-		Example: "  furrow epic rm e-k3m9p                 # preview (exit 2 while members or deps reference it)\n" +
-			"  furrow epic rm e-k3m9p --yes           # delete (refused while referenced)\n" +
-			"  furrow epic rm e-k3m9p --force --yes   # unfile the members, sever, delete",
+		Short: "Delete an epic that should not have been filed (preview unless --yes)",
+		Long: "Delete an epic that should not have been filed: shard, body and attached files.\n\n" +
+			"  furrow epic rm e-k3m9p                 # preview: what points at it\n" +
+			"  furrow epic rm e-k3m9p --yes\n" +
+			"  furrow epic rm e-k3m9p --force --yes   # sever the references\n\n" +
+			"To close one, use `furrow epic done`. --force leaves its members with no\n" +
+			"epic: refile them with `furrow set <id> -e <epic>`.\n\n" +
+			rmLongTail + "\n\n" +
+			"--json is one object: {dry_run, force, epics, references, assets}.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
