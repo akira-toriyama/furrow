@@ -209,9 +209,18 @@ func Execute() int {
 	return int(fe.Code)
 }
 
+// asFailure is err as the *core.Error the envelope renders: app/core always
+// return one, and a bare error is a cobra usage/parse problem, a validation
+// error by contract.
+func asFailure(err error) *core.Error {
+	if fe := core.AsError(err); fe != nil {
+		return fe
+	}
+	return &core.Error{Code: core.CodeValidation, Kind: core.KindValidation, Msg: err.Error()}
+}
+
 // classifyFailure turns a failed root run into the *core.Error the envelope
-// renders — app/core always return one; a bare error is a cobra usage/parse
-// problem, a validation error by contract — and settles the queued notes
+// renders (asFailure) and settles the queued notes
 // for a run that FAILED. cobra skips PersistentPostRunE on a failed
 // RunE, so a note queued before a later failure would be lost:
 // it is printed here, ahead of the envelope. A body the failed
@@ -219,10 +228,7 @@ func Execute() int {
 // the hook that would have done it does not run. Shared with the test
 // harness (runCLI/runSplit) so the suite exercises the path the binary runs.
 func classifyFailure(err error) *core.Error {
-	fe := core.AsError(err)
-	if fe == nil {
-		fe = &core.Error{Code: core.CodeValidation, Kind: core.KindValidation, Msg: err.Error()}
-	}
+	fe := asFailure(err)
 	if fe.Kind == core.KindWorktreeCopy {
 		heldCopyWarning = ""
 	}

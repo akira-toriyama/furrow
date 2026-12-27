@@ -29,7 +29,7 @@ func (c *closeBoards) stop() *core.Error {
 	if fe == nil || fe.Kind != core.KindSyncConflict || fe.Code != core.CodeInternal {
 		c.t.Fatalf("sync = %+v, want sync-conflict (exit 3)\n%s%s", fe, stdout, stderr)
 	}
-	if !strings.Contains(stdout, "pulled=false pushed=false conflict=true") {
+	if !strings.Contains(stdout, "pulled=false pushed=false conflict=true") || !strings.HasSuffix(stdout, " failed=sync-conflict\n") {
 		c.t.Errorf("the progress line of a stopped sync reads:\n%s", stdout)
 	}
 	return fe

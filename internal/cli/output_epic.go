@@ -628,7 +628,11 @@ func printAnchorReport(a *app.App, p *app.AnchorPlan) {
 	}
 	switch {
 	case p.To == "":
-		fmt.Fprintf(out, "anchor cleared (was %s)\n", p.From)
+		if p.From == "" {
+			fmt.Fprintln(out, "no anchor (unchanged)")
+		} else {
+			fmt.Fprintf(out, "anchor cleared (was %s)\n", p.From)
+		}
 		if n := len(p.Followers); n > 0 {
 			fmt.Fprintf(errOut, "note: %d task(s) still follow %s, which now has no day — lint warns anchor-unset until they are re-pointed or cleared: furrow set -q 'follows:%s' --all-repos --clear-follows --yes\n", n, p.Epic, p.Epic)
 		}

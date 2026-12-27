@@ -203,6 +203,20 @@ func labelDelta(cur, add, remove []string) []string {
 	return next
 }
 
+// namedLabels is the labels of cur that --rm-label names. The flag reads its
+// value without the space around it, so a label stored with some (a batch
+// line's, an older furrow's `--add-label 'a, b'`) is compared without it too:
+// no command could take it off otherwise.
+func namedLabels(cur, remove []string) []string {
+	var named []string
+	for _, l := range cur {
+		if slices.ContainsFunc(remove, func(r string) bool { return strings.TrimSpace(r) == strings.TrimSpace(l) }) {
+			named = append(named, l)
+		}
+	}
+	return named
+}
+
 // mutate loads, finds, applies fn, stamps Updated when fn actually changed
 // something, and saves — the common shape of every single-task edit. Returns the
 // updated task.

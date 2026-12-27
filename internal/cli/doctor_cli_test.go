@@ -220,6 +220,28 @@ func TestConfigInitSaysWhatItWrote(t *testing.T) {
 	if !strings.Contains(js, `"store": ""`) || !strings.Contains(js, `"scopes": []`) || strings.Contains(se, "resolves") {
 		t.Errorf("a placeholder reports no value and no note:\n%s\n%s", js, se)
 	}
+
+	// A --scope beside the placeholder path: the note said that the scope
+	// "now resolves to the board at ", with no board after it.
+	for _, args := range [][]string{{"config", "init", "--scope", org}, {"--json", "config", "init", "--scope", org}} {
+		if err := os.Remove(cfg); err != nil {
+			t.Fatal(err)
+		}
+		so, se := mustSplit(t, args...)
+		if strings.Contains(se, "now resolves") || !strings.Contains(se, "note: the path in "+cfg+" is a placeholder") ||
+			!strings.Contains(se, "`furrow config set --user path <dir>/.furrow`") || !strings.Contains(se, "every directory under "+org) {
+			t.Errorf("%v: stderr must say that the path is still to be set:\n%s", args, se)
+		}
+		if args[0] == "config" && so != "wrote "+cfg+" (placeholder — set the board path)\n" {
+			t.Errorf("%v: stdout must ask for the path alone:\n%s", args, so)
+		}
+	}
+	// The command the note names is enough.
+	t.Chdir(sib)
+	mustRun(t, "config", "set", "--user", "path", store)
+	if got := mustRun(t, "board"); !strings.Contains(got, "source:   user-config") || !strings.Contains(got, store) {
+		t.Errorf("the scope resolves to the board once the path is set:\n%s", got)
+	}
 }
 
 // A FURROW_DIR alone — CI, a throwaway board — is a whole setup: doctor passes.

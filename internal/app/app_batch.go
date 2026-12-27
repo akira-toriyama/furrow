@@ -760,7 +760,7 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, dates setDates, an
 	}
 	nextLabels := t.Labels
 	if len(o.AddLabels) > 0 || len(o.RmLabels) > 0 {
-		nextLabels = labelDelta(t.Labels, o.AddLabels, o.RmLabels)
+		nextLabels = labelDelta(t.Labels, o.AddLabels, namedLabels(t.Labels, o.RmLabels))
 	}
 	// The repos pair is labelDelta's add and remove, compared as repos are
 	// (dropRepos, joinRepos), behind strict resolution — a bare name resolves against the board's

@@ -193,7 +193,8 @@ func newSyncCmd() *cobra.Command {
 			"`pending_stash=N`, `unpublished_commits=N` and `unpublished_files=N` end the\n" +
 			"line when the sync left any, so after exit 0 a line with none of them is the\n" +
 			"complete one (`foreign_files=N` is appended the same way and does not make a\n" +
-			"sync incomplete).\n" +
+			"sync incomplete). A sync that failed ends the line with `failed=<kind>`, the\n" +
+			"kind of the error on stderr.\n" +
 			"`unpublished` is --pull-only's alone ({commits, files}, absent when both are\n" +
 			"0): the branch's commits upstream lacks after the rebase (0 with no\n" +
 			"upstream), and the changed board files a plain sync would commit or list in\n" +
@@ -526,7 +527,14 @@ func newSyncCmd() *cobra.Command {
 			if jsonMode() {
 				emitObject(syncOutput{prog, summaryPtr(sum), lintPtr(lint)})
 			} else {
-				fmt.Fprintln(out, prog.SyncSummary())
+				line := prog.SyncSummary()
+				// On stdout's first line too: `| head -1` and `| grep '^sync'`
+				// throw away the exit code and the envelope, and the line alone
+				// then read as a sync that had nothing to push (t-pm4v).
+				if syncErr != nil {
+					line += " failed=" + asFailure(syncErr).Kind
+				}
+				fmt.Fprintln(out, line)
 				// The shards the pull merged field-wise: a write nobody typed, so
 				// it is said before what the pull brought in.
 				if line := mergedLine(prog.MergedShards); line != "" {

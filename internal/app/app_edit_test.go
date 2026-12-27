@@ -146,6 +146,23 @@ func TestCheckOutOfRangeIsValidationError(t *testing.T) {
 	}
 }
 
+// --rm-label reads its value without the space around it, so a label stored
+// with some (an older `--add-label 'a, b'` stored " b", and a batch line still
+// can) has to come off by its name, on a task and on an epic.
+func TestRmLabelTakesOffALabelStoredWithSpace(t *testing.T) {
+	a := newApp()
+	tk, _ := a.Add("x", AddOpts{Labels: []string{"a", " b"}})
+	got, err := edit(a, tk.ID, SetOpts{RmLabels: []string{"b"}})
+	if err != nil || !slices.Equal(got.Labels, []string{"a"}) {
+		t.Errorf("task labels = %q (%v), want a alone", got.Labels, err)
+	}
+	box := mustEpic(t, a, "epic", EpicAddOpts{Labels: []string{"a", " b"}})
+	_, after, _, err := a.EpicSet(box, EpicSetOpts{RmLabels: []string{"b"}})
+	if err != nil || !slices.Equal(after.Labels, []string{"a"}) {
+		t.Errorf("epic labels = %q (%v), want a alone", after.Labels, err)
+	}
+}
+
 func TestSetLabelsAddsRemovesIdempotently(t *testing.T) {
 	a := newApp()
 	tk, _ := a.Add("x", AddOpts{Labels: []string{"chord", "shared"}})

@@ -66,6 +66,30 @@ func (v givenValue) Set(s string) error {
 	return v.Value.Set(s)
 }
 
+// Set takes the space around a comma as punctuation, as the OR filters do
+// (splitCSV): a string slice in pflag keeps it, so `--add-dep 'alpha, beta'`
+// asked for an epic named " beta", and `--add-label 'a, b'` stored the label
+// " b", which no -l finds. Space inside a member stays, but a line break is
+// refused: pflag reads the first line alone, so `--add-label "$(command)"`
+// dropped the rest of the output and exited 0.
+func (v givenList) Set(s string) error {
+	if v.Type() != "stringSlice" {
+		return v.givenValue.Set(s)
+	}
+	s = strings.TrimSpace(s)
+	if strings.Contains(s, "\n") {
+		return core.Validationf("", "%s was given more than one line; pass its values on one line, separated by commas", flagSpelling(v.flag))
+	}
+	if err := v.givenValue.Set(s); err != nil {
+		return err
+	}
+	members := v.GetSlice()
+	for i, m := range members {
+		members[i] = strings.TrimSpace(m)
+	}
+	return v.Replace(members)
+}
+
 // commaSeparated reports whether f splits its value on commas: a string slice
 // does in pflag, and the OR filters do in furrow (joinOrFilter, splitCSV).
 func commaSeparated(f *pflag.Flag) bool {

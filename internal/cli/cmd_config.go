@@ -141,16 +141,25 @@ func newConfigInitCmd() *cobra.Command {
 				return err
 			}
 			// Said in both modes: the file now answers for directories this
-			// command was not run in.
+			// command was not run in, or will once its path names a board.
 			if len(w.Scopes) > 0 {
-				stderrNote(fmt.Sprintf("every directory under %s with no .furrow or pointer of its own now resolves to the board at %s", strings.Join(w.Scopes, ", "), w.Store))
+				under := fmt.Sprintf("every directory under %s with no .furrow or pointer of its own", strings.Join(w.Scopes, ", "))
+				if w.Derived {
+					stderrNote(fmt.Sprintf("%s now resolves to the board at %s", under, w.Store))
+				} else {
+					stderrNote(fmt.Sprintf("the path in %s is a placeholder, so no board answers there yet: name yours with `furrow config set --user path <dir>/.furrow`, and %s resolves to it", w.Path, under))
+				}
 			}
 			if jsonMode() {
 				emitObject(w)
 				return nil
 			}
 			if !w.Derived {
-				fmt.Fprintf(out, "wrote %s (placeholder — set the board path and scopes)\n", w.Path)
+				unset := "the board path and scopes"
+				if len(w.Scopes) > 0 {
+					unset = "the board path"
+				}
+				fmt.Fprintf(out, "wrote %s (placeholder — set %s)\n", w.Path, unset)
 				return nil
 			}
 			scopes := "(placeholder — set them)"
