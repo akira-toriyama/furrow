@@ -820,6 +820,88 @@ func TestSyncNamesTheUntrackedFileUpstreamAddedAFileOver(t *testing.T) {
 	}
 }
 
+// The same with a file that one commit of this checkout added and the next
+// removed: git meets the untracked one as it replays the first, says "by merge"
+// instead, and sync's message ended there (t-79qd's review).
+func TestSyncNamesTheUntrackedFileAReplayedCommitAdds(t *testing.T) {
+	t.Parallel()
+	git, cloneA, cloneB := setupClones(t)
+	writeFiles(t, cloneA, map[string]string{"a.md": "A's\n"})
+	gittest.RunGit(t, git, cloneA, "add", "-A")
+	gittest.RunGit(t, git, cloneA, "commit", "-qm", "prose")
+	gittest.RunGit(t, git, cloneA, "push", "-q")
+	writeFiles(t, cloneB, map[string]string{"my notes.md": "committed\n"})
+	gittest.RunGit(t, git, cloneB, "add", "-A")
+	gittest.RunGit(t, git, cloneB, "commit", "-qm", "add it")
+	gittest.RunGit(t, git, cloneB, "rm", "-q", "my notes.md")
+	gittest.RunGit(t, git, cloneB, "commit", "-qm", "remove it")
+	writeFiles(t, cloneB, map[string]string{"my notes.md": ""})
+	head := gittest.RunGit(t, git, cloneB, "rev-parse", "HEAD")
+
+	p, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{})
+	fe := core.AsError(err)
+	if fe == nil || fe.Kind != core.KindGitFailed || p.Pulled {
+		t.Fatalf("Sync = %+v, %v; want git-failed", p, err)
+	}
+	if !strings.Contains(fe.Msg, "added my notes.md, and there is an untracked file") || !strings.HasSuffix(fe.Msg, "(or delete it), then re-run furrow sync") {
+		t.Errorf("the message must name the file and end with its way out: %s", fe.Msg)
+	}
+	if got := gittest.RunGit(t, git, cloneB, "rev-parse", "HEAD"); got != head || readFile(t, cloneB, "my notes.md") != "" {
+		t.Errorf("HEAD = %s (was %s), the file %q; want both as they were", got, head, readFile(t, cloneB, "my notes.md"))
+	}
+	if err := os.Remove(filepath.Join(cloneB, "my notes.md")); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{}); err != nil || !p.Pushed {
+		t.Fatalf("Sync with the file out of the way = %+v, %v; want it through", p, err)
+	}
+}
+
+// A rebase its pre-rebase hook refuses never began. The message was git's one
+// line, or the first line of what the hook printed: neither that nothing had
+// been pulled, nor what to do next (t-w2zk).
+func TestSyncSaysWhatAPreRebaseHookRefusedAndTheWayOn(t *testing.T) {
+	t.Parallel()
+	for name, said := range map[string]string{"a hook with words": "no rebases on friday", "a hook with none": ""} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			git, cloneA, cloneB := setupClones(t)
+			writeFiles(t, cloneA, map[string]string{"a.md": "A's\n"})
+			gittest.RunGit(t, git, cloneA, "add", "-A")
+			gittest.RunGit(t, git, cloneA, "commit", "-qm", "prose")
+			gittest.RunGit(t, git, cloneA, "push", "-q")
+			refuse := "exit 1\n"
+			if said != "" {
+				refuse = "echo checking...\necho '" + said + "'\n" + refuse
+			}
+			writeHook(t, cloneB, "pre-rebase", refuse)
+
+			p, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{})
+			fe := core.AsError(err)
+			if fe == nil || fe.Kind != core.KindGitFailed || fe.Retryable || p.Pulled || p.Pushed {
+				t.Fatalf("Sync = %+v, %v; want git-failed, not retryable, with nothing pulled", p, err)
+			}
+			for _, want := range []string{"pre-rebase hook refused", said, "That pull brought nothing in"} {
+				if !strings.Contains(fe.Msg, want) {
+					t.Errorf("the message must say %q: %s", want, fe.Msg)
+				}
+			}
+			if !strings.HasSuffix(fe.Msg, "then re-run furrow sync") {
+				t.Errorf("the message must end with its way on: %s", fe.Msg)
+			}
+			if d, _ := fe.Details.(map[string]any); d["command"] != "git rebase" || !strings.Contains(d["stderr"].(string), said) {
+				t.Errorf("details = %v; want all the hook said, under git rebase", fe.Details)
+			}
+			if err := os.Remove(filepath.Join(cloneB, ".git", "hooks", "pre-rebase")); err != nil {
+				t.Fatal(err)
+			}
+			if p, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{}); err != nil || !p.Pulled {
+				t.Fatalf("Sync without the hook = %+v, %v; want it pulled", p, err)
+			}
+		})
+	}
+}
+
 // What is in the way stays, whatever it holds: an empty file was taken for the
 // beginning of upstream's and removed, as "back as this checkout had it", and a
 // directory was not named at all (t-79qd).

@@ -856,9 +856,15 @@ func TestSyncConflictBehindAnArrivedUpgradeNamesTheUpgrade(t *testing.T) {
 	floorClones := func(t *testing.T) (git, cloneA, cloneB, id string) {
 		t.Helper()
 		git, cloneA, cloneB, id, _, _ = mergeClones(t)
-		if err := os.WriteFile(filepath.Join(cloneA, DirName, "meta.json"), floorMeta, 0o644); err != nil {
-			t.Fatal(err)
+		// No task shard had a `meta` then: one that has is a shard the upgrade
+		// converted, which sync does not send from an older board.
+		now := string(shardBytes(t, cloneA, id))
+		then := strings.Replace(now, `,
+  "meta": {}`, "", 1)
+		if then == now {
+			t.Fatalf("no empty meta to take out of %s", now)
 		}
+		writeFiles(t, cloneA, map[string]string{DirName + "/meta.json": string(floorMeta), DirName + "/" + core.TaskPath(id): then})
 		gittest.RunGit(t, git, cloneA, "commit", "-q", "-am", "the board before the flag day")
 		gittest.RunGit(t, git, cloneA, "push", "-q")
 		gittest.RunGit(t, git, cloneB, "pull", "-q")

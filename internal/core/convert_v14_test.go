@@ -277,3 +277,35 @@ func TestConsumedKeysNamesTheKeysThatWent(t *testing.T) {
 		}
 	}
 }
+
+// V14Shape tells the shards an upgrade has converted from the ones it has not
+// reached, which V13Keys cannot: a v13 task that held no claim has no v13 key.
+func TestV14ShapeTellsAConvertedShardFromAnOlderOne(t *testing.T) {
+	for shard, want := range map[string]bool{
+		`{"id": "t-1", "title": "x", "lane": "inbox"}`:                false,
+		`{"id": "t-1", "title": "x", "lane": "inbox", "claim": null}`: false,
+		`{"id": "t-1", "title": "x", "lane": "inbox", "meta": {}}`:    true,
+	} {
+		task, err := UnmarshalTask([]byte(shard))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := task.V14Shape(); got != want {
+			t.Errorf("task %s: V14Shape = %v, want %v", shard, got, want)
+		}
+	}
+	for shard, want := range map[string]bool{
+		`{"id": "e-1", "title": "x", "active": true, "meta": {}}`:       false,
+		`{"id": "e-1", "title": "x", "meta": {}}`:                       false,
+		`{"id": "e-1", "title": "x", "lane": "active", "meta": {}}`:     true,
+		`{"id": "e-1", "title": "x", "lane": "active", "active": true}`: true,
+	} {
+		epic, err := UnmarshalEpic([]byte(shard))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := epic.V14Shape(); got != want {
+			t.Errorf("epic %s: V14Shape = %v, want %v", shard, got, want)
+		}
+	}
+}

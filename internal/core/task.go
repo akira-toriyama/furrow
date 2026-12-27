@@ -265,6 +265,10 @@ func CheckReadable(v int) error {
 // reads the upstream's copy before it compares shards across the push.
 func (m *Meta) Readable() error { return CheckReadable(m.SchemaVersion) }
 
+// TooNew is CheckSchemaVersion for that meta.json, asked by the same caller: an
+// upstream on an older layout than this binary's is no reason to stop a pull.
+func (m *Meta) TooNew() error { return CheckSchemaVersion(m.SchemaVersion) }
+
 // CheckWritable is the WRITE half of the gate, and the fix for the 2026-07-13
 // outage: a binary may write ONLY a board that already declares exactly its own
 // layout. Silently REWRITING an older board is how one routine `furrow sync`

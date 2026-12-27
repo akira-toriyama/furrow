@@ -96,23 +96,40 @@ func stashSummary(entries []StashEntry) string {
 // a copy, except of a file it writes no markers into (a binary one): that one
 // has nothing of the change, and a drop would lose it. Only this pull's entry
 // is named: any other may be the only place its changes are in.
-//
-// A file one side removed has no markers either, and not both versions to take
-// one of: `git checkout <entry> -- <path>` finds no file that was removed here,
-// and `git checkout HEAD -- <path>` none that HEAD removed, and the message
-// named both for every file (t-w2zk). Those are named apart, with the `git rm`
-// and the `git add` that do go through.
 func (s *syncRun) strandedInTree() string {
 	ctx, r := context.WithoutCancel(s.ctx), s.r
 	unmerged := r.ConflictedPaths(ctx)
 	if len(unmerged) == 0 {
 		return ""
 	}
-	mine := s.strandedEntries(ctx)
-	entry := "<entry>"
-	if len(mine) == 1 {
-		entry = core.ShellQuote(mine[0].Ref)
+	mine, entry := s.strandedEntries(ctx), s.strandedRef()
+	return fmt.Sprintf("git could not put your uncommitted changes back: its re-apply stopped on a conflict, which is in the "+
+		"working tree now (%s), and the stash keeps the changes as they were: %s. `git stash pop` refuses over an unmerged file. "+
+		"%s After that, drop the copy with `git -C %s stash drop %s`",
+		strings.Join(unmerged, ", "), stashSummary(mine), unmergedSteps(ctx, r, unmerged, entry), core.ShellQuote(r.Toplevel()), entry)
+}
+
+// strandedRef names, for a command the reader is to type, the stash entry this
+// pull left its uncommitted changes in: "<entry>" when more than one may be it.
+// A `git stash pop` with no entry takes the newest, which can be one an
+// operator stashed since.
+func (s *syncRun) strandedRef() string {
+	if mine := s.strandedEntries(context.WithoutCancel(s.ctx)); len(mine) == 1 {
+		return core.ShellQuote(mine[0].Ref)
 	}
+	return "<entry>"
+}
+
+// unmergedSteps words the way out of the unmerged paths of a stash that did not
+// apply, for each path by the sides the index has of it. entry names the stash
+// entry that holds the changes whole, "" when none is known of.
+//
+// A file one side removed has no markers, and not both versions to take one of:
+// `git checkout <entry> -- <path>` finds no file that was removed here, and
+// `git checkout HEAD -- <path>` none that HEAD removed, and the two messages
+// that call this named both for every file (t-w2zk). Those are named apart,
+// with the `git rm` and the `git add` that do go through.
+func unmergedSteps(ctx context.Context, r *gitrepo.Repo, unmerged []string, entry string) string {
 	git := "`git -C " + core.ShellQuote(r.Toplevel())
 	// HEAD's side and the stash's, for each path: a path git does not tell of
 	// is taken for one that both sides have.
@@ -134,9 +151,13 @@ func (s *syncRun) strandedInTree() string {
 		if len(both) < len(unmerged) {
 			in = " in " + strings.Join(both, ", ")
 		}
-		steps = append(steps, fmt.Sprintf("Resolve the conflict markers%s and %s add` each file; %s checkout HEAD -- <path>` "+
-			"discards your change to one, and %s checkout %s -- <path>` takes your version whole, which a file without markers "+
-			"(a binary one) has nothing of.", in, git, git, git, entry))
+		step := fmt.Sprintf("Resolve the conflict markers%s and %s add` each file; %s checkout HEAD -- <path>` "+
+			"discards your change to one", in, git, git)
+		if entry != "" {
+			step += fmt.Sprintf(", and %s checkout %s -- <path>` takes your version whole, which a file without markers "+
+				"(a binary one) has nothing of", git, entry)
+		}
+		steps = append(steps, step+".")
 	}
 	if len(removedHere) > 0 {
 		steps = append(steps, fmt.Sprintf("You had removed %s, which HEAD has changed since, and the working tree holds HEAD's "+
@@ -148,10 +169,7 @@ func (s *syncRun) strandedInTree() string {
 			"version, with no markers: %s add -- %s` keeps your version, and %s rm -- <path>` takes HEAD's removal of a file instead.",
 			strings.Join(removedInHead, ", "), git, shellWords(removedInHead), git))
 	}
-	return fmt.Sprintf("git could not put your uncommitted changes back: its re-apply stopped on a conflict, which is in the "+
-		"working tree now (%s), and the stash keeps the changes as they were: %s. `git stash pop` refuses over an unmerged file. "+
-		"%s After that, drop the copy with %s stash drop %s`",
-		strings.Join(unmerged, ", "), stashSummary(mine), strings.Join(steps, " "), git, entry)
+	return strings.Join(steps, " ")
 }
 
 // ClearedRebase is SyncProgress.ClearedRebase: the commit the dead rebase had

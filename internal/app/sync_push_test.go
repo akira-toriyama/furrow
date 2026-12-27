@@ -102,7 +102,7 @@ func onRemote(t *testing.T, git, clone, path string) string {
 
 // A shard another writer of this checkout wrote during the push gets the push
 // refused by a hook that judges the working tree. Sync commits it and pushes
-// again, and reports what that round took in.
+// again, and reports the activation it published with it.
 func TestSyncCommitsWhatACoWriterWroteDuringThePush(t *testing.T) {
 	t.Parallel()
 	git, clone, a, ids := openPushBoard(t, 2)
@@ -131,8 +131,8 @@ func TestSyncCommitsWhatACoWriterWroteDuringThePush(t *testing.T) {
 			t.Errorf("%q is not on the remote:\n%s", title, shard)
 		}
 	}
-	if !slices.ContainsFunc(p.Incoming, func(c IncomingChange) bool { return c.ID == ids[1] }) {
-		t.Errorf("incoming = %+v; want the co-writer's %s", p.Incoming, ids[1])
+	if len(p.Incoming) != 0 {
+		t.Errorf("incoming = %+v; want none: both writes were made here", p.Incoming)
 	}
 	if len(p.Switches) != 1 || p.Switches[0].Epic != e {
 		t.Errorf("switches = %+v; want the co-writer's activation of %s", p.Switches, e)

@@ -178,7 +178,7 @@ func TestSyncPreflightExplainsUnmergedIndex(t *testing.T) {
 	// The discard it names is one git takes: `git checkout -- <path>` is
 	// refused on an unmerged path. And the stash is a copy to drop: popped, it
 	// meets the same conflict again (t-79qd).
-	for _, want := range []string{"`git checkout HEAD -- <path>`", "a copy to `git stash drop`"} {
+	for _, want := range []string{" checkout HEAD -- <path>` discards", "is a copy, to drop once it is resolved", " stash drop <entry>`"} {
 		if !strings.Contains(fe.Msg, want) {
 			t.Errorf("the message must carry %q: %s", want, fe.Msg)
 		}
@@ -236,7 +236,7 @@ func TestAStrandedConflictNamesWhatOnlyTheStashHolds(t *testing.T) {
 	if fe == nil || fe.Kind != core.KindSyncUnmerged {
 		t.Fatalf("the next Sync = %v; want sync-unmerged", err)
 	}
-	for _, want := range []string{"the entry this conflict came from is a copy to `git stash drop`", "no other entry is", "`git checkout <entry> -- <path>` takes your version"} {
+	for _, want := range []string{"the entry this conflict came from is a copy", " stash drop <entry>`", "no other entry is", " checkout <entry> -- <path>` takes your version"} {
 		if !strings.Contains(fe.Msg, want) {
 			t.Errorf("the message must carry %q: %s", want, fe.Msg)
 		}
@@ -441,7 +441,22 @@ func TestAStrandedConflictOverAFileOneSideRemovedNamesWhatGoesThrough(t *testing
 						t.Errorf("the message must carry %q: %s", want, fe.Msg)
 					}
 				}
-				// What the message named for every file before.
+				// The next sync finds the same conflict, and names the same commands.
+				_, err = openBoard(t, cloneB).Sync(ctx, SyncOpts{})
+				fe = core.AsError(err)
+				if fe == nil || fe.Kind != core.KindSyncUnmerged {
+					t.Fatalf("the next Sync = %v; want sync-unmerged", err)
+				}
+				for _, want := range []string{
+					"Resolve the conflict markers in both.md and `git -C " + top + " add` each file",
+					tc.said + ": `git -C " + top + " " + tc.first + " -- notes.md` ",
+					"and `git -C " + top + " " + tc.instead + " -- <path>` ",
+				} {
+					if !strings.Contains(fe.Msg, want) {
+						t.Errorf("sync-unmerged must carry %q: %s", want, fe.Msg)
+					}
+				}
+				// What the messages named for every file before.
 				refused := exec.Command(git, "checkout", tc.refused, "--", "notes.md") //nolint:gosec // the test's own git
 				refused.Dir = cloneB
 				if out, err := refused.CombinedOutput(); err == nil || !strings.Contains(string(out), "did not match any file") {
