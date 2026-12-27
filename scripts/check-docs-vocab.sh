@@ -219,6 +219,12 @@ check_claim() {
     echo "  (register it in internal/app/vocab.go, or fix the claim's spelling)" >&2
     return 1
   }
+  # The docs list the config's sections and leave the keys below them to
+  # config.toml, so what a config-keys claim asks for is the part before the
+  # first dot, once each.
+  if [ "$cc_vocab" = config-keys ]; then
+    cc_members="$(printf '%s\n' "$cc_members" | cut -d. -f1 | sort -u)"
+  fi
   if [ -z "$cc_members" ]; then
     echo "✖ vocabulary '$cc_vocab' is empty — this claim would pass on any text" >&2
     return 1

@@ -46,6 +46,9 @@ type Store struct {
 	// board, when set, is the directory of the board this store lies in
 	// (Inside): the store's own directory is then reached through it.
 	board string
+	// wayOut, when set, words the end of an error about a file that does not
+	// parse (AskWayOut).
+	wayOut func() string
 }
 
 // compile-time proof fsstore satisfies the port.
@@ -61,6 +64,22 @@ func New(root string, laneOrder []string, idPrefix, epicPrefix string, idLen int
 // that board: an archive/ that is a symbolic link out of the board is refused
 // like any other name that leaves it (root.go).
 func (s *Store) Inside(board string) { s.board = board }
+
+// AskWayOut has ask say how to get a shard or a meta.json that does not parse
+// back, at the end of the error about it. The store asks when it makes the
+// error, and says "restore it from git" itself where ask answers "": it knows
+// the file, and not what has the checkout's files as they are.
+func (s *Store) AskWayOut(ask func() string) { s.wayOut = ask }
+
+// orWayOut is what AskWayOut's ask answers, or own.
+func (s *Store) orWayOut(own string) string {
+	if s.wayOut != nil {
+		if way := s.wayOut(); way != "" {
+			return way
+		}
+	}
+	return own
+}
 
 // The names of the store's files, relative to its directory and
 // slash-separated: what the store's root takes (root.go).
@@ -190,7 +209,7 @@ func (s *Store) LoadMeta() (*core.Meta, error) {
 	}
 	m, err := core.UnmarshalMeta(b)
 	if err != nil {
-		return nil, core.Internalf("meta", "meta.json is unreadable: %v — restore it from git", err)
+		return nil, core.Internalf("meta", "meta.json is unreadable: %v — %s", err, s.orWayOut("restore it from git"))
 	}
 	return m, nil
 }
@@ -483,7 +502,7 @@ func (s *Store) StaleEpicShards() ([]string, error) { return staleShards(s, core
 // core.EpicPath); which store that is only the caller knows, so the archive's
 // reader completes it. The subject is the file's stem, the id the shard is
 // filed under.
-func shardErr(dir, file string, err error) error {
+func (s *Store) shardErr(dir, file string, err error) error {
 	where := dir + "/" + file
 	ce := core.AsError(err)
 	if ce == nil {
@@ -491,7 +510,7 @@ func shardErr(dir, file string, err error) error {
 	}
 	ce = ce.WithPrefixf("%s: ", where)
 	ce.Subject = strings.TrimSuffix(file, ".json")
-	ce.Msg += " — repair that file, or restore it from git"
+	ce.Msg += " — " + s.orWayOut("repair that file, or restore it from git")
 	return ce
 }
 

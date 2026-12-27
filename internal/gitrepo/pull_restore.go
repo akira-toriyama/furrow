@@ -19,6 +19,13 @@
 // dirty, the Snapshot's. What the pull can have written is known too: the
 // files the two tips differ in, and the dirty ones, which the autostash takes
 // away and brings back.
+//
+// What is not known is a file this checkout does not track, where upstream adds
+// one: no commit holds it, and an empty one reads as the beginning of
+// upstream's. So the pull takes down which of those paths hold something before
+// git is started (InTheWay), and what was there then is never touched: git
+// refuses to begin over such a file, or, for one it is told to ignore,
+// overwrites it itself. A killed sync has that list in its record (t-w2zk).
 
 package gitrepo
 
@@ -45,6 +52,56 @@ type PullStart struct {
 	// Snapshot is the commit `git stash create` made of the index and the
 	// tracked files; "" when both were HEAD's.
 	Snapshot string
+	// InTheWay are the paths upstream adds where this checkout held something
+	// when the pull began (Repo.InTheWay): its own files, which no commit has.
+	InTheWay []string
+	// Unlisted is a pull whose InTheWay nobody took: the record of a furrow that
+	// had no list, or nothing new upstream. A file where upstream adds one then stays.
+	Unlisted bool
+}
+
+// InTheWay lists the paths onto has and head has not, upstream's new files,
+// where the working tree holds something already, sorted. A pull takes it
+// before its rebase: RestorePull then knows which of the files it finds at
+// those paths git cannot have put there. A path that cannot be looked at is
+// listed, since what is unknown is left alone.
+func (r *Repo) InTheWay(ctx context.Context, head, onto string) ([]string, error) {
+	pulled, err := r.treeChanges(ctx, head, onto)
+	if err != nil {
+		return nil, err
+	}
+	var there []string
+	for p, ch := range pulled {
+		if ch.Status != 'A' {
+			continue
+		}
+		if _, err := r.lstat(p); err == nil || !errors.Is(err, fs.ErrNotExist) {
+			there = append(there, p)
+		}
+	}
+	sort.Strings(there)
+	return there, nil
+}
+
+// lstat is os.Lstat of a path under the toplevel, as git sees the working
+// tree: fs.ErrNotExist when a link or a file stands where one of the path's
+// directories would be. git writes nothing beyond a link, which it removes
+// first, so a file found through one is another directory's: RestorePull took
+// one for upstream's and removed it there (t-79qd).
+func (r *Repo) lstat(p string) (fs.FileInfo, error) {
+	dir := r.top
+	parts := strings.Split(p, "/")
+	for _, part := range parts[:len(parts)-1] {
+		dir = filepath.Join(dir, part)
+		info, err := os.Lstat(dir)
+		if err != nil {
+			return nil, err
+		}
+		if !info.IsDir() {
+			return nil, &fs.PathError{Op: "lstat", Path: dir, Err: fs.ErrNotExist}
+		}
+	}
+	return os.Lstat(filepath.Join(dir, parts[len(parts)-1]))
 }
 
 // snapshotSubject is the message of a Snapshot, for whoever meets one in
@@ -161,6 +218,35 @@ func (r *Repo) SnapshotMissing(ctx context.Context, start PullStart) ([]string, 
 	return missing, nil
 }
 
+// Sides says which sides of a merge have a file at a path it left unmerged:
+// Ours is the commit that was merged onto (stage 2 of the index), and Theirs
+// what was merged in (stage 3), which is the stash when one did not apply.
+type Sides struct{ Ours, Theirs bool }
+
+// UnmergedSides is Sides for each unmerged path of the index, relative to the
+// toplevel; empty when none is, or git could not say. A path with one side
+// alone is a file the other side removed: git writes no conflict markers
+// there, and leaves in the working tree the file of the side that has one.
+func (r *Repo) UnmergedSides(ctx context.Context) map[string]Sides {
+	out, _, err := runGit(ctx, r.git, r.top, "ls-files", "-u", "-z")
+	if err != nil {
+		return nil
+	}
+	sides := map[string]Sides{}
+	// "<mode> <blob> <stage>", TAB, "<path>", NUL, for each stage a path has.
+	for _, entry := range strings.Split(strings.TrimSuffix(out, "\x00"), "\x00") {
+		meta, path, ok := strings.Cut(entry, "\t")
+		if f := strings.Fields(meta); ok && len(f) == 3 {
+			path = filepath.ToSlash(path)
+			side := sides[path]
+			side.Ours = side.Ours || f[2] == "2"
+			side.Theirs = side.Theirs || f[2] == "3"
+			sides[path] = side
+		}
+	}
+	return sides
+}
+
 // StoreSnapshot makes snapshot an entry of `git stash list`, under the subject
 // git gives an autostash it could not put back.
 func (r *Repo) StoreSnapshot(ctx context.Context, snapshot string) error {
@@ -206,11 +292,22 @@ type PutBack struct {
 // A file is put back only when what it holds is the pull's doing: it is gone,
 // it is upstream's or HEAD's, it is a beginning of one of those (a write that
 // ran out of disk), or git left it unmerged. Anything else was written by
-// somebody since, a hand edit in the same moment included, and is Kept. A file
-// upstream added, which this checkout's index does not name, is removed by the
-// same rule. own are untracked files known to be this checkout's, wherever
-// upstream adds one (UntrackedInTheWay): they are left alone and not named,
-// since that rule takes an empty file for the beginning of upstream's.
+// somebody since, a hand edit in the same moment included, and is Kept.
+//
+// A file upstream added, which this checkout's index does not name, is removed
+// by the same rule, and only when the pull can have written it. It cannot when
+// upstream had nothing this checkout lacks (git checks nothing out), when the
+// path held something before the pull (start.InTheWay), or when git named the
+// file as one in its way: own, which is UntrackedInTheWay's and covers a file
+// that appeared after the list was taken. Those are left alone and not named.
+// The rule alone took this checkout's empty file for the beginning of
+// upstream's and removed it, as it did a file that held upstream's text
+// (t-w2zk). With no list (start.Unlisted), every such file is Kept.
+//
+// What stays out of reach: a file somebody creates where upstream adds one
+// while the pull runs, after the list is taken and with git not naming it, that
+// is empty, or holds upstream's text or the beginning of it. Nothing tells it
+// from a write of git's that ran out of disk, and it goes.
 //
 // It is safe to run again: it compares before it writes, and a second run
 // after a first that failed half-way finishes the rest. An error leaves
@@ -223,17 +320,25 @@ func (r *Repo) RestorePull(ctx context.Context, start PullStart, own ...string) 
 	}
 	// Everything the pull can have written, with the blobs it can have put
 	// there: what the two tips differ in, and what was dirty. want is the blob
-	// each file goes back to, "" for no file.
-	pulled, err := r.treeChanges(ctx, start.Head, start.Onto)
-	if err != nil {
-		return done, err
+	// each file goes back to, "" for no file. An upstream that is behind this
+	// checkout has nothing git checks out: the tips then differ in this
+	// checkout's own commits, and a file one of them removed would read as one
+	// upstream added.
+	var pulled map[string]treeChange
+	if r.MergeBase(ctx, start.Head, start.Onto) != start.Onto {
+		var err error
+		if pulled, err = r.treeChanges(ctx, start.Head, start.Onto); err != nil {
+			return done, err
+		}
 	}
 	within, want := map[string][]string{}, map[string]string{}
 	for p, ch := range pulled {
 		within[p], want[p] = []string{ch.New, ch.Old}, ch.Old
 	}
-	ours := map[string]bool{} // own, and the files this checkout's own uncommitted changes name
-	for _, p := range own {
+	// What this checkout had where upstream adds a file: what stood in the way,
+	// and the files its own uncommitted changes name.
+	ours := map[string]bool{}
+	for _, p := range append(slices.Clone(own), start.InTheWay...) {
 		ours[p] = true
 	}
 	if start.Snapshot != "" {
@@ -293,8 +398,10 @@ func (r *Repo) RestorePull(ctx context.Context, start PullStart, own ...string) 
 	// no diff sees it, and a sync would commit it as this checkout's new file.
 	var added []string
 	for p, ch := range pulled {
-		// Beyond own is another directory's file, when own is a link: git writes none there.
-		if _, err := os.Lstat(r.abs(p)); err == nil && ch.Status == 'A' && !ours[p] && !slices.ContainsFunc(own, func(o string) bool { return strings.HasPrefix(p, o+"/") }) {
+		if ch.Status != 'A' || ours[p] {
+			continue
+		}
+		if _, err := r.lstat(p); err == nil {
 			added = append(added, p)
 		}
 	}
@@ -308,7 +415,7 @@ func (r *Repo) RestorePull(ctx context.Context, start PullStart, own ...string) 
 		holds = r.fileBlobs(ctx, added)
 	}
 	for _, p := range added {
-		if !r.pullWrote(ctx, p, holds[p], within[p]) {
+		if start.Unlisted || !r.pullWrote(ctx, p, holds[p], within[p]) {
 			done.Kept = append(done.Kept, p)
 			continue
 		}

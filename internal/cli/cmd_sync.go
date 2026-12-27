@@ -223,13 +223,17 @@ func newSyncCmd() *cobra.Command {
 			"other writer's work, publishes no activation and meets no lint error prints\n" +
 			"its result line alone on stdout.\n" +
 			"\n" +
-			"A push that is refused: two refusals are a co-writer's doing, and sync works\n" +
-			"through them. The remote moved (the push race), or a pre-push hook refused\n" +
-			"while the board in this checkout changed — such a hook judges the working\n" +
-			"tree, and finds a shard another writer has not committed yet. Sync is done\n" +
-			"when the remote has its commits all the same: writers in one checkout push the\n" +
-			"same branch, so the push that won often carried them, and `pushed` is true for\n" +
-			"that too (what a co-writer committed since is for that writer's own sync).\n" +
+			"A push that is refused: three refusals are a co-writer's doing, and sync works\n" +
+			"through them. The remote moved, and git or the remote said so (the push race).\n" +
+			"A pre-push hook refused while the board in this checkout changed — such a hook\n" +
+			"judges the working tree, and finds a shard another writer has not committed\n" +
+			"yet. Or the push failed with no ref rejected while the remote moved: git runs\n" +
+			"the pre-push hook before it says that the push is behind, and a hook that\n" +
+			"compares the two ends refuses first, so sync fetches once to tell. Sync is\n" +
+			"done when the remote has its commits all the same: writers in one checkout\n" +
+			"push the same branch, so the push that won often carried them, and `pushed` is\n" +
+			"true for that too (what a co-writer committed since is for that writer's own\n" +
+			"sync).\n" +
 			"Otherwise it commits what was written meanwhile, pulls and pushes again:\n" +
 			pushRetryBounds() + ". `incoming` and\n" +
 			"`switches` count what those rounds took in. It gives up sooner on a remote that\n" +
@@ -240,10 +244,19 @@ func newSyncCmd() *cobra.Command {
 			"the message names both places and the way on.\n" +
 			"\n" +
 			"Any other refusal is git-failed at once, not retryable, with your commits\n" +
-			"intact in this checkout and the refuser's words in details.stderr. A pre-push\n" +
-			"hook that refuses a board nobody is changing means what it says. So does the\n" +
-			"remote when it refuses by a rule of its own (a server hook, branch\n" +
-			"protection), whatever the board does meanwhile; the message quotes it.\n" +
+			"intact in this checkout. The message carries the refuser's last three lines,\n" +
+			"and details.stderr holds all that the push printed, a hook's stdout too;\n" +
+			"details.command is \"git push\". (A commit that git or a hook refuses is\n" +
+			"git-failed the same way, with \"git commit\" there.) A pre-push hook that\n" +
+			"refuses while neither the board nor the remote changed means what it says.\n" +
+			"So does the remote when it refuses by a rule of its own (a server hook,\n" +
+			"branch protection), whatever the board does meanwhile; the message quotes\n" +
+			"it. A remote that could not store the push (git's \"unpacker error\": a\n" +
+			"repository it may not write, a full disk) is as final. And git itself gives\n" +
+			"up a push from a branch named unlike the one it pulls, under\n" +
+			"push.default=simple, before it asks the remote: the message names the\n" +
+			"setting that changes that. With nothing to send, such a branch syncs with no\n" +
+			"push, like any other.\n" +
 			"\n" +
 			"Failures a re-run settles: a push still refused after those rounds is\n" +
 			"retryable, with your commits intact in this checkout — \"sync-push-rejected\"\n" +
@@ -332,6 +345,8 @@ func newSyncCmd() *cobra.Command {
 			"stash, warns only on stderr, and exits 0 — so sync probes the stash itself and\n" +
 			"fails with kind \"sync-stash-stranded\" (nothing is pushed), reporting them in\n" +
 			"pending_stash, and the message names the way out for where the changes are.\n" +
+			"A sync that finds such entries and does not fail over them (an earlier\n" +
+			"sync's, another tool's) lists them in pending_stash and a stderr warning.\n" +
 			"Where the re-apply left its conflict in the working tree, the files hold both\n" +
 			"sides and the stash a copy, which `git stash pop` refuses over: resolve the\n" +
 			"markers, `git add`, and drop the copy. A binary file gets no markers and holds\n" +
@@ -491,7 +506,7 @@ func newSyncCmd() *cobra.Command {
 			// counts too: the hook furrow ships refuses a push over a lint error,
 			// so that is the likeliest reason, and it was otherwise only in the
 			// words of details.stderr.
-			if syncErr == nil || pushStderr(syncErr) != "" {
+			if command, _ := gitSaid(syncErr); syncErr == nil || command == pushCommand {
 				if ls, err := a.LintErrorCounts(); err == nil {
 					lint = ls
 				}
@@ -543,21 +558,22 @@ func newSyncCmd() *cobra.Command {
 			// A stranded autostash is reported on EVERY sync, not just the one that
 			// stranded it: the entry sits there silently until someone pops it, and
 			// the whole defect this guards against is a leftover nobody was told about.
-			// (The sync that created it also fails — see sync-stash-stranded.)
-			if len(prog.PendingStash) > 0 {
-				fmt.Fprintf(errOut, "warning: %d autostash entr(ies) hold working-tree changes git could not restore — %s\n"+
-					"  recover with `git stash pop` (or `git stash drop` if the changes are already in the tree)\n",
-					len(prog.PendingStash), stashNote(prog.PendingStash))
+			// The sync whose error names the entries is the exception. That error
+			// says where the changes are and the way out for that place, and this
+			// line said `git stash pop` beside it for every one of them, which git
+			// refuses over the conflict a failed re-apply leaves.
+			if len(prog.PendingStash) > 0 && !namesStash(syncErr) {
+				stderrWarn(stashWarning(prog.PendingStash))
 			}
-			// A failed push's stderr, verbatim and BEFORE the envelope: on a board
-			// whose only gate is a pre-push hook, these lines are the block reason
+			// What a failed commit or push printed, verbatim and BEFORE the
+			// envelope: where a hook refused, these lines are the block reason
 			// (which lint code fired, the --no-verify escape), and the one-line
-			// message cannot carry them — errorLine's error:/fatal: scan matches
-			// none of them (t-7kvj). stderr in both modes, so --json stdout stays
-			// pure while the operator still sees WHY before the error lands.
-			if s := pushStderr(syncErr); s != "" {
-				stderrNote("git push said:")
-				fmt.Fprintln(errOut, s) // stderr-raw: git's own lines, relayed verbatim under the note above
+			// message carries their end alone (t-7kvj). stderr in both modes, so
+			// --json stdout stays pure while the operator still sees WHY before
+			// the error lands.
+			if command, said := gitSaid(syncErr); said != "" {
+				stderrNote(command + " said:")
+				fmt.Fprintln(errOut, said) // stderr-raw: git's own lines, relayed verbatim under the note above
 			}
 			return syncErr
 		},
@@ -574,20 +590,55 @@ func newSyncCmd() *cobra.Command {
 	return c
 }
 
-// pushStderr extracts the verbatim git-push stderr a failed sync carried in
-// its error details (gitrepo.Push parks it under "stderr"); "" when the
-// failure was not a push rejection or carried none.
-func pushStderr(err error) string {
+// pushCommand is gitSaid's command for a push (gitrepo.CommandPush).
+const pushCommand = "git push"
+
+// gitSaid extracts what git printed as the commit or the push of a failed sync
+// failed, and which of the two it was, from the error's details (gitrepo's
+// said: "command" and "stderr"); both "" when the failure was neither or
+// printed nothing.
+func gitSaid(err error) (command, said string) {
 	var fe *core.Error
 	if !errors.As(err, &fe) || fe.Kind != core.KindGitFailed {
-		return ""
+		return "", ""
 	}
 	m, ok := fe.Details.(map[string]any)
 	if !ok {
-		return ""
+		return "", ""
 	}
-	s, _ := m["stderr"].(string)
-	return s
+	command, _ = m["command"].(string)
+	said, _ = m["stderr"].(string)
+	if command == "" || said == "" {
+		return "", ""
+	}
+	return command, said
+}
+
+// namesStash reports whether a failed sync's error tells of the stash itself:
+// its message names an entry, beside details.pending_stash (sync-stash-stranded,
+// sync-unmerged, a sync-conflict whose abort left some).
+func namesStash(err error) bool {
+	var fe *core.Error
+	if !errors.As(err, &fe) {
+		return false
+	}
+	m, ok := fe.Details.(map[string]any)
+	return ok && m["pending_stash"] != nil && strings.Contains(fe.Msg, "stash@{")
+}
+
+// stashWarning is the stderr warning of a sync that found autostash entries in
+// the stash and whose own result does not tell of them: left by an earlier
+// sync or another tool's rebase, or by this sync as it failed over something
+// else. It does not know which, nor where the changes are now, so it names
+// both ways on.
+func stashWarning(entries []app.StashEntry) string {
+	holds := "1 autostash entry holds"
+	if len(entries) > 1 {
+		holds = fmt.Sprintf("%d autostash entries hold", len(entries))
+	}
+	return fmt.Sprintf("%s uncommitted changes that git stashed for a rebase and did not put back — %s\n"+
+		"  `git stash pop` puts an entry's changes back; `git stash drop` is for one whose changes the working tree already has",
+		holds, stashNote(entries))
 }
 
 // incomingLine renders what the pull brought in as one line, grouped by kind:
@@ -656,7 +707,7 @@ func clearedRebaseNote(c app.ClearedRebase) string {
 	where := "it had stashed nothing"
 	switch {
 	case c.Stashed:
-		where = "the changes it had stashed are not all in the working tree, so they are now in the stash (see the warning below)"
+		where = "the changes it had stashed are not all in the working tree, so they are now in the stash (the entry is named below)"
 	case c.Autostash != "":
 		where = "the working tree still has every change it had stashed, so nothing was added to the stash (commit " + c.Autostash + ")"
 	}

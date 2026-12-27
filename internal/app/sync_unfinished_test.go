@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
 	"slices"
@@ -555,7 +556,7 @@ func TestAPullRecordOfAnotherFurrowRefusesTheWrite(t *testing.T) {
 	if err := ensureLocalDir(dir); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(pullRecordPath(dir), []byte("furrow unfinished pull v2\nhead abc\n"), 0o600); err != nil {
+	if err := os.WriteFile(pullRecordPath(dir), []byte("furrow unfinished pull v3\nhead abc\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	_, err := openBoard(t, cloneB).LockBoard(context.Background())
@@ -910,5 +911,223 @@ func TestTheNextWriterPutsBackWhatGitHadStoredInTheStash(t *testing.T) {
 	}
 	if got := laneOf(t, cloneA, other); got != "done" {
 		t.Errorf("lane = %q upstream; want the done to have been published", got)
+	}
+}
+
+// inTheWayClones is two clones where A has pushed the files notes and other,
+// and a whole tree under notes.d/, none of which B has pulled, and B has what
+// inTheWay names where they would go, untracked. With linked, B's notes.d is a
+// link to a directory outside the clone, and the paths under notes.d/ are files
+// there. It returns where B's files are, by the name inTheWay has for each.
+func inTheWayClones(t *testing.T, inTheWay map[string]string, linked bool) (git, cloneB string, at map[string]string) {
+	t.Helper()
+	git, cloneA, cloneB := setupClones(t)
+	writeFiles(t, cloneA, map[string]string{"notes": "A's\n", "other": "A's\n"})
+	gittest.RunGit(t, git, cloneA, "add", "-A")
+	gittest.RunGit(t, git, cloneA, "read-tree", "--prefix=notes.d/", "HEAD")
+	gittest.RunGit(t, git, cloneA, "commit", "-qm", "prose")
+	gittest.RunGit(t, git, cloneA, "push", "-q")
+	if linked {
+		if err := os.Symlink(t.TempDir(), filepath.Join(cloneB, "notes.d")); err != nil {
+			t.Skipf("needs a symbolic link: %v", err)
+		}
+	}
+	at = map[string]string{}
+	for path := range inTheWay {
+		at[path] = filepath.Join(cloneB, filepath.FromSlash(path))
+		if err := os.MkdirAll(filepath.Dir(at[path]), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFiles(t, cloneB, inTheWay)
+	return git, cloneB, at
+}
+
+// whatStandsInTheWay are the files of this checkout's own that a pull's undo
+// took for git's and removed, each where upstream adds a file (t-w2zk).
+var whatStandsInTheWay = map[string]map[string]string{
+	"an empty file":               {"notes": ""},
+	"upstream's own text":         {"notes": "A's\n"},
+	"the beginning of upstream's": {"notes": "A"},
+	"a text of its own":           {"notes": "B's\n"},
+	"a file beyond a link":        {"notes.d/.furrow/meta.json": "", "notes.d/notes": "A"},
+}
+
+// refusingHook makes clone's git refuse every rebase before it begins, and
+// first copy the record of the pull, which is there while the rebase runs, to
+// the file it returns.
+func refusingHook(t *testing.T, clone string) (record string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a hook git runs")
+	}
+	record = filepath.Join(t.TempDir(), "record")
+	script := "#!/bin/sh\ncp '" + pullRecordPath(filepath.Join(clone, DirName)) + "' '" + record + "'\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(clone, ".git", "hooks", "pre-rebase"), []byte(script), 0o755); err != nil { //nolint:gosec // a hook must be executable
+		t.Fatal(err)
+	}
+	return record
+}
+
+// A rebase git refuses before it begins has written no file. Sync still undid
+// "its pull", and took an untracked file where upstream adds one for a write of
+// git's whenever it was empty or began as upstream's does: the file was removed,
+// one beyond a link in another directory, and the message said that git had
+// begun to write upstream's files and that this one was back as the checkout
+// had it (t-w2zk; t-79qd had covered the one case of git naming the file).
+func TestSyncLeavesWhatStandsInTheWayWhenGitRefusesToBegin(t *testing.T) {
+	t.Parallel()
+	for name, inTheWay := range whatStandsInTheWay {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, cloneB, at := inTheWayClones(t, inTheWay, strings.Contains(name, "link"))
+			refusingHook(t, cloneB)
+
+			p, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{})
+			fe := core.AsError(err)
+			if fe == nil || fe.Kind != core.KindGitFailed || p.Pulled || !strings.Contains(fe.Msg, "pre-rebase hook refused") {
+				t.Fatalf("Sync = %+v, %v; want git-failed over the hook", p, err)
+			}
+			for _, not := range []string{"git had begun to write", "back as this checkout had", "neither side", "notes"} {
+				if strings.Contains(fe.Msg, not) {
+					t.Errorf("the message says %q of a pull that wrote no file: %s", not, fe.Msg)
+				}
+			}
+			for path, want := range inTheWay {
+				if got, err := os.ReadFile(at[path]); err != nil || string(got) != want {
+					t.Errorf("%s = %q, %v; want it as it was, %q", path, got, err, want)
+				}
+			}
+			assertNoPullRecord(t, cloneB)
+		})
+	}
+}
+
+// The same for a sync that is killed in the middle of its pull, before git has
+// written a file: the next writer undoes that pull from its record, with no
+// word of git's to go by, and the record is what says which files were there.
+// The state is made by a sync whose rebase is refused, with its record put back
+// as it was while git ran.
+func TestTheNextWriterLeavesWhatStoodInTheWayOfAKilledPull(t *testing.T) {
+	t.Parallel()
+	for name, inTheWay := range whatStandsInTheWay {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			git, cloneB, at := inTheWayClones(t, inTheWay, strings.Contains(name, "link"))
+			record := refusingHook(t, cloneB)
+			if _, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{}); err == nil {
+				t.Fatal("Sync = nil; want the rebase refused")
+			}
+			left, err := os.ReadFile(record)
+			if err != nil {
+				t.Fatalf("the hook saw no record of the pull: %v", err)
+			}
+			if listed := strings.Contains(string(left), "\nin-the-way \"notes\"\n"); listed == strings.Contains(name, "link") {
+				t.Errorf("the record lists notes: %v; want every path that held a file, and none beyond a link:\n%s", listed, left)
+			}
+			if err := os.WriteFile(pullRecordPath(filepath.Join(cloneB, DirName)), left, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			status := gittest.RunGit(t, git, cloneB, "status", "--porcelain")
+
+			b := openBoard(t, cloneB)
+			unlock, err := b.LockBoard(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			unlock()
+			if notes := b.TakeNotes(); len(notes) != 0 {
+				t.Errorf("notes = %q; want none: git wrote nothing, and nothing was put back", notes)
+			}
+			assertNoPullRecord(t, cloneB)
+			for path, want := range inTheWay {
+				if got, err := os.ReadFile(at[path]); err != nil || string(got) != want {
+					t.Errorf("%s = %q, %v; want it as it was, %q", path, got, err, want)
+				}
+			}
+			if got := gittest.RunGit(t, git, cloneB, "status", "--porcelain"); got != status {
+				t.Errorf("git status = %q; want it as the killed sync left it, %q", got, status)
+			}
+		})
+	}
+}
+
+// A record with no list of what stood in the way (v1, of a build of the v12
+// branch before its release) cannot tell this checkout's file from one git
+// wrote. Every file where upstream adds one then stays, and the note names it:
+// the rest of the pull is put back as before.
+func TestAPullRecordWithNoListKeepsEveryFileWhereUpstreamAddsOne(t *testing.T) {
+	t.Parallel()
+	git, _, cloneB, other, added := halfPulled(t)
+	path := pullRecordPath(filepath.Join(cloneB, DirName))
+	record, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v1 := strings.Replace(string(record), pullRecordHeader, pullRecordV1, 1)
+	if v1 == string(record) || strings.Contains(v1, "in-the-way") {
+		t.Fatalf("not a record of the older shape:\n%s", v1)
+	}
+	if err := os.WriteFile(path, []byte(v1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	b := openBoard(t, cloneB)
+	unlock, err := b.LockBoard(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock()
+	body, shard := DirName+"/bodies/"+added+".md", DirName+"/tasks/"+added+".json"
+	notes := strings.Join(b.TakeNotes(), "\n")
+	for _, want := range []string{"back as this checkout had", DirName + "/tasks/" + other + ".json", "are left as they are (" + body + ", " + shard + ")"} {
+		if !strings.Contains(notes, want) {
+			t.Errorf("the note must carry %q: %s", want, notes)
+		}
+	}
+	assertNoPullRecord(t, cloneB)
+	if out := gittest.RunGit(t, git, cloneB, "status", "--porcelain"); out != "?? "+body+"\n?? "+shard+"\n" {
+		t.Errorf("git status = %q; want the files of upstream's new task left where they are, and the rest put back", out)
+	}
+	if got := laneOf(t, cloneB, other); got != "done" {
+		t.Errorf("lane = %q; want the done this checkout committed", got)
+	}
+	// A pull with nothing new to bring takes no list either, and says so.
+	writeFiles(t, cloneB, map[string]string{DirName + "/tasks/" + other + ".json": "dirty\n"})
+	r, _ := gitrepo.Open(context.Background(), cloneB)
+	s := &syncRun{a: b, ctx: context.Background(), r: r, branch: "main"}
+	if start, err := s.beginPull(gitrepo.RebaseEnds{Tip: "HEAD", Onto: "HEAD"}); err != nil || start == nil || !start.Unlisted {
+		t.Errorf("beginPull = %+v, %v; want a pull with no list", start, err)
+	}
+}
+
+// The record carries its list through any path git can name, and one whose
+// list cannot be read is not read at all: a line skipped is a file removed.
+func TestThePullRecordKeepsItsListOfPaths(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), DirName)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	start := gitrepo.PullStart{Branch: "main", Head: "1111", Onto: "2222", Snapshot: "3333",
+		InTheWay: []string{"my notes.md", "a\nb", `"quoted"`, "日本語.md", " in-the-way x"}}
+	if err := writePullRecord(dir, start, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	got, _, found, err := readPullRecord(dir)
+	if err != nil || !found || !reflect.DeepEqual(got, start) {
+		t.Fatalf("readPullRecord = %+v, %v, %v; want what was written, %+v", got, found, err, start)
+	}
+	if err := os.WriteFile(pullRecordPath(dir), []byte(pullRecordHeader+"branch main\nhead 1111\nonto 2222\nin-the-way notes.md\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, found, err := readPullRecord(dir); !found || err == nil || !strings.Contains(err.Error(), "not a record this furrow can read") {
+		t.Errorf("readPullRecord of a list it cannot read = %v, %v; want it refused", found, err)
+	}
+	if err := os.WriteFile(pullRecordPath(dir), []byte(pullRecordV1+"branch main\nhead 1111\nonto 2222\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _, err := readPullRecord(dir); err != nil || !got.Unlisted || got.InTheWay != nil {
+		t.Errorf("readPullRecord of the older shape = %+v, %v; want it read as a pull with no list", got, err)
 	}
 }

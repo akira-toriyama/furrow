@@ -8,8 +8,10 @@
 //
 // So a pull that has anything of upstream's to write is recorded while its
 // rebase runs, as a write of several files is (fsstore's unfinished.go): where
-// the branch was, what upstream's tip was, and a commit of what was
-// uncommitted. The record is made before git is started and removed once the
+// the branch was, what upstream's tip was, a commit of what was uncommitted,
+// and which of the paths upstream adds held a file of this checkout's already
+// (no commit has those, and undoing the pull must not take one for upstream's:
+// t-w2zk). The record is made before git is started and removed once the
 // rebase has ended with every file accounted for. One that outlives its rebase
 // is an unfinished pull, and it is undone by whoever holds the board lock
 // next, before it reads anything: the sync that saw git fail, in the same
@@ -41,6 +43,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -53,8 +56,15 @@ import (
 const unfinishedPull = "unfinished-pull"
 
 // pullRecordHeader opens a record. The version is for a later furrow: one
-// that writes another shape must not have this one parse it.
-const pullRecordHeader = "furrow unfinished pull v1\n"
+// that writes another shape must not have this one parse it. v2 added the
+// "in-the-way" lines, which a v1 reader would have skipped, and then removed
+// the files they name.
+const pullRecordHeader = "furrow unfinished pull v2\n"
+
+// pullRecordV1 opens a record with no such lines: its furrow did not look, and
+// the files where upstream adds one are all left alone (PullStart.Unlisted).
+// Only builds of the v12 branch before its release wrote one.
+const pullRecordV1 = "furrow unfinished pull v1\n"
 
 func pullRecordPath(dir string) string { return filepath.Join(dir, localDir, unfinishedPull) }
 
@@ -73,6 +83,9 @@ func writePullRecord(dir string, start gitrepo.PullStart, at time.Time) error {
 		if line[1] != "" {
 			fmt.Fprintf(&b, "%s %s\n", line[0], line[1])
 		}
+	}
+	for _, path := range start.InTheWay {
+		fmt.Fprintf(&b, "in-the-way %s\n", strconv.Quote(path)) // quoted: a path may hold a newline
 	}
 	return writeLocal(dir, unfinishedPull, []byte(b.String()))
 }
@@ -93,6 +106,10 @@ func readPullRecord(dir string) (start gitrepo.PullStart, at time.Time, found bo
 		return start, at, true, core.Internalf("", "read the record of an unfinished pull at %s: %v", path, err)
 	}
 	body, ok := strings.CutPrefix(string(data), pullRecordHeader)
+	if !ok {
+		body, ok = strings.CutPrefix(string(data), pullRecordV1)
+		start.Unlisted = ok
+	}
 	for _, line := range strings.Split(body, "\n") {
 		key, value, _ := strings.Cut(line, " ")
 		switch key {
@@ -108,6 +125,11 @@ func readPullRecord(dir string) (start gitrepo.PullStart, at time.Time, found bo
 			start.Onto = value
 		case "snapshot":
 			start.Snapshot = value
+		case "in-the-way":
+			// One that cannot be read is no line to skip: its file would go.
+			path, err := strconv.Unquote(value)
+			ok = ok && err == nil
+			start.InTheWay = append(start.InTheWay, path)
 		}
 	}
 	if !ok || start.Branch == "" || start.Head == "" || start.Onto == "" {
@@ -130,6 +152,9 @@ func removePullRecord(dir string) error {
 // out, and no file of upstream's can be left behind. It still takes away and
 // brings back what was uncommitted, which endPull and keepUncommitted watch
 // with what is returned here.
+//
+// The record names what stands where upstream adds a file (PullStart.InTheWay):
+// taken here, before git is started, each of those is this checkout's own.
 //
 // It fails before git has changed anything, and a pull that cannot be
 // recorded is not begun: on a full disk that is the stop that costs nothing.
@@ -155,7 +180,11 @@ func (s *syncRun) beginPull(ends gitrepo.RebaseEnds) (*gitrepo.PullStart, error)
 		if snapshot == "" {
 			return nil, nil // upstream has nothing new, and no file is dirty
 		}
+		start.Unlisted = true // for an undo whose MergeBase fails, and that reads the two tips backwards
 		return start, nil
+	}
+	if start.InTheWay, err = r.InTheWay(ctx, start.Head, start.Onto); err != nil {
+		return nil, err
 	}
 	if err := writePullRecord(s.a.Dir, *start, time.Now()); err != nil {
 		why := err.Error()
