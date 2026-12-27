@@ -98,7 +98,8 @@ func newLsCmd() *cobra.Command {
 			"      followed through every further dep.\n" +
 			"  has:<field> no:<field>\n" +
 			"      label, repo, assignee-repo, epic, value, effort, deps, refs, checklist,\n" +
-			"      closed, body, start, due, repeat, follows.\n" +
+			"      closed, body (the heading `furrow add` writes counts), start, due,\n" +
+			"      repeat, follows.\n" +
 			"  is:<state>\n" +
 			"      open, closed, actionable (★), blocked (a dep is not done), draft (no\n" +
 			"      repo), unfiled (no epic), delegated (the assignee repo is not one of its\n" +
@@ -290,16 +291,18 @@ func newShowCmd() *cobra.Command {
 			"Deps: `deps: N/M` counts the deps in the done lane, and `[?]` marks an id that\n" +
 			"the store does not hold. `blocks:` lists the tasks that wait on this one, each\n" +
 			"with what this task's close does to it: `← unblocks on this close`, or `← N\n" +
-			"other open deps`.\n" +
+			"other open deps`. A parked or closed one has no note.\n" +
 			"\n" +
 			"--json is the task's `ls` row plus `blocks`, `body` and `handed_on_to`; `furrow\n" +
 			"schema show` has the keys. `deps` and `blocks` hold ids, and `furrow ls\n" +
 			"--all-repos -q 'id:<dep>,<dep>' --json` gives their titles and lanes.\n" +
 			"\n" +
 			"handed_on_to, {id, title, lane}, is the task that the close of this one created\n" +
-			"in a repeating series. It is null when there is none, and when that task was\n" +
-			"removed, archived before this one or lost its first line, `previous: [[<id>]]`.\n" +
-			"--no-body leaves out `body` and `handed_on_to`.\n" +
+			"in a repeating series. It is null when there is none, once this one is reopened\n" +
+			"(closed again too), and when that task was removed, archived before this one or\n" +
+			"lost its first line, `previous: [[<id>]]`.\n" +
+			"\n" +
+			"--no-body and --outline leave out `body` and `handed_on_to`.\n" +
 			"\n" +
 			"--section prints one section, with the ones below it. Give the heading's text,\n" +
 			"or `## text` for that level alone; its beginning is enough when one heading\n" +
@@ -394,7 +397,7 @@ func newNextCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "next",
 		Short: "List the tasks to pick up now",
-		Long: "List the tasks to pick up now: every dep done, and in an active epic.\n" +
+		Long: "List the tasks to pick up now: every dep done, in an active epic or in none.\n" +
 			"\n" +
 			"  furrow next                            # this repo's\n" +
 			"  furrow next -n1 --json                 # the first one, with the reason\n" +
@@ -566,10 +569,10 @@ func newBriefCmd() *cobra.Command {
 			"sections, by key; the text prints them in this order, without the bodies.\n" +
 			"\n" +
 			"  due_now       the tasks due today or overdue. Only -r, -l and -e narrow this\n" +
-			"                section and the next: they hold every repo and every epic. A\n" +
+			"                section and start_passed: they hold every repo and every epic. A\n" +
 			"                row that next cannot hand out says why, such as\n" +
 			"                `outside next: assignee-repo <owner/repo>`.\n" +
-			"  start_passed  the tasks whose start date passed and that nobody has begun.\n" +
+			"  start_passed  the other tasks past their start date that nobody has begun.\n" +
 			"  active_epics  the epics next keeps to. With none, `epics_declared` says\n" +
 			"                whether the board has epics at all.\n" +
 			"  next          the first -n rows of `furrow next`, with their bodies.\n" +
@@ -580,8 +583,9 @@ func newBriefCmd() *cobra.Command {
 			"                open lane.\n" +
 			"  blocked       the tasks in next's lanes that wait on a dep. `blocked_total`\n" +
 			"                counts those of every open lane.\n" +
-			"  revisit       the ids with a signal (`furrow revisit --help`). It leaves out\n" +
-			"                a stale task whose epic is waiting its turn.\n" +
+			"  revisit       the ids of the stale tasks and of the epics with a signal\n" +
+			"                (`furrow revisit --help`). It leaves out a stale task whose epic\n" +
+			"                is waiting its turn, and the other signals of a task.\n" +
 			"  drafts        the number of tasks with no repo, on the whole board.\n" +
 			"  lint          the errors `furrow lint` finds, when there are any.\n" +
 			"\n" +
@@ -676,7 +680,7 @@ func newRevisitCmd() *cobra.Command {
 			"is not stale while its start or due is ahead, or while a dep of it is in a lane\n" +
 			"that revisit reads.\n" +
 			"\n" +
-			"The signals of an epic (--epics):\n" +
+			"The signals of an epic (--epics; `furrow schema revisit --epics` has the keys):\n" +
 			"\n" +
 			"  epic-all-done  every member is done. Close it, or move a permanent epic back\n" +
 			"                 to the standing lane: the detail has the commands.\n" +

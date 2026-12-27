@@ -185,7 +185,7 @@ func TestBatchFieldTypeErrorsNameNoGoType(t *testing.T) {
 
 // The -q of a write names the targets, where the -q of a read filters: only the
 // write's usage says that it selects.
-func TestWriteQueryUsageNamesNoOtherFilter(t *testing.T) {
+func TestWriteQueryUsageSaysItSelects(t *testing.T) {
 	root := newRootCmd()
 	for name, write := range map[string]bool{"done": true, "move": true, "set": true, "ls": false, "next": false} {
 		c, _, err := root.Find([]string{name})
