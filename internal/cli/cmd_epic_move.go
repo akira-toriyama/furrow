@@ -29,7 +29,7 @@ func newEpicMoveCmd() *cobra.Command {
 			"does not have is exit 2 (unknown-lane), with its lanes in candidates.\n\n" +
 			"The write is all-or-nothing. It is judged on the board as the whole command\n" +
 			"leaves it, so one epic can take the slot that another frees. An epic that is in\n" +
-			"<lane> already stays as it is. Two moves are refused (exit 2):\n" +
+			"<lane> already takes only the --note. Two moves are refused (exit 2):\n" +
 			"- into the active lane, when it takes a repo past the limit. The kind is\n" +
 			"  epic-active-clash, and details has `held` {repo: [epic]} and `slot_tasks`\n" +
 			"  {repo: {epic: [task]}}. In a repo that is past it already, a swap is allowed.\n" +
@@ -97,13 +97,14 @@ func newEpicDoneCmd() *cobra.Command {
 			"opens it or the reason why it cannot open:\n\n" +
 			"  successor  the epic this one declared (`furrow epic set --successor`). When\n" +
 			"             that is closed too, the next one along its own chain.\n" +
-			"  previous   for the repos that an active epic frees and the successor is not\n" +
+			"  previous   for the repos that an active epic frees and no successor can open\n" +
 			"             in: the open epic there that was activated last, has work left and\n" +
 			"             has room to open.\n\n" +
 			"--activate opens the epic you name, in the same write: when it cannot open,\n" +
 			"nothing closes. The slot that the close frees counts as free.\n\n" +
-			"--json is one {before, after, changed} object. It always has these keys, and\n" +
-			"`opened`, the same three of the other epic, with --activate:\n\n" +
+			"--json is one {before, after, changed} object. --activate adds `opened`, the\n" +
+			"same for the other epic, and in it `open_deps` when it has any. These keys are\n" +
+			"always there:\n\n" +
 			"  open_members        [{id, title, lane, repeat}], null when the board could\n" +
 			"                      not be read.\n" +
 			"  previous            {id, title, at}, `at` the time it was activated, or null.\n" +
@@ -116,7 +117,7 @@ func newEpicDoneCmd() *cobra.Command {
 			"  active     it is active already.\n" +
 			"  all-done   no work is left in it: close it.\n" +
 			"  slot-held  a repo it needs is at the limit: `held` is {repo: [epic]}.\n" +
-			"  closed     so is all of its own chain.\n" +
+			"  closed     it is closed, and so is all of its own chain.\n" +
 			"  missing    the id names no epic.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

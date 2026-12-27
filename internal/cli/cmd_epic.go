@@ -36,7 +36,7 @@ func newEpicCmd() *cobra.Command {
 			"  closed    the ones that are over: achieved, dropped\n" +
 			"  no role   open, and nothing more: a new epic (someday), a parked one\n\n" +
 			"Repos: an epic has the repos of its tasks, computed on every read. With no task\n" +
-			"it has none, and only --all-repos lists it.\n\n" +
+			"it has none: a list kept to a repo leaves it out, and --all-repos has it.\n\n" +
 			"  repos       those of all its tasks: where it belongs. -r and the repo scope\n" +
 			"              go by these.\n" +
 			"  slot_repos  those of its tasks that are not done, shelved or dropped\n" +
@@ -82,7 +82,7 @@ func newEpicAddCmd() *cobra.Command {
 			"  furrow epic add \"the show\" --anchor 2026-11-21 --body - < plan.md\n\n" +
 			"It starts in the lane that new epics enter, or in the one --lane names. The\n" +
 			"active lane and a closed one take it only by a move.\n\n" +
-			"It has no repo until it has a task, so until then only --all-repos lists it. A\n" +
+			"It has no repo until it has a task, and a list kept to a repo leaves it out. A\n" +
 			"task joins it with `furrow add \"<title>\" -e <epic>` or `furrow set <task> -e\n" +
 			"<epic>`.\n\n" +
 			"--goal is the condition that closes the epic. Leave it out when the title says\n" +
@@ -204,10 +204,10 @@ func newEpicLsCmd() *cobra.Command {
 			"  furrow epic ls --lane achieved,dropped   # closed lanes, without --all\n\n" +
 			readScope + "\n" +
 			"An epic is in a repo when one of its tasks is, done or not. So an epic with no\n" +
-			"task is listed under --all-repos alone. Stderr counts the epics that the scope\n" +
+			"task is in none; --all-repos lists it. Stderr counts the epics that the scope\n" +
 			"or the open-only default hid.\n\n" +
 			readRows("epic ls") + "\n\n" +
-			"A row ends with the epic's [lane], and ▶ marks the active ones. The order is\n" +
+			"An epic's [lane] follows its title, and ▶ marks the active ones. The order is\n" +
 			"[epic.lanes].order, then the id. A --lane that the board does not have is exit 2\n" +
 			"(unknown-lane), with the board's lanes in candidates.",
 		Args: cobra.NoArgs,
@@ -302,7 +302,8 @@ func newEpicShowCmd() *cobra.Command {
 			"then, and the epic is not stuck. Every member left is parked, has a start date\n" +
 			"ahead, or waits on such a task. The date is the earliest start ahead, or due of\n" +
 			"a parked member. To hold an epic until a day, give its first task the start date\n" +
-			"and make the others wait on it.\n\n" +
+			"and make the others wait on it. A date does not count in a lane that ignores it\n" +
+			"([start].ignore_lanes, [due].ignore_lanes).\n\n" +
 			"`successor:` is what the close will propose (`furrow epic done --help`).",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
