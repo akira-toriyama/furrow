@@ -796,6 +796,18 @@ func TestSyncNamesTheUntrackedFileUpstreamAddedAFileOver(t *testing.T) {
 	if !strings.Contains(fe.Msg, "upstream added my notes.md") || strings.HasSuffix(fe.Msg, ":") {
 		t.Errorf("the message does not name the file in the way: %s", fe.Msg)
 	}
+	// git wrote nothing, and the file is this checkout's own. The message went
+	// on to say that git had begun to write upstream's files, and that this
+	// one held "what neither side is known to have written" (t-79qd).
+	for _, not := range []string{"git had begun to write upstream's files", "neither side", "Put right what stopped git"} {
+		if strings.Contains(fe.Msg, not) {
+			t.Errorf("the message says %q of a pull that wrote no file: %s", not, fe.Msg)
+		}
+	}
+	if !strings.HasSuffix(fe.Msg, "then re-run furrow sync") {
+		t.Errorf("the message must end with its way out: %s", fe.Msg)
+	}
+	assertNoPullRecord(t, cloneB)
 	if got := readFile(t, cloneB, "my notes.md"); got != "B's\n" {
 		t.Errorf("the untracked file = %q; want it as it was", got)
 	}

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -342,11 +343,13 @@ func TestThePullRecordWaitsForARebaseAndGoesWithAMovedBranch(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFiles(t, cloneB, map[string]string{".git/rebase-merge/git-rebase-todo": "pick 1\n"})
-	// A write now would go with the `git rebase --abort` that ends it.
+	// A write now would go with the `git rebase --abort` that ends it. This
+	// rebase has no ends to know it by, so it is anybody's
+	// (TestTheRebaseAKilledSyncLeftIsNamedWithItsWayOut has the pull's own).
 	_, err := openBoard(t, cloneB).LockBoard(ctx)
 	if fe := core.AsError(err); fe == nil || fe.Kind != core.KindBoardBusy || !fe.Retryable ||
-		!strings.Contains(fe.Msg, "its git rebase is still in progress") || !strings.Contains(fe.Msg, "run furrow sync") {
-		t.Fatalf("LockBoard = %v; want the write refused while the pull's rebase is there", err)
+		!strings.Contains(fe.Msg, "a git rebase or git am is in progress") || !strings.Contains(fe.Msg, "run furrow sync") {
+		t.Fatalf("LockBoard = %v; want the write refused while a rebase is there", err)
 	}
 	// Sync is not refused there: its pre-flight has its own answer.
 	if _, err := openBoard(t, cloneB).Sync(ctx, SyncOpts{}); err == nil || strings.Contains(err.Error(), "run furrow sync") {
@@ -369,6 +372,146 @@ func TestThePullRecordWaitsForARebaseAndGoesWithAMovedBranch(t *testing.T) {
 	assertNoPullRecord(t, cloneB)
 	if notes := b.TakeNotes(); len(notes) != 0 {
 		t.Errorf("notes = %q; want none for a pull that went through", notes)
+	}
+}
+
+// killedMidRebase leaves clone B as a sync leaves it when it is killed while
+// git stands on a conflict of its pull's rebase: the record of the pull, and
+// that rebase in progress. The two clones wrote one shard in fields that
+// merge, so a sync that pulls again goes through.
+func killedMidRebase(t *testing.T) (git, cloneB string) {
+	t.Helper()
+	git, cloneA, cloneB, id, t1, t2 := mergeClones(t)
+	ctx := context.Background()
+	if _, err := boardAt(t, cloneA, t1).Done(id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := openBoard(t, cloneA).Sync(ctx, SyncOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := boardAt(t, cloneB, t2).Check(id, 0, true); err != nil {
+		t.Fatal(err)
+	}
+	gittest.RunGit(t, git, cloneB, "add", "-A")
+	gittest.RunGit(t, git, cloneB, "commit", "-qm", "what a sync commits")
+	gittest.RunGit(t, git, cloneB, "fetch", "-q")
+	r, err := gitrepo.Open(ctx, cloneB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ends := r.UpstreamRebaseEnds(ctx, "@{u}")
+	if err := writePullRecord(filepath.Join(cloneB, DirName), gitrepo.PullStart{Branch: "main", Head: ends.Tip, Onto: ends.Onto}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	// The rebase as sync runs it (gitrepo.RebaseUpstream).
+	rebase := exec.Command(git, "rebase", "--autostash", "--strategy-option=no-renames", "-q", ends.Onto) //nolint:gosec // the test's own git
+	rebase.Dir = cloneB
+	if out, err := rebase.CombinedOutput(); err == nil || !strings.Contains(string(out), "could not apply") {
+		t.Fatalf("the rebase must stop on its conflict: %v\n%s", err, out)
+	}
+	return git, cloneB
+}
+
+// A sync killed while its rebase stood on a conflict left that rebase in
+// progress. Every write then said "run furrow sync — it clears a rebase that
+// died", and that sync said "a rebase this sync did not start … re-running
+// typically succeeds", retryable, and did nothing: two answers that sent their
+// reader round for as long as it believed them (t-79qd). Both now know the
+// rebase by the pull's record, say that no re-run ends it, and name the one
+// command that does.
+func TestTheRebaseAKilledSyncLeftIsNamedWithItsWayOut(t *testing.T) {
+	t.Parallel()
+	git, cloneB := killedMidRebase(t)
+	ctx := context.Background()
+	record := pullRecordPath(filepath.Join(cloneB, DirName))
+	top := strings.TrimSpace(gittest.RunGit(t, git, cloneB, "rev-parse", "--show-toplevel"))
+	abort := "`git -C " + core.ShellQuote(top) + " rebase --abort`"
+	refused := func(t *testing.T, err error, outcome string) {
+		t.Helper()
+		fe := core.AsError(err)
+		if fe == nil || fe.Kind != core.KindSyncOpInProgress || fe.Retryable || fe.Code != core.CodeValidation {
+			t.Fatalf("got %+v; want sync-op-in-progress, exit 2, not retryable", err)
+		}
+		for _, want := range []string{"an earlier furrow sync stopped in the middle of its pull", outcome, "First run " + abort + ", which no furrow command does"} {
+			if !strings.Contains(fe.Msg, want) {
+				t.Errorf("the message must carry %q: %s", want, fe.Msg)
+			}
+		}
+	}
+
+	// A read names the same command: the sync it would otherwise send its
+	// reader to ends no rebase that is midway.
+	reader := openBoard(t, cloneB)
+	if err := reader.BeginRead(ctx); err != nil {
+		t.Fatal(err)
+	}
+	readTop, _ := rebaseIn(filepath.Join(cloneB, DirName))
+	notes := strings.Join(reader.TakeNotes(), "\n")
+	for _, want := range []string{"a furrow sync stopped in the middle of its pull", "`git -C " + core.ShellQuote(readTop) + " rebase --abort` ends it", "Then run furrow sync"} {
+		if !strings.Contains(notes, want) {
+			t.Errorf("the read's note must carry %q: %s", want, notes)
+		}
+	}
+
+	b := openBoard(t, cloneB)
+	b.sleep = func(time.Duration) {}
+	p, err := b.Sync(ctx, SyncOpts{})
+	refused(t, err, "nothing was committed, pulled or pushed")
+	if p.Committed || p.Pulled || p.Pushed || p.Conflict {
+		t.Errorf("progress = %+v; want nothing done", p)
+	}
+	_, err = openBoard(t, cloneB).LockBoard(ctx)
+	refused(t, err, "this command read and wrote nothing")
+	// Neither ended it: somebody may have resolved in it since.
+	if _, rebasing := rebaseIn(filepath.Join(cloneB, DirName)); !rebasing {
+		t.Fatal("the rebase is gone; want it left as it stopped")
+	}
+	if _, err := os.Stat(record); err != nil {
+		t.Fatalf("the record must wait for the rebase to end: %v", err)
+	}
+
+	// The way out both name.
+	gittest.RunGit(t, git, cloneB, "rebase", "--abort")
+	p, err = openBoard(t, cloneB).Sync(ctx, SyncOpts{})
+	if err != nil || !p.Pushed || len(p.MergedShards) != 1 {
+		t.Fatalf("Sync after the abort = %+v, %v; want the pull made again, merged and pushed", p, err)
+	}
+	assertNoPullRecord(t, cloneB)
+}
+
+// A rebase with other ends than the record's is not that pull's, whatever
+// left the record: sync and a write answer it as they answer any rebase they
+// did not start, which may be over within the second.
+func TestARebaseThatIsNotTheRecordedPullsIsStillWaitedFor(t *testing.T) {
+	t.Parallel()
+	_, cloneB := killedMidRebase(t)
+	ctx := context.Background()
+	dir := filepath.Join(cloneB, DirName)
+	start, at, found, err := readPullRecord(dir)
+	if !found || err != nil {
+		t.Fatalf("readPullRecord = %v, %v", found, err)
+	}
+	start.Head = start.Onto
+	if err := writePullRecord(dir, start, at); err != nil {
+		t.Fatal(err)
+	}
+
+	reader := openBoard(t, cloneB)
+	if err := reader.BeginRead(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if notes := strings.Join(reader.TakeNotes(), "\n"); !strings.Contains(notes, "a git rebase or git am is in progress in ") ||
+		strings.Contains(notes, "rebase --abort") {
+		t.Errorf("the read's note = %q; want the one for a rebase that is anybody's", notes)
+	}
+
+	b := openBoard(t, cloneB)
+	b.sleep = func(time.Duration) {}
+	p, err := b.Sync(ctx, SyncOpts{})
+	assertRebaseBusy(t, p, err)
+	_, err = openBoard(t, cloneB).LockBoard(ctx)
+	if fe := core.AsError(err); fe == nil || fe.Kind != core.KindBoardBusy || !fe.Retryable {
+		t.Fatalf("LockBoard = %v; want board-busy, retryable", err)
 	}
 }
 

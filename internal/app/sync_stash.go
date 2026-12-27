@@ -85,6 +85,40 @@ func stashSummary(entries []StashEntry) string {
 	return strings.Join(parts, "; ")
 }
 
+// strandedInTree words an autostash git could not put back whose re-apply
+// left its conflict in the working tree, and the way out of that; "" when no
+// path is unmerged. The changes are then in the stash alone, and the caller
+// names the `git stash pop`.
+//
+// With the conflict in the tree, that pop is refused ("needs merge"), and the
+// message used to name it all the same, for changes it said were not in the
+// working tree (t-79qd). git has merged what it could by then: the files hold
+// everything the stash does, and the entry is a copy.
+func (s *syncRun) strandedInTree() string {
+	ctx, r := context.WithoutCancel(s.ctx), s.r
+	unmerged := r.ConflictedPaths(ctx)
+	if len(unmerged) == 0 {
+		return ""
+	}
+	// The entry of this pull, by what it holds; else the one that is new.
+	ref := r.StashHolding(ctx, s.snapshot)
+	for _, e := range s.p.PendingStash {
+		if ref == "" && !s.stashBefore[e.Commit] {
+			ref = e.Ref
+		}
+	}
+	top := core.ShellQuote(r.Toplevel())
+	drop := "drop that entry of the stash"
+	if ref != "" {
+		drop = fmt.Sprintf("drop the copy with `git -C %s stash drop %s`", top, core.ShellQuote(ref))
+	}
+	return fmt.Sprintf("git could not put your uncommitted changes back: its re-apply stopped on a conflict, which is in the "+
+		"working tree now (%s), and the stash keeps the changes as they were: %s. `git stash pop` refuses over an unmerged file. "+
+		"Resolve the conflict markers and `git -C %s add` each file (or `git -C %s checkout HEAD -- <path>` to discard your "+
+		"change to one), %s",
+		strings.Join(unmerged, ", "), stashSummary(s.p.PendingStash), top, top, drop)
+}
+
 // ClearedRebase is SyncProgress.ClearedRebase: the commit the dead rebase had
 // stashed the working tree into (absent when it died before that), and whether
 // it is now an entry of the stash, listed in PendingStash too. Stashed is false

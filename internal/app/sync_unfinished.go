@@ -25,8 +25,10 @@
 //     board until the next write, and says so (steady.go);
 //   - a rebase that is still in progress is git's to end (`git rebase
 //     --abort` puts everything back by itself): the record waits for that,
-//     and a write is refused meanwhile, since the abort would take it too
-//     (midRebase, as with no record);
+//     and a write is refused meanwhile, since the abort would take it too.
+//     The refusal names that command, to a sync as well, when the rebase is
+//     the recorded pull's (leftRebasing); any other is midRebase's, as with
+//     no record;
 //   - git run by hand over the half-pulled files (a commit, a pull with
 //     rebase.autoStash) takes them for the operator's own, as furrow did;
 //   - a board whose lock cannot be had.
@@ -39,6 +41,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -192,6 +195,12 @@ func (s *syncRun) endPull(start *gitrepo.PullStart, err error) error {
 		return err
 	}
 	s.forgetPull()
+	// A file git would not begin the rebase over is this checkout's own and
+	// untracked, as the pull found it, and the stop has named it. RestorePull
+	// cannot tell it from one that somebody wrote over upstream's since.
+	if own := gitrepo.UntrackedInTheWay(err); len(own) > 0 {
+		put.Kept = slices.DeleteFunc(put.Kept, func(p string) bool { return slices.Contains(own, p) })
+	}
 	if len(put.Restored)+len(put.Kept) == 0 {
 		return err
 	}
@@ -353,9 +362,11 @@ func (a *App) settlePullOf(ctx context.Context, whose, next string, outcome func
 	if !over {
 		// The pull's rebase is still there: the sync was killed, or could not
 		// abort it. `git rebase --abort`, which ends it, resets every file, so
-		// what is written now would go with it. Sync has its own answer.
-		if !a.syncing && r.RebaseInProgress(ctx) {
-			return midRebase(r.Toplevel(), whose+" stopped in the middle of its pull, and its git rebase is still in progress", outcome())
+		// what is written now would go with it. A sync answers from its
+		// pre-flight, after the wait that tells a rebase which is running; and a
+		// rebase that is not this pull's is refuseMidRebase's.
+		if !a.syncing && a.boardLock != nil && pullLeftRebasing(ctx, r, start) {
+			return leftRebasing(r.Toplevel(), whose, outcome())
 		}
 		return nil
 	}
@@ -370,6 +381,52 @@ func (a *App) settlePullOf(ctx context.Context, whose, next string, outcome func
 			whose, at.UTC().Format(time.RFC3339), putBackClause(put, start, r.StashHolding(ctx, start.Snapshot)), next)
 	}
 	return nil
+}
+
+// pullLeftRebasing reports whether the rebase in progress in r is the one the
+// pull start describes began: it has that pull's ends, and its state is whole,
+// so `git rebase --abort` ends it. One that died before it had written its
+// state is not: sync clears that itself (clearDeadRebase).
+//
+// The caller holds the board lock, and a furrow sync rebases under it. So no
+// sync is running this rebase: the one that began it was killed while git
+// stood on a conflict, or could not abort.
+func pullLeftRebasing(ctx context.Context, r *gitrepo.Repo, start gitrepo.PullStart) bool {
+	if _, unbegun := r.RebaseLeftover(ctx); unbegun {
+		return false
+	}
+	ends, ok := r.MidwayRebaseEnds(ctx)
+	return ok && ends == gitrepo.RebaseEnds{Tip: start.Head, Onto: start.Onto}
+}
+
+// leftByPull is pullLeftRebasing for the pull this checkout has on record,
+// false when it has none, or holds no board lock to tell by.
+func (a *App) leftByPull(ctx context.Context, r *gitrepo.Repo) bool {
+	if a.Dir == "" || a.boardLock == nil {
+		return false
+	}
+	start, _, found, err := readPullRecord(a.Dir)
+	return found && err == nil && pullLeftRebasing(ctx, r, start)
+}
+
+// leftRebasing is the answer of a write, and of a sync, that finds the rebase
+// of a furrow sync's pull still in progress (pullLeftRebasing). No wait ends
+// it, so it is not retryable: a sync answered sync-busy and "re-run", and a
+// write sent its reader to that sync, for as long as nobody read past the
+// first sentence (t-79qd). It is one command to end, and furrow leaves it to
+// its reader, as it leaves every rebase that is midway: somebody may have
+// resolved in it since. whose names the sync, and outcome is lockBoard's: it
+// ends in the command to run again, which the next sentence puts second.
+func leftRebasing(top, whose, outcome string) *core.Error {
+	return &core.Error{
+		Code: core.CodeValidation,
+		Kind: core.KindSyncOpInProgress,
+		Msg: fmt.Sprintf("%s stopped in the middle of its pull, killed or unable to abort, and the git rebase it began is still "+
+			"in progress in %s with no furrow running it, so %s. First run `git -C %s rebase --abort`, which no furrow command "+
+			"does: it puts every file back as that pull found it, and keeps this checkout's commits and its uncommitted "+
+			"changes. The next furrow sync pulls again",
+			whose, top, outcome, core.ShellQuote(top)),
+	}
 }
 
 // putBackClause words what RestorePull did. stored is the stash entry that

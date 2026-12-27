@@ -158,6 +158,49 @@ func TestAReadSaysWhatTheBoardWasLeftIn(t *testing.T) {
 		}
 	})
 
+	// The rebase went through and the sync was killed before it had looked at
+	// the bodies: nothing is half written, and nothing is put back. The read
+	// said "part upstream's … the next furrow write puts the files back"
+	// (t-79qd). It tells the two apart by the branch, read without git: from
+	// its own file, and from packed-refs.
+	t.Run("a pull that rebased", func(t *testing.T) {
+		t.Parallel()
+		git, _, cloneB, _, _ := halfPulled(t)
+		gittest.RunGit(t, git, cloneB, "reset", "-q", "--hard")
+		gittest.RunGit(t, git, cloneB, "clean", "-fdq")
+		gittest.RunGit(t, git, cloneB, "rebase", "-q", "@{u}")
+		for _, refs := range []string{"loose", "packed"} {
+			if refs == "packed" {
+				gittest.RunGit(t, git, cloneB, "pack-refs", "--all")
+				if _, err := os.Stat(filepath.Join(cloneB, ".git", "refs", "heads", "main")); err == nil {
+					t.Fatal("refs/heads/main is still a file of its own after pack-refs")
+				}
+			}
+			got := notesOf(t, cloneB)
+			for _, want := range []string{"a furrow sync stopped after its pull had rebased", "no file is half written", "looks at those bodies first"} {
+				if !strings.Contains(got, want) {
+					t.Errorf("%s refs: the note must carry %q: %s", refs, want, got)
+				}
+			}
+			for _, not := range []string{"part upstream's", "puts the files back"} {
+				if strings.Contains(got, not) {
+					t.Errorf("%s refs: the note says %q of a pull that rebased: %s", refs, not, got)
+				}
+			}
+		}
+		// What the note promises: the next write finds nothing to put back.
+		b := openBoard(t, cloneB)
+		unlock, err := b.LockBoard(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		unlock()
+		assertNoPullRecord(t, cloneB)
+		if got := notesOf(t, cloneB); got != "" {
+			t.Errorf("notes once the record is gone = %q; want none", got)
+		}
+	})
+
 	t.Run("a write that stopped half-way", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
@@ -324,5 +367,43 @@ func TestSyncMarksItsPullForReads(t *testing.T) {
 	}
 	if second := readPullMark(store); second == first || !strings.HasPrefix(second, pullOver) {
 		t.Errorf("mark after a second sync = %q, after the first %q; want another stamp, over", second, first)
+	}
+}
+
+// branchTip reads the branch and its commit as git has them, without git: in
+// a checkout, in a linked worktree (whose branches are in the shared .git),
+// and with the refs packed. A detached HEAD and a directory that is no
+// checkout have no branch to read.
+func TestBranchTipReadsWhatGitHas(t *testing.T) {
+	t.Parallel()
+	git, _, clone := setupClones(t)
+	head := func(dir string) string {
+		return strings.TrimSpace(gittest.RunGit(t, git, dir, "rev-parse", "HEAD"))
+	}
+	check := func(name, dir, wantBranch string) {
+		t.Helper()
+		branch, tip, ok := branchTip(dir)
+		if !ok || branch != wantBranch || tip != head(dir) {
+			t.Errorf("%s: branchTip = %q, %q, %v; want %q at %s", name, branch, tip, ok, wantBranch, head(dir))
+		}
+	}
+	check("a checkout", clone, "main")
+
+	linked := filepath.Join(t.TempDir(), "linked")
+	gittest.RunGit(t, git, clone, "worktree", "add", "-q", "-b", "topic/side", linked)
+	gittest.RunGit(t, git, linked, "commit", "-q", "--allow-empty", "-m", "on the side")
+	check("a linked worktree", linked, "topic/side")
+	check("the checkout beside it", clone, "main")
+
+	gittest.RunGit(t, git, clone, "pack-refs", "--all")
+	check("a linked worktree, refs packed", linked, "topic/side")
+	check("a checkout, refs packed", clone, "main")
+
+	gittest.RunGit(t, git, clone, "checkout", "-q", "--detach")
+	if branch, tip, ok := branchTip(clone); ok {
+		t.Errorf("a detached HEAD: branchTip = %q, %q, true; want no branch", branch, tip)
+	}
+	if branch, tip, ok := branchTip(t.TempDir()); ok {
+		t.Errorf("no checkout: branchTip = %q, %q, true; want no branch", branch, tip)
 	}
 }

@@ -438,9 +438,9 @@ from a stale read and the later `Save` undid the earlier at exit 0 (t-fvk0:
   fetch empties `FETCH_HEAD`. A wait that lasts says on stderr what it waits
   for, and the fetch and the push stop at a limit (`sync --help`).
 - **A wait that runs out** (30s) is retryable: `board-busy`, nothing done
-  that turn, stdin kept. So is a write while a rebase is in progress in the
-  checkout — `git rebase --abort` would take it — and a read no pull left
-  alone.
+  that turn, stdin kept. So is a write under a rebase in the checkout — `git
+  rebase --abort` would take it; a killed `sync`'s is `sync-op-in-progress`,
+  not retryable — and a read no pull left alone.
 
 It spans one process, not a session's read and its later write — across that
 gap only a body or section replacement loses another writer's change, and

@@ -701,11 +701,33 @@ func (r *Repo) RebaseUpstream(ctx context.Context, upstream string) error {
 		}
 		if files := untrackedUnder(stderr, "checkout"); len(files) > 0 {
 			// git's first line ends at the colon, and the names are on the next.
-			return gitFailed("git rebase: upstream added %s, and this checkout has an untracked file there, which git "+
-				"refuses to overwrite: nothing was rebased. Move %s out of the working tree (or delete %s), then re-run "+
-				"furrow sync", strings.Join(files, ", "), itOrThem(len(files)), itOrThem(len(files)))
+			return &untrackedStop{files: files, failure: gitFailed("git rebase: upstream added %s, and this checkout has an "+
+				"untracked file there, which git refuses to overwrite: nothing was rebased. Move %s out of the working tree (or "+
+				"delete %s), then re-run furrow sync", strings.Join(files, ", "), itOrThem(len(files)), itOrThem(len(files)))}
 		}
 		return gitFailed("git rebase: %s", whyFailed(stderr, err))
+	}
+	return nil
+}
+
+// untrackedStop is RebaseUpstream's failure over untracked files where
+// upstream adds some, with the files git named.
+type untrackedStop struct {
+	failure *core.Error
+	files   []string
+}
+
+func (e *untrackedStop) Error() string { return e.failure.Msg }
+func (e *untrackedStop) Unwrap() error { return e.failure }
+
+// UntrackedInTheWay lists the untracked files over which git refused to begin
+// the rebase that failed with err (RebaseUpstream), relative to the toplevel;
+// nil for any other failure. git names them before it writes a file, so each
+// is this checkout's own and holds what it held before the pull.
+func UntrackedInTheWay(err error) []string {
+	var stop *untrackedStop
+	if errors.As(err, &stop) {
+		return stop.files
 	}
 	return nil
 }
