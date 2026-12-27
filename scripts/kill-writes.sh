@@ -27,7 +27,10 @@
 # Usage: FURROW_BIN=/path/to/furrow sh scripts/kill-writes.sh <case> [rounds]
 #   case     note | add | epic-add | attach | rm | archive | apply | done |
 #            batch-done (30 repeating tasks) | epic-done (--activate --note) |
-#            anchor (an epic's anchor moves five followers)
+#            anchor (an epic's anchor moves five followers) |
+#            upgrade (--yes, on a v13 board and its archive; run it before a
+#            flag day. Only its save of the tasks is recorded: a store's version
+#            is raised last, and the next run converts what this one did not)
 #   rounds   default 100
 #
 # A round takes about 0.4 s in a sandboxed session on a 12-core Mac, so 100 take
@@ -35,7 +38,7 @@
 # side by side, each on its own board. Needs perl and rsync.
 set -eu
 
-usage="usage: FURROW_BIN=/path/to/furrow sh scripts/kill-writes.sh <note|add|epic-add|attach|rm|archive|apply|done|batch-done|epic-done|anchor> [rounds]"
+usage="usage: FURROW_BIN=/path/to/furrow sh scripts/kill-writes.sh <note|add|epic-add|attach|rm|archive|apply|done|batch-done|epic-done|anchor|upgrade> [rounds]"
 case="${1:-}"
 rounds="${2:-100}"
 case "$rounds" in
@@ -47,6 +50,8 @@ case "$bin" in
   *) bin="$(pwd)/$bin" ;;
 esac
 [ -x "$bin" ] || { echo "✖ FURROW_BIN names no program that can run: $bin" >&2; exit 2; }
+
+v13="$(cd "$(dirname "$0")/.." && pwd)/internal/app/testdata/board-v13"
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/kill-writes.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
@@ -116,6 +121,20 @@ case "$case" in
       "$bin" set "$y" --follows "$x" >/dev/null
     done
     set -- epic set "$x" --anchor 2027-01-20 --yes ;;
+  upgrade)
+    # The board a v13 furrow wrote, and its tasks once more, under other ids,
+    # as the archive: each is a store with a version of its own.
+    for part in tasks epics bodies meta.json; do
+      rm -rf "$board/${part:?}"
+      cp -R "$v13/$part" "$board/$part"
+    done
+    mkdir -p "$board/archive/tasks" "$board/archive/bodies"
+    cp "$v13/meta.json" "$board/archive/meta.json"
+    for f in "$v13"/tasks/t-frzn*.json "$v13"/bodies/t-frzn*.md; do
+      to="$board/archive/${f#"$v13/"}"
+      sed 's/t-frzn/t-arcv/g' "$f" >"$(echo "$to" | sed 's/t-frzn/t-arcv/')"
+    done
+    set -- upgrade --yes ;;
   *) echo "✖ unknown case '$case' — $usage" >&2; exit 2 ;;
 esac
 cp -R "$board" "$work/keep"
