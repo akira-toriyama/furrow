@@ -343,7 +343,7 @@ func (k Shards[T]) duplicateErr(dups []string, at []ShardName, cased bool, taken
 			case i == keep:
 			case k.sameRecord(n, g.files[keep]):
 				copies = append(copies, k.Path(n.Stem))
-			case n.Stem != "" && !strings.ContainsFunc(n.Stem, unicode.IsSpace) && !idNamesPath(n.Stem) && !taken(n.Stem):
+			case idShaped(n.Stem, g.id) && !taken(n.Stem):
 				own = append(own, fmt.Sprintf("write the id %q (its file's name) in %s", n.Stem, k.Path(n.Stem)))
 			default:
 				own = append(own, "write an id of its own in "+k.Path(n.Stem))
@@ -376,12 +376,12 @@ func (k Shards[T]) duplicateErr(dups []string, at []ShardName, cased bool, taken
 
 // keptShard is the file of one id that a repair keeps, of files ordered as
 // duplicateErr orders them: the id in lower case where a file holds it so,
-// since that is the spelling the id pattern takes and a save files under,
-// and of those the one named for the id, else the last — the copy a lookup
-// reads (Misfiled) and the next save files under the id. Kept as the last
-// file alone, an id held in upper case by the last file came out of the
-// repair as tasks/T-ABC.json, which lint reports, its body under the other
-// name (t-2jx4).
+// since that is the spelling the id pattern takes (but for a prefix the board
+// sets in capitals) and a save files under, and of those the one named for the
+// id, else the last — the copy a lookup reads (Misfiled) and the next save
+// files under the id. Kept as the last file alone, an id held in upper case by
+// the last file came out of the repair as tasks/T-ABC.json, which lint
+// reports, its body under the other name (t-2jx4).
 func keptShard(files []ShardName) int {
 	lower := func(n ShardName) bool { return n.ID == foldID(n.ID) }
 	if !slices.ContainsFunc(files, lower) {
@@ -400,10 +400,22 @@ func keptShard(files []ShardName) int {
 	return keep
 }
 
+// idShaped reports that stem, a file's name, has the shape of id: id's prefix
+// (up to its last dash), then digits and lower-case letters alone, as the id
+// patterns ask. A copy's own name (t-abc-copy, "t-abc 2") written as its id is
+// one lint reports as id-pattern, and no command changes an id.
+func idShaped(stem, id string) bool {
+	suffix, ok := strings.CutPrefix(stem, id[:strings.LastIndex(id, "-")+1])
+	return ok && suffix != "" && !strings.ContainsFunc(suffix, func(r rune) bool {
+		return (r < '0' || r > '9') && (r < 'a' || r > 'z')
+	})
+}
+
 // sameRecord reports that a and b hold one record, its id's letter case
 // aside: a hand copy, which every save has refused to file beside its
-// original since, so neither has changed. Shards whose bytes were not read
-// are not the same.
+// original since. A copy whose original a pull or an edit by hand has changed
+// is another record here, and is kept. Shards whose bytes were not read are
+// not the same.
 func (k Shards[T]) sameRecord(a, b ShardName) bool {
 	ca := k.content(a.Data)
 	return ca != nil && bytes.Equal(ca, k.content(b.Data))

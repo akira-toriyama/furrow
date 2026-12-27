@@ -121,7 +121,11 @@ func TestCheckHeldRefusesWhatEverySaveRefuses(t *testing.T) {
 			names: "repair by hand: write the id \"x-copy\" (its file's name) in %dir/x-copy.json: it holds another %noun"},
 		{held: []ShardName{{"x-copy", "x-a", rec("x-a", "victim")}, {"x-a", "x-a", rec("x-a", "victim")}, {"x-b", "X-A", rec("X-A", "other")}},
 			names: "repair by hand: write the id \"x-b\" (its file's name) in %dir/x-b.json: it holds another %noun, which removing the file would lose; remove %dir/x-copy.json, a copy of the shard kept"},
-		// A file's name that is no id to write, or an id a record holds.
+		// A file's name that is no id to write, or an id a record holds. A
+		// name of another shape than the id's is lint's id-pattern once it is
+		// the id, and no command changes an id.
+		{held: []ShardName{{"x-a", "x-a", rec("x-a", "victim")}, {"x-a-copy", "x-a", rec("x-a", "other")}},
+			names: "repair by hand: write an id of its own in %dir/x-a-copy.json: it holds another %noun"},
 		{held: []ShardName{{"x-a", "x-a", rec("x-a", "victim")}, {"x-a copy", "x-a", rec("x-a", "other")}},
 			names: "repair by hand: write an id of its own in %dir/x-a copy.json: it holds another %noun"},
 		{held: []ShardName{{"x-a", "x-a", rec("x-a", "victim")}, {"X-A", "X-A", rec("X-A", "other")}},

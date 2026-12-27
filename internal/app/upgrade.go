@@ -385,11 +385,11 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 
 // lacksMeta says that a task's shard has no `meta`, the key v14 gives every
 // task shard (an empty one for a task with none). The shard is in the v13
-// shape though it names no v13 key: one a killed run put back (writeUpgrade),
-// or one from a branch cut before the upgrade. It reads as a task with no
-// meta, so nothing waits on it; the Save of a run that finishes the upgrade
-// gives it the key. A task reads with an empty Meta all the same, and its
-// decoder notes that the shard has none (Task.ShardLacksMeta).
+// shape though it names no v13 key: one git brought in after the upgrade, as
+// from a branch cut before it. It reads as a task with no meta, so nothing
+// waits on it; the Save of the next upgrade gives it the key. A task reads
+// with an empty Meta all the same, and its decoder notes that the shard has
+// none (Task.ShardLacksMeta).
 func lacksMeta(t *core.Task) bool { return t.ShardLacksMeta() }
 
 // writeUpgrade writes one store's conversion: the tasks, the epics a step
@@ -406,7 +406,10 @@ func lacksMeta(t *core.Task) bool { return t.ShardLacksMeta() }
 // The calls are not one write. Where the store is guarded, a Save of several
 // task shards is recorded by itself (fsstore's unfinished.go): a run killed
 // inside it has those shards put back by the board's next writer, which finds
-// the store still declaring its older layout.
+// the store still declaring its older layout. A step that is NOT a no-op on a
+// shard it already wrote (a value read differently under the same key) would
+// convert such a shard twice, so it needs these calls to be one write
+// (fsstore.Store.Whole).
 func writeUpgrade(p pendingUpgrade) error {
 	// A store that already declared this layout and has no task to convert
 	// takes no Save: it would respell shards the conversion has nothing to do

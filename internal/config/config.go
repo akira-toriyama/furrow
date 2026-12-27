@@ -826,16 +826,20 @@ func fromRaw(r raw, mistyped []string) (*Config, []string, error) {
 	return c, warn, nil
 }
 
-// metaKeys reads the [meta.<key>] tables. A key that `--meta key=value`
-// cannot spell (empty, or holding "=" or ".") and a type that is not a JSON
-// type are warned about, and the key is left undefined: a write of it is then
-// refused, and a value already on the board reads as it is. nil when the board
-// defines none.
+// MetaKeyDefinable reports whether a [meta.<key>] table can define name: a
+// name `--meta key=value` cannot spell (empty, or holding "=" or ".") is
+// ignored. Layout v13 took any key on an epic, so a board can still hold one.
+func MetaKeyDefinable(name string) bool { return name != "" && !strings.ContainsAny(name, "=.") }
+
+// metaKeys reads the [meta.<key>] tables. A key none can define
+// (MetaKeyDefinable) and a type that is not a JSON type are warned about, and
+// the key is left undefined: a write of it is then refused, and a value
+// already on the board reads as it is. nil when the board defines none.
 func metaKeys(written map[string]rawMetaKey, warn *[]string) map[string]MetaKey {
 	var keys map[string]MetaKey
 	for _, name := range slices.Sorted(maps.Keys(written)) {
 		d := written[name]
-		if name == "" || strings.ContainsAny(name, "=.") {
+		if !MetaKeyDefinable(name) {
 			*warn = append(*warn, fmt.Sprintf("meta key %q cannot be written as --meta key=value (it is empty, or holds \"=\" or \".\"); ignored", name))
 			continue
 		}

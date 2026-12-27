@@ -80,6 +80,10 @@ func (a *App) metaKey(id, key string) (config.MetaKey, error) {
 	if strings.TrimSpace(key) == "" {
 		return config.MetaKey{}, core.Validationf(id, "--meta key must not be empty")
 	}
+	if !config.MetaKeyDefinable(key) {
+		return config.MetaKey{}, core.Validationf(id,
+			`meta key %q cannot be defined: a key holds no "=" and no "." — use a name without them`, key)
+	}
 	defined := slices.Sorted(maps.Keys(a.Cfg.MetaKeys))
 	if len(defined) == 0 {
 		return config.MetaKey{}, core.Validationf(id,
@@ -95,7 +99,9 @@ func (a *App) metaKey(id, key string) (config.MetaKey, error) {
 
 // MetaDefineCommand is the command that defines key as typ (a type, or a
 // <placeholder>): `furrow config set meta.<key>.type <typ>`, the key's
-// setting one shell word, since a key may hold a space or a quote.
+// setting one shell word, since a key may hold a space or a quote. It is for
+// a key that can be defined (config.MetaKeyDefinable): `config set` refuses
+// any other.
 func MetaDefineCommand(key, typ string) string {
 	return "furrow config set " + core.ShellQuote("meta."+key+".type") + " " + typ
 }
@@ -257,6 +263,12 @@ func (a *App) lintMeta(idx *core.Index, epics []core.Epic) []core.Problem {
 	var ps []core.Problem
 	for _, k := range slices.Sorted(maps.Keys(undefined)) {
 		ids, rm := named(undefined[k], RmMetaFlag(k))
+		if !config.MetaKeyDefinable(k) {
+			ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "unknown-meta-key", ID: "board", Msg: fmt.Sprintf(
+				`meta key %q is on %s, and config.toml cannot define it (a key holds no "=" and no "."), so it can no longer be written — remove it from each (%s)`,
+				k, ids, rm)})
+			continue
+		}
 		ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "unknown-meta-key", ID: "board", Msg: fmt.Sprintf(
 			"meta key %q is on %s, and config.toml does not define it, so it can no longer be written — define it (`%s`) or remove it from each (%s)",
 			k, ids, MetaDefineCommand(k, "<type>"), rm)})

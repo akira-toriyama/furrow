@@ -217,12 +217,17 @@ func printUpgradeHuman(rep *app.UpgradeReport, standalone bool) {
 		fmt.Fprint(out, "\nmeta keys config.toml does not define, on the epics that hold them:\n")
 		for _, u := range undefined {
 			fmt.Fprintf(out, "  %s  %d: %s\n", u.Key, len(u.Epics), strings.Join(u.Epics, ", "))
+			remove := app.MetaWriteCommands(app.RmMetaFlag(u.Key), nil, u.Epics)[0]
+			if !config.MetaKeyDefinable(u.Key) {
+				fmt.Fprintf(out, "    remove it (a key with \"=\" or \".\" cannot be defined): %s\n", remove)
+				continue
+			}
 			fmt.Fprintf(out, "    define it: %s\n", app.MetaDefineCommand(u.Key, "string"))
-			fmt.Fprintf(out, "    or remove it: %s\n", app.MetaWriteCommands(app.RmMetaFlag(u.Key), nil, u.Epics)[0])
+			fmt.Fprintf(out, "    or remove it: %s\n", remove)
 		}
 		fmt.Fprint(out, "The upgrade does not stop on this, and the values stay. `--meta` refuses such\n")
 		fmt.Fprint(out, "a key and `furrow lint` warns unknown-meta-key until config.toml defines it\n")
-		fmt.Fprint(out, "or it is removed: the two commands under each key, run after the upgrade.\n")
+		fmt.Fprint(out, "or it is removed: the commands under each key, run after the upgrade.\n")
 	}
 	if !rep.Applied {
 		fmt.Fprint(out, "\nin a shard: an epic's `pinned` goes, and `next` treats an epic that held it like\n")
