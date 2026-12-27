@@ -50,12 +50,7 @@ func newVocabCmd() *cobra.Command {
 			default:
 				m, ok := vocabs[name]
 				if !ok {
-					return &core.Error{
-						Code:       core.CodeValidation,
-						Kind:       core.KindValidation,
-						Msg:        fmt.Sprintf("unknown vocabulary %q (known: %s)", name, strings.Join(names, ", ")),
-						Candidates: names,
-					}
+					return unknownVocabErr(name, names)
 				}
 				members = m
 			}
@@ -63,6 +58,22 @@ func newVocabCmd() *cobra.Command {
 			return nil
 		},
 	}
+}
+
+// unknownVocabErr refuses a name that is none of known. The lanes get an answer
+// of their own: they are the names asked for here that are not furrow's but the
+// board's, so what to type is the command that reads the board.
+func unknownVocabErr(name string, known []string) *core.Error {
+	e := &core.Error{Code: core.CodeValidation, Kind: core.KindValidation}
+	switch name {
+	case "lane", "lanes", "status", "statuses", "epic-lanes":
+		e.Msg = fmt.Sprintf("unknown vocabulary %q — each board names its own lanes, in its config.toml: `furrow board` prints them (with --json, `lanes`, and `epic_lanes` for the epics)", name)
+		e.Candidates = []string{"furrow board"}
+	default:
+		e.Msg = fmt.Sprintf("unknown vocabulary %q (known: %s)", name, strings.Join(known, ", "))
+		e.Candidates = known
+	}
+	return e
 }
 
 // emitLines prints one string per line: a JSON array under --json, one JSON

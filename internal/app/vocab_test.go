@@ -26,7 +26,7 @@ func TestVocabulariesAllNonEmpty(t *testing.T) {
 }
 
 // The revisit summary shape is reflected from RevisitSummary's json tags; this
-// frozen copy is the teeth (like config's TestTopLevelKeysFrozen): adding a
+// frozen copy is the teeth (like config's TestBoardKeysFrozen): adding a
 // field fails here first, with the docs follow-through named, instead of
 // surfacing as a confusing check-docs-vocab.sh failure about prose.
 func TestRevisitSummaryKeysFrozen(t *testing.T) {

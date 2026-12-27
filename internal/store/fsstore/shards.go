@@ -68,7 +68,7 @@ func readShards[T any](s *Store, k core.Shards[T]) ([]met[T], error) {
 		}
 		rec, err := k.Unmarshal(b)
 		if err != nil {
-			return nil, shardErr(k.Dir, e.Name(), err)
+			return nil, s.shardErr(k.Dir, e.Name(), err)
 		}
 		stem := strings.TrimSuffix(e.Name(), ".json")
 		k.NoteFile(rec, stem)
@@ -88,7 +88,7 @@ func readShard[T any](s *Store, k core.Shards[T], stem string) (*T, bool, error)
 	}
 	rec, err := k.Unmarshal(b)
 	if err != nil {
-		return nil, false, shardErr(k.Dir, stem+".json", err)
+		return nil, false, s.shardErr(k.Dir, stem+".json", err)
 	}
 	k.NoteFile(rec, stem)
 	return rec, true, nil
@@ -111,7 +111,7 @@ func staleShards[T any](s *Store, k core.Shards[T]) ([]string, error) {
 		data, err := k.Marshal(m.rec)
 		if err != nil {
 			// The caller refuses a flag day on this.
-			return nil, shardErr(k.Dir, m.stem+".json", err)
+			return nil, s.shardErr(k.Dir, m.stem+".json", err)
 		}
 		if !bytes.Equal(m.data, data) {
 			stale = append(stale, m.stem)

@@ -97,6 +97,15 @@ func boardLockHeld(dir string) bool {
 	return err == nil && held
 }
 
+// lockHeldNow is boardLockHeld for a read, which takes no turn: what the read
+// saw before it asked may have ended by the answer, so it looks again.
+func (a *App) lockHeldNow() bool {
+	if a.askingLock != nil {
+		a.askingLock()
+	}
+	return boardLockHeld(a.Dir)
+}
+
 // rebaseIn reports, without running git, whether a rebase or a `git am` is in
 // progress in the checkout that holds dir, and that checkout's top. git keeps
 // either's state in a directory from before it touches a file until after its
@@ -173,8 +182,10 @@ func (a *App) BeginRead(ctx context.Context) error {
 	deadline := time.Now().Add(BoardLockWait)
 	for delay := time.Millisecond; ; delay = min(delay*2, 20*time.Millisecond) {
 		mark := readPullMark(a.Dir)
-		// A mark left running with nobody at the lock is a sync that died.
-		if !strings.HasPrefix(mark, pullRunning) || !boardLockHeld(a.Dir) {
+		// A mark left running with nobody at the lock is a sync that died, if
+		// the mark still stands: a pull that ended in between had it changed
+		// before it let go of the lock.
+		if !strings.HasPrefix(mark, pullRunning) || !a.lockHeldNow() && readPullMark(a.Dir) == mark {
 			a.readMark, a.reading = mark, true
 			break
 		}
@@ -219,12 +230,17 @@ func (a *App) ReadNeverSteady() *core.Error {
 // it says nothing — a record is then a write in progress, and a pull that
 // began since BeginRead looked is ReadSteady's to see.
 func (a *App) noteUnsettled() {
-	write := hasLocal(a.Dir, unfinishedWrite)
-	pull := hasLocal(a.Dir, unfinishedPull)
-	top, rebasing := rebaseIn(a.Dir)
-	if !write && !pull && !rebasing || boardLockHeld(a.Dir) {
+	look := func() (write, pull bool, top string, rebasing bool) {
+		top, rebasing = rebaseIn(a.Dir)
+		return hasLocal(a.Dir, unfinishedWrite), hasLocal(a.Dir, unfinishedPull), top, rebasing
+	}
+	write, pull, _, rebasing := look()
+	if !write && !pull && !rebasing || a.lockHeldNow() {
 		return
 	}
+	// Again, now that nobody is there: what a writer that was just done had on
+	// record is gone, and what one that died left is not.
+	write, pull, top, rebasing := look()
 	const answer = "this answer is of the board as that left it"
 	if write {
 		a.note("a furrow write to this board stopped before it finished, and %s: half written. The next furrow write puts its files back first, `furrow sync` included", answer)
@@ -249,9 +265,30 @@ func (a *App) noteUnsettled() {
 			"answer is of the board as pulled: no file is half written. The next furrow write looks at those bodies first, " +
 			"`furrow sync` included")
 	case pull:
-		a.note("a furrow sync stopped while git was writing upstream's files into this checkout, and %s: part upstream's. "+
-			"The next furrow write puts the files back first, `furrow sync` included", answer)
+		// A pull whose rebase was aborted since looks the same without git.
+		a.note("a furrow sync stopped while git was writing upstream's files into this checkout, and %s: part upstream's, unless a "+
+			"`git rebase --abort` has put every file back since. The next furrow write first puts back any that is not, `furrow sync` included", answer)
 	}
+}
+
+// midRebaseWayOut is the way back for a file of the board at dir that does not
+// parse, while a rebase is in progress in its checkout, "" when none is
+// (fsstore.AskWayOut). It is then the rebase that is to be ended, the way
+// noteUnsettled says: the error under that note used to ask for the file to be
+// repaired or restored from git, which the rebase commits, or its abort
+// resets. With a holder at the board lock a sync may be running this very
+// rebase, which is not to be aborted under it.
+func midRebaseWayOut(dir string) string {
+	top, rebasing := rebaseIn(dir)
+	switch {
+	case !rebasing:
+		return ""
+	case hasLocal(dir, unfinishedPull) && pullRebasing(dir, top) && !boardLockHeld(dir):
+		return fmt.Sprintf("the file may hold conflict markers of the git rebase that a stopped furrow sync left in progress in %s: "+
+			"`git -C %s rebase --abort` ends it and puts every file back as that pull found it. Then run furrow sync", top, core.ShellQuote(top))
+	}
+	return fmt.Sprintf("the file may hold conflict markers of the git rebase or git am in progress in %s: run furrow sync, which "+
+		"clears a rebase that died and says how to end any other", top)
 }
 
 // pullRebasing is pullLeftRebasing for a read, which runs no git: the rebase
