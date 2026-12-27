@@ -1138,8 +1138,9 @@ func TestThePullRecordKeepsItsListOfPaths(t *testing.T) {
 // The one that asks the index leaves the CRLF alone where HEAD's blob has it
 // and converts it where HEAD's does not, whatever upstream's blob has: where the
 // two differ, that is not the blob git wrote the file from. The one that does
-// not ask (`git hash-object`) always converts it, and where both have CRLF names
-// a blob no commit holds. The body was then kept as somebody's, with upstream's
+// not ask (`git hash-object`) always converts it, and where upstream's has CRLF
+// names a blob no commit holds: with LF at HEAD, only the file taken as it is
+// names upstream's. The body was then kept as somebody's, with upstream's
 // text in it, and the note this checkout had not committed was in the stash
 // alone. The next plain sync listed the body as committed, and published it
 // without the note.
