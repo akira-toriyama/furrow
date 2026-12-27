@@ -54,7 +54,7 @@ func newSetCmd() *cobra.Command {
 			"\n" +
 			"Dates: a day or a clock with no zone is read in the board's [due].timezone, and\n" +
 			"JSON holds the instant in UTC. Until its start, `furrow next` leaves the task\n" +
-			"out, except in the lanes of [start].ignore_lanes (by default in-progress).\n" +
+			"out, except in the lanes of [start].ignore_lanes (in-progress among them).\n" +
 			"\n" +
 			"--due-shift moves each due from where it is, so the tasks of a selection keep\n" +
 			"their distances. A task with no due refuses the write.\n" +
