@@ -262,11 +262,13 @@ func newSyncCmd() *cobra.Command {
 			"fails terminally naming it (kind \"sync-lock-stale\"; a pre-flight foreign\n" +
 			"rebase or git am that stays stuck instead exits with the retryable kind\n" +
 			"\"sync-busy\", as does one that begins while sync pulls: sync settles or aborts\n" +
-			"only a rebase it started, and leaves another as it stopped). A full disk, and\n" +
-			"a lock git cannot create in a .git that is not writable, are git-failed at\n" +
-			"once, in git's words. A checkout whose branch was switched while sync\n" +
-			"fetched is \"sync-busy\" too, before anything is committed: what was fetched\n" +
-			"is the other branch's.\n" +
+			"only a rebase it started, and leaves another as it stopped). The rebase of a\n" +
+			"furrow sync that was killed in the middle of its pull is left too, and no\n" +
+			"re-run ends it: \"sync-op-in-progress\", below. A full disk, and a lock git\n" +
+			"cannot create in a .git that is not writable, are git-failed at once, in\n" +
+			"git's words. A checkout whose branch was switched while sync fetched is\n" +
+			"\"sync-busy\" too, before anything is committed: what was fetched is the other\n" +
+			"branch's.\n" +
 			"\n" +
 			syncWaits() + "\n" +
 			"\n" +
@@ -276,8 +278,9 @@ func newSyncCmd() *cobra.Command {
 			"of it; `cleared_rebase` ({autostash, stashed}) and a stderr note say which. A\n" +
 			"running rebase looks the same for a moment, so sync first waits out the\n" +
 			"backoff, and answers \"sync-busy\" if .git/index.lock is there or the repository\n" +
-			"has a hook that can hold a rebase there (pre-rebase, post-index-change,\n" +
-			"reference-transaction). The message names the way out.\n" +
+			"has a hook git runs that can hold a rebase there (pre-rebase,\n" +
+			"post-index-change, reference-transaction; a hook file that is not executable\n" +
+			"is none). The message names the way out.\n" +
 			"\n" +
 			"A rebase that git ends half-way, on a full disk or over a directory it cannot\n" +
 			"write, leaves upstream's files in the working tree and no rebase in progress.\n" +
@@ -295,7 +298,12 @@ func newSyncCmd() *cobra.Command {
 			"  no-git-repo (exit 2)          the board is not inside a git repository\n" +
 			"  sync-op-in-progress (exit 2)  a merge/cherry-pick/revert/bisect of yours is\n" +
 			"                                in progress — finish or abort it (the message\n" +
-			"                                names the exact git command)\n" +
+			"                                names the exact git command). Or, this one\n" +
+			"                                after the fetch, the rebase of a furrow sync\n" +
+			"                                that was killed in the middle of its pull:\n" +
+			"                                `git rebase --abort` puts every file back, and\n" +
+			"                                the next sync pulls again. A furrow write is\n" +
+			"                                refused the same way until then\n" +
 			"  sync-unmerged (exit 2)        unmerged paths with no operation in progress\n" +
 			"  sync-detached-head (exit 2)   HEAD is not on a branch: a sync commit would be\n" +
 			"                                orphaned by the next checkout — check one out\n" +
@@ -323,15 +331,19 @@ func newSyncCmd() *cobra.Command {
 			"back (its re-apply conflicts with what was pulled), it keeps them in the\n" +
 			"stash, warns only on stderr, and exits 0 — so sync probes the stash itself and\n" +
 			"fails with kind \"sync-stash-stranded\" (nothing is pushed), reporting them in\n" +
-			"pending_stash until they are popped. The unmerged index that failure leaves\n" +
-			"behind is explained by a pre-flight (kind \"sync-unmerged\", exit 2), not\n" +
-			"relayed as git's opaque \"<path>: unmerged\". When it leaves none, the board is\n" +
-			"without those files until the pop, and every furrow write and sync in the\n" +
+			"pending_stash, and the message names the way out for where the changes are.\n" +
+			"Where the re-apply left its conflict in the working tree, the files hold both\n" +
+			"sides and the stash a copy, which `git stash pop` refuses over: resolve the\n" +
+			"markers, `git add`, and drop the copy. A binary file gets no markers and holds\n" +
+			"upstream's side alone: take yours from the stash before the drop. That\n" +
+			"unmerged index is explained by a pre-flight of the next sync too (kind\n" +
+			"\"sync-unmerged\", exit 2), not relayed as git's opaque \"<path>: unmerged\".\n" +
+			"Where it left none, the changes are in the stash alone: the board is without\n" +
+			"those files until `git stash pop`, and every furrow write and sync in the\n" +
 			"checkout is refused with the same kind until then: one made meanwhile is what\n" +
-			"the pop conflicts with. Relatedly, a body still carrying\n" +
-			"conflict markers is never auto-committed (kind \"body-conflict-marker\", exit\n" +
-			"2): a commit cannot be un-published, and `furrow lint` flags any that got in\n" +
-			"already.\n" +
+			"the pop conflicts with. Relatedly, a body still carrying conflict markers is\n" +
+			"never auto-committed (kind \"body-conflict-marker\", exit 2): a commit cannot\n" +
+			"be un-published, and `furrow lint` flags any that got in already.\n" +
 			"\n" +
 			"One dirty file stops sync before that: an uncommitted edit of a file upstream\n" +
 			"removed (its task removed or archived there). git's re-apply would put the\n" +

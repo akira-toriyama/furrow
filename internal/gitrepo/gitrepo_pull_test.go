@@ -281,3 +281,34 @@ func TestChangedBlobsAndBlobsReadWhatARangeAdded(t *testing.T) {
 		}
 	}
 }
+
+// A rebase git will not begin over an untracked file names the file, and the
+// failure carries it: the caller then knows the file for this checkout's own,
+// which nothing in the repository says once git has gone (t-79qd). Any other
+// failure carries none.
+func TestRebaseUpstreamCarriesTheUntrackedFilesInItsWay(t *testing.T) {
+	git := gittest.GitOrSkip(t)
+	ctx := context.Background()
+	clone := behindClone(t, git)
+	gittest.RunGit(t, git, clone, "fetch", "-q")
+	if err := os.WriteFile(filepath.Join(clone, "upstream.txt"), []byte("this checkout's own\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Open(ctx, clone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = r.RebaseUpstream(ctx, "@{u}")
+	fe := core.AsError(err)
+	if fe == nil || fe.Kind != core.KindGitFailed || !strings.Contains(fe.Msg, "upstream added upstream.txt") {
+		t.Fatalf("RebaseUpstream = %v; want git-failed that names the file", err)
+	}
+	if got := UntrackedInTheWay(err); !reflect.DeepEqual(got, []string{"upstream.txt"}) {
+		t.Errorf("UntrackedInTheWay = %v; want upstream.txt", got)
+	}
+	for _, other := range []error{nil, errors.New("plain"), gitFailed("git rebase: anything else"), ErrTransientRace} {
+		if got := UntrackedInTheWay(other); got != nil {
+			t.Errorf("UntrackedInTheWay(%v) = %v; want none", other, got)
+		}
+	}
+}

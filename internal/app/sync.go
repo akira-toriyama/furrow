@@ -816,6 +816,15 @@ func (s *syncRun) preflight(beforeFetch bool) error {
 	}
 	if !cleared {
 		if op == "rebase" {
+			// The rebase a sync of this checkout began, and was killed in: no
+			// re-run ends that one.
+			if s.a.leftByPull(ctx, r) {
+				outcome := "nothing was committed, pulled or pushed"
+				if s.turned {
+					outcome = "this sync stopped before its push, and what it committed is intact in this checkout"
+				}
+				return leftRebasing(r.Toplevel(), "an earlier furrow sync", outcome+" — re-run furrow sync")
+			}
 			// Still rebasing after the budget: transient in the common case, so
 			// classify as retryable (exit 3, not the do-not-retry exit 2) and say
 			// how to recover if it's actually a stuck rebase.
@@ -845,12 +854,19 @@ func (s *syncRun) preflight(beforeFetch bool) error {
 	// holding the other half, and refuse (exit 2 — the fix is an edit, not a re-run).
 	if unmerged := r.ConflictedPaths(ctx); len(unmerged) > 0 {
 		s.p.PendingStash = autostashEntries(ctx, r)
+		// `git checkout -- <path>` was the command named for the discard, and
+		// git refuses it on an unmerged path. So did the pop that "the other
+		// half is still in the stash" asked for (t-79qd).
 		msg := fmt.Sprintf("the working tree has unmerged paths (%s) — git will not rebase over them, so sync cannot run. "+
-			"Resolve the conflict markers and `git add` them (or `git checkout -- <path>` to discard), then re-run furrow sync",
+			"Resolve the conflict markers and `git add` them (or `git checkout HEAD -- <path>` to discard), then re-run furrow sync",
 			strings.Join(unmerged, ", "))
 		if len(s.p.PendingStash) > 0 {
-			msg += fmt.Sprintf(". This is what a stash git could not re-apply leaves behind — the other half of those "+
-				"changes is still in the stash: %s", stashSummary(s.p.PendingStash))
+			// The stash is the repository's, so which entry the conflict came from
+			// is not known here, and any other may hold what is nowhere else.
+			msg += fmt.Sprintf(". This is what a stash git could not re-apply leaves behind. The stash holds %s: the entry this "+
+				"conflict came from is a copy to `git stash drop` once it is resolved, not to pop, and no other entry is. A file "+
+				"without markers (a binary one) has nothing of your change: `git checkout <entry> -- <path>` takes your version",
+				stashSummary(s.p.PendingStash))
 		}
 		return &core.Error{
 			Code:    core.CodeValidation,
@@ -1157,14 +1173,17 @@ func (s *syncRun) pull() error {
 		return err
 	}
 	if s.stranded {
+		msg := fmt.Sprintf("the pull rebased cleanly, but git could NOT put your stashed working-tree "+
+			"changes back — they are in the stash, NOT in your working tree: %s. Recover them with "+
+			"`git -C %s stash pop` (resolve any conflict it reports, then re-run furrow sync)",
+			stashSummary(s.p.PendingStash), core.ShellQuote(s.r.Toplevel()))
+		if inTree := s.strandedInTree(); inTree != "" {
+			msg = "the pull rebased cleanly, but " + inTree + ", then re-run furrow sync"
+		}
 		return &core.Error{
-			Code: core.CodeInternal,
-			Kind: core.KindSyncStashStranded,
-			Msg: fmt.Sprintf("the pull rebased cleanly, but git could NOT put your stashed working-tree "+
-				"changes back — they are in the stash, NOT in your working tree: %s. Recover them with "+
-				"`git -C %s stash pop` (resolve any conflict it reports, then re-run furrow sync). The board's "+
-				"own commit is safe; nothing was pushed",
-				stashSummary(s.p.PendingStash), core.ShellQuote(s.r.Toplevel())),
+			Code:    core.CodeInternal,
+			Kind:    core.KindSyncStashStranded,
+			Msg:     msg + ". The board's own commit is safe; nothing was pushed",
 			Details: map[string]any{"pending_stash": s.p.PendingStash},
 		}
 	}
@@ -1561,9 +1580,12 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 		// working tree that has its files back.
 		msg = fmt.Sprintf("pull --rebase hit conflicts; the rebase was aborted (%s), but git could NOT put "+
 			"your stashed working-tree changes back — they are in the stash, "+
-			"NOT in your working tree: %s. Recover them with `git -C %s stash pop`, then re-run furrow sync: "+
-			"it stops on the conflicts again and names the steps for them",
+			"NOT in your working tree: %s. Recover them with `git -C %s stash pop`",
 			s.intact(), stashSummary(p.PendingStash), core.ShellQuote(r.Toplevel()))
+		if inTree := s.strandedInTree(); inTree != "" {
+			msg = fmt.Sprintf("pull --rebase hit conflicts; the rebase was aborted (%s), but %s", s.intact(), inTree)
+		}
+		msg += ", then re-run furrow sync: it stops on the conflicts again and names the steps for them"
 	}
 	if copied != "" {
 		msg += fmt.Sprintf(". git could not put this checkout's uncommitted changes back after the abort, so sync did, from "+

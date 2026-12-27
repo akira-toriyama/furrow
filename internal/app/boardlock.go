@@ -45,7 +45,9 @@ var BoardLockWait = 30 * time.Second
 // earlier holder left unfinished is undone before this one reads anything, and
 // this holder's own are recorded (guardWrites). A pull that git ended half-way
 // is undone likewise, and a holder other than Sync is refused while a rebase
-// is in progress in the checkout (board-busy too: refuseMidRebase).
+// is in progress in the checkout (board-busy too: refuseMidRebase; the one a
+// killed sync's pull left is sync-op-in-progress, which no wait ends:
+// leftRebasing).
 //
 // Failure is board-busy (exit 3, retryable) and says that nothing was read or
 // written, so a caller that can already have written uses lockBoard, and one
