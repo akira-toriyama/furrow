@@ -149,12 +149,16 @@ func TestHelpWordingDrifts(t *testing.T) {
 		{[]string{"epic", "--help"}, []string{"move", "done", "rm"}, []string{"deactivate"}},
 		{[]string{"move", "--help"}, []string{"Out of it, a reopen, it clears `closed`"}, nil},
 		{[]string{"next", "--help"}, []string{"--lanes REPLACES them for one call"}, []string{"widens"}},
-		{[]string{"doctor", "--help"}, []string{"schema-outdated -> `furrow upgrade`"}, nil},
 		{[]string{"brief", "--help"}, []string{"brief never touches git"}, []string{"sync → next"}},
 		{[]string{"edit", "--help"}, []string{"--body-file plan.md"}, []string{`# rewritten\n`}},
 		{[]string{"rm", "--help"}, []string{"the preview and the delete are both exit 2 (kind"}, nil},
 		{[]string{"add", "--help"}, []string{"dependency task id (repeatable; comma-separated)"}, nil},
 		{[]string{"archive", "--help"}, []string{"apply the previewed write (without --yes the command only previews and writes nothing)"}, []string{"does not read archive/"}},
+		// What a gate branches on, which no finding and no refusal says.
+		{[]string{"lint", "--help"}, []string{"`--severity warn` is always exit 0", "stdout all the same. Warnings alone are exit 0"}, nil},
+		{[]string{"doctor", "--help"}, []string{"Exit 1, kind `doctor-unhealthy`, means an error or a warn."}, nil},
+		// sync-task-lane.yml reads the two apart by the report.
+		{[]string{"apply", "--help"}, []string{"Any other non-zero exit is an apply with no report"}, nil},
 		{[]string{"done", "--help"}, []string{"apply the previewed write (without --yes the command only previews and writes nothing)"}, nil},
 	}
 	for _, c := range cases {
