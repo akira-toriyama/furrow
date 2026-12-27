@@ -169,17 +169,8 @@ func (s epicStats) stuckDetail() string {
 	return detail
 }
 
-// CapNames is the "name a few, count the rest" rule the human lines share:
-// the first maxNamed of n items are named and the remainder is a count. It
-// returns how many to name and the ", +N more" suffix ("" when none). The cli
-// renderers and stuckDetail read it from here, so the cap is one number.
-func CapNames(n int) (named int, more string) {
-	const maxNamed = 3
-	if n <= maxNamed {
-		return n, ""
-	}
-	return maxNamed, fmt.Sprintf(", +%d more", n-maxNamed)
-}
+// CapNames is core.CapNames, for this package and the cli renderers.
+func CapNames(n int) (named int, more string) { return core.CapNames(n) }
 
 // RevisitEpics lists the epics with at least one signal, in EpicList's order —
 // the read behind `furrow revisit --epics`, and the source of
@@ -424,7 +415,7 @@ func (s RevisitSummary) Empty() bool {
 
 // RevisitSummary tallies the loop-visible signals over the tasks revisit reads
 // (revisitReads: the open ones, plus those in a [revisit].watch_lanes lane)
-// passing o.match — dep-done and stale — plus the four epic signals
+// passing o.match — stale alone — plus the four epic signals
 // (epic-all-done, epic-stuck, epic-stale, epic-dep-done). With a scope set
 // (ScopeRepo/Repo),
 // repo-less drafts are excluded — the difference from Revisit, which always

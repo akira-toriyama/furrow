@@ -15,8 +15,10 @@ import (
 // went back to. It assumes nothing about what a dep stands for on the board:
 // any edge counts, and the remedy is the same for all of them.
 //
-// It is the lint twin of the `dep-done` revisit signal, but time-gated so it
-// stays quiet: a task that WAS updated after its dep closed does not warn, and
+// Each dep is read by itself, because what one delivered can change X while
+// another is still open. revisit's `dep-done` says that X is free, so it waits
+// for the last one. The check is also time-gated, so that it stays quiet: a
+// task that WAS updated after its dep closed does not warn, and
 // any furrow write to the task clears the warning. A warn, never an error — a
 // task not yet re-read is advisory, not a broken invariant.
 //

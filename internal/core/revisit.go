@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -12,7 +13,7 @@ const (
 	RevisitValueUnset  = "value-unset"  // Value estimate is unset
 	RevisitEffortUnset = "effort-unset" // Effort estimate is unset
 	RevisitStale       = "stale"        // not updated within the stale threshold
-	RevisitDepDone     = "dep-done"     // a dependency is already in the done lane
+	RevisitDepDone     = "dep-done"     // the task has deps, and every one is in the done lane
 	RevisitNoRepo      = "no-repo"      // repos is empty — the task is a draft awaiting a repo
 	// The EPIC signals are about an epic, not a task: they need the member
 	// index, so RevisitReasons (pure, per-task) does not compute them — the app
@@ -70,8 +71,8 @@ type RevisitReason struct {
 // pure: eligibility (e.g. excluding terminal-lane tasks) is the caller's job;
 // this only reports signals, and it is the OPEN task's set — a task in a parked
 // lane revisit reads gets ParkedRevisitReasons instead. Reasons come back in a stable order
-// (no-repo, value, effort, stale, then one dep-done per done dep in Deps order)
-// so output is deterministic. A staleDays <= 0 disables the stale signal, and so
+// (no-repo, value, effort, stale, dep-done), each code at most once, so output is
+// deterministic. A staleDays <= 0 disables the stale signal, and so
 // does startHolds: a start still ahead in a lane that reads it. Such a task is
 // MEANT to sit untouched until its day, and that day has a finding of its own
 // (start-passed). A due ahead does not hold stale back here: a deadline is no
@@ -105,7 +106,7 @@ func RevisitReasons(t Task, now time.Time, staleDays int, doneIDs map[string]boo
 //     itself in front of the reader). A parked task with none is the one no
 //     other read brings back, and elapsed time is all that is left to ask "still
 //     waiting?" with;
-//   - dep-done, one per done dep, exactly as for an open task.
+//   - dep-done, once every dep is done, exactly as for an open task.
 //
 // readIDs is the tasks revisit reads: the open ones and those parked in a
 // watched lane, never a done one. A dep outside both sets — frozen in a lane
@@ -132,15 +133,32 @@ func staleReason(t Task, now time.Time, staleDays int) RevisitReason {
 	return RevisitReason{Code: RevisitStale, Detail: fmt.Sprintf("no update in %dd (threshold %dd)", days, staleDays)}
 }
 
-// depDoneReasons is one dep-done per done dep, in Deps order.
+// depDoneReasons is the one dep-done of a task whose deps are all done
+// (DepsDone), and none for a task with no dep or one still to come. A dep that
+// closes while another is open frees nothing: a write that then moves the task
+// to a lane `next` reads is refused (ready-blocked).
 func depDoneReasons(t Task, doneIDs map[string]bool) []RevisitReason {
-	var rs []RevisitReason
-	for _, dep := range t.Deps {
-		if doneIDs[dep] {
-			rs = append(rs, RevisitReason{Code: RevisitDepDone, Detail: fmt.Sprintf("dep %s is done", dep)})
-		}
+	if len(t.Deps) == 0 || !DepsDone(&t, doneIDs) {
+		return nil
 	}
-	return rs
+	detail := fmt.Sprintf("dep %s is done", t.Deps[0])
+	if len(t.Deps) > 1 {
+		n, more := CapNames(len(t.Deps))
+		detail = fmt.Sprintf("all %d deps are done (%s%s)", len(t.Deps), strings.Join(t.Deps[:n], ", "), more)
+	}
+	return []RevisitReason{{Code: RevisitDepDone, Detail: detail}}
+}
+
+// CapNames is the "name a few, count the rest" rule the human lines share:
+// the first maxNamed of n items are named and the remainder is a count. It
+// returns how many to name and the ", +N more" suffix ("" when none). Every
+// line that names ids reads it from here, so the cap is one number.
+func CapNames(n int) (named int, more string) {
+	const maxNamed = 3
+	if n <= maxNamed {
+		return n, ""
+	}
+	return maxNamed, fmt.Sprintf(", +%d more", n-maxNamed)
 }
 
 // IsStale reports whether t has gone without an update for at least staleDays
