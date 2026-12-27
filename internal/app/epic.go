@@ -946,9 +946,18 @@ func (a *App) noteEpicProse(ref, text string, place notePlace) (before, after *c
 	if text, err = normalizeNote(ref, text); err != nil {
 		return nil, nil, core.Section{}, err
 	}
-	before, after, sec, _, err = a.editEpicProse(ref, nil, func(id, _, body string) (string, core.Section, error) {
-		return place(id, body, text)
+	var repeated []string
+	var wrote bool
+	before, after, sec, wrote, err = a.editEpicProse(ref, nil, func(id, _, body string) (string, core.Section, error) {
+		next, sec, err := place(id, body, text)
+		if err == nil {
+			repeated = core.RepeatedHeadings(body, next)
+		}
+		return next, sec, err
 	})
+	if err == nil && wrote {
+		a.noteRepeated(nil, after.ID, repeated)
+	}
 	return before, after, sec, err
 }
 

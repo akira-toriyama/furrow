@@ -1209,11 +1209,45 @@ func TestARawRuleTheLibraryWouldRewriteIsExitTwo(t *testing.T) {
 		{"rrule:freq=weekly;byday=mo;byday=tu", "BYDAY is written twice"},
 		{"FREQ=DAILY;INTERVAL=0", `the interval in "FREQ=DAILY;INTERVAL=0" must be a positive whole number`},
 		{"every 0 days", `the interval in "every 0 days" must be a positive whole number`},
-		{"rrule:count=0;freq=daily", "a count must be a positive whole number"},
+		{"rrule:count=0;freq=daily", `the count in "rrule:count=0;freq=daily" must be a positive whole number`},
 	} {
 		fe, _ := runErr(t, "add", "x", "--due", "2027-01-05", "--repeat", c.rule)
 		if fe == nil || fe.Code != 2 || !strings.Contains(fe.Msg, c.want) {
 			t.Errorf("add --repeat %q = %+v, want exit 2 saying %q", c.rule, fe, c.want)
+		}
+	}
+}
+
+// One mistake in a typed rule reads as one sentence, whichever spelling made it,
+// and never as a stored rule's or in Go's words. An INTERVAL past the ceiling in
+// a raw line went on to the expansion, which said `stored recurrence rule`; a
+// negative one in the short spelling was an unknown spelling; a number past an
+// int was the library's `strconv.Atoi: … value out of range` (t-ha50).
+func TestATypedRulesNumberIsRefusedInOneSentence(t *testing.T) {
+	initStore(t)
+	const big = "99999999999999999999"
+	for _, c := range []struct{ rule, want string }{
+		{"FREQ=DAILY;INTERVAL=10001", `the interval in "FREQ=DAILY;INTERVAL=10001" must be at most 10000`},
+		{"every 10001 days", `the interval in "every 10001 days" must be at most 10000`},
+		{"FREQ=DAILY;INTERVAL=" + big, `the interval in "FREQ=DAILY;INTERVAL=` + big + `" must be at most 10000`},
+		{"every " + big + " days", `the interval in "every ` + big + ` days" must be at most 10000`},
+		{"FREQ=DAILY;INTERVAL=-1", `the interval in "FREQ=DAILY;INTERVAL=-1" must be a positive whole number`},
+		{"every -1 days", `the interval in "every -1 days" must be a positive whole number`},
+		{"FREQ=DAILY;INTERVAL=two", `the interval in "FREQ=DAILY;INTERVAL=two" must be a positive whole number`},
+		{"FREQ=DAILY;COUNT=" + big, `the count in "FREQ=DAILY;COUNT=` + big + `" must be at most 9223372036854775807`},
+		{"daily for " + big + " times", `the count in "daily for ` + big + ` times" must be at most 9223372036854775807`},
+		{"FREQ=DAILY;COUNT=-1", `the count in "FREQ=DAILY;COUNT=-1" must be a positive whole number`},
+		{"daily for -1 times", `the count in "daily for -1 times" must be a positive whole number`},
+	} {
+		fe, _ := runErr(t, "add", "x", "--due", "2027-01-05", "--repeat", c.rule)
+		if fe == nil || fe.Code != 2 || !strings.Contains(fe.Msg, c.want) {
+			t.Errorf("add --repeat %q = %+v, want exit 2 saying %q", c.rule, fe, c.want)
+			continue
+		}
+		for _, not := range []string{"stored", "strconv", "unknown recurrence spelling"} {
+			if strings.Contains(fe.Msg, not) {
+				t.Errorf("add --repeat %q says %q: %s", c.rule, not, fe.Msg)
+			}
 		}
 	}
 }

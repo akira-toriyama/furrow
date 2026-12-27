@@ -95,8 +95,16 @@ func noteLast(id, body, text string) (string, core.Section, error) {
 	return next, core.Section{}, err
 }
 
-func noteFirst(_, body, text string) (string, core.Section, error) {
-	return prependedBody(body, text), core.Section{}, nil
+// noteFirst refuses a note that would take what follows it in the body into
+// a fence or a comment it leaves open (core.RefuseLeftOpen).
+func noteFirst(id, body, text string) (string, core.Section, error) {
+	next, follows := prependedBody(body, text)
+	if follows {
+		if err := core.RefuseLeftOpen(id, text); err != nil {
+			return "", core.Section{}, err
+		}
+	}
+	return next, core.Section{}, nil
 }
 
 func noteIn(section string) notePlace {
@@ -112,10 +120,34 @@ func (a *App) noteProse(id, text string, place notePlace) (*core.Task, core.Sect
 	if err != nil {
 		return nil, core.Section{}, err
 	}
-	task, sec, _, err := a.editProse(id, nil, func(id, _, body string) (string, core.Section, error) {
-		return place(id, body, text)
+	var repeated []string
+	task, sec, wrote, err := a.editProse(id, nil, func(id, _, body string) (string, core.Section, error) {
+		next, sec, err := place(id, body, text)
+		if err == nil {
+			repeated = core.RepeatedHeadings(body, next)
+		}
+		return next, sec, err
 	})
+	if err == nil && wrote {
+		a.noteRepeated(nil, task.ID, repeated)
+	}
 	return task, sec, err
+}
+
+// noteRepeated says which headings a note left the body of id holding more
+// than once (core.RepeatedHeadings): the note is not refused, as a write that
+// names a section is, because furrow's own record adds a section of the same
+// heading again and again — but `--section` can no longer name it. idx is the
+// index whose save writes the note (noteWrite), nil for a note written.
+func (a *App) noteRepeated(idx *core.Index, id string, headings []string) {
+	for _, h := range headings {
+		msg := fmt.Sprintf("%s has the heading %q more than once now: a --section that names it is section-ambiguous until one of them reads otherwise", id, h)
+		if idx == nil {
+			a.note("%s", msg)
+		} else {
+			a.noteWrite(idx, "%s", msg)
+		}
+	}
 }
 
 // bodyEdit composes the body a write leaves from the one it finds, and names
@@ -367,8 +399,9 @@ func (a *App) appendedBody(id, text string) (string, error) {
 // title line when it has one (core.TitleLine), else at the very top. The
 // paragraph is separated from the heading and from what follows by exactly one
 // blank line each, whatever blank lines the body had there; the rest of the
-// body is otherwise preserved byte-for-byte.
-func prependedBody(body, text string) string {
+// body is otherwise preserved byte-for-byte. follows says whether any of the
+// body comes after text.
+func prependedBody(body, text string) (next string, follows bool) {
 	eol := core.BodyEOL(body)
 	var b strings.Builder
 	rest := body
@@ -381,13 +414,14 @@ func prependedBody(body, text string) string {
 	b.WriteString(strings.TrimRight(text, "\r\n"))
 	b.WriteString(eol)
 	if rest = strings.TrimLeft(rest, "\r\n"); strings.TrimSpace(rest) != "" {
+		follows = true
 		b.WriteString(eol)
 		b.WriteString(rest)
 		if !strings.HasSuffix(rest, "\n") {
 			b.WriteString(eol)
 		}
 	}
-	return b.String()
+	return b.String(), follows
 }
 
 // bodyState is one body file as git sees it: whether it exists, and its

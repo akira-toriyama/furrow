@@ -157,4 +157,11 @@ func TestShowSectionReadsCommentsAndNFC(t *testing.T) {
 			t.Errorf("%v --outline = %q, want the two headings outside the comment", read, got)
 		}
 	}
+	// Indented four spaces after a paragraph, `<!--` is a line of code, which
+	// opens no comment.
+	for _, read := range [][]string{{"show", addTask(t, "t", "--body", "# t\n\nintro\n\n    <!--\n\n## H\n\nh\n")}, {"epic", "show", addEpic(t, "t", "--body", "# t\n\nintro\n\n    <!--\n\n## H\n\nh\n")}} {
+		if got := mustRun(t, append(slices.Clone(read), "--outline")...); !strings.HasSuffix(got, "  ## H\n") {
+			t.Errorf("%v --outline = %q, want ## H after the indented <!--", read, got)
+		}
+	}
 }

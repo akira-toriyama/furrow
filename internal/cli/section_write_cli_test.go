@@ -139,6 +139,94 @@ func TestNoteRefusesAHeadingIntoAnOpenFence(t *testing.T) {
 	}
 }
 
+// A lane move's note is held to the same rule as `note`: its heading would
+// land in the fence or the comment the body ends in. Nothing moves either.
+func TestLaneNoteRefusesAHeadingIntoAnOpenFence(t *testing.T) {
+	initStore(t)
+	for open, closer := range map[string]string{"```": "```", "<!--": "-->"} {
+		body := "# open\n\nx\n\n" + open + "\nopen\n"
+		for _, args := range [][]string{{"done", "", "--note"}, {"move", "", "ready", "--note"}, {"set", "", "--lane", "ready", "--note"}} {
+			id := addTask(t, "open", "--body", body)
+			args = append(slices.Clone(args), "## 結果\n\nok")
+			args[1] = id
+			r := unwritten(t, id, "", args...)
+			if r.Kind != "validation" || r.Subject != id || !strings.Contains(r.Msg, "opened on its line 5") || !strings.Contains(r.Msg, "a line of "+closer+" alone") {
+				t.Errorf("%v into an open %s: %+v", args[0], open, r)
+			}
+			if got := mustRun(t, "--json", "show", id); !strings.Contains(got, `"lane": "backlog"`) && !strings.Contains(got, `"lane": "inbox"`) {
+				t.Errorf("%v: the refused note moved the task: %s", args[0], got)
+			}
+			args[len(args)-1] = closer + "\n\n## 結果\n\nok"
+			mustRun(t, args...)
+			if got := mustRun(t, "show", id, "--outline"); !strings.HasSuffix(got, "  ## 結果\n") {
+				t.Errorf("%v: the note that closes it: --outline = %q, want ## 結果", args[0], got)
+			}
+		}
+	}
+	// One refused body refuses the whole close, and no note lands.
+	open, plain := addTask(t, "open", "--body", "# open\n\n```\nopen\n"), addTask(t, "plain", "--body", "# plain\n")
+	was := readBody(t, plain)
+	if fe, _ := runErr(t, "done", plain, open, "--note", "## 結果\n\nok"); fe == nil || fe.Subject != open {
+		t.Errorf("done of two, one open: %+v; want the open one refused", fe)
+	}
+	if got := readBody(t, plain); got != was {
+		t.Errorf("done of two, one open: the other body is now %q", got)
+	}
+}
+
+// `note --prepend` puts the note ahead of the rest of the body, so a note that
+// leaves a fence or a comment open would take all of it in: refused, and a
+// note that closes it goes in. With nothing after it, the note is the end of
+// the body, as a plain note is.
+func TestPrependRefusesAnOpenFence(t *testing.T) {
+	initStore(t)
+	body := "# open\n\nintro\n\n## A\n\na\n"
+	for _, id := range []string{addTask(t, "open", "--body", body), addEpic(t, "open", "--body", body)} {
+		for open, closer := range map[string]string{"```": "```", "<!--": "-->"} {
+			r := unwritten(t, id, open+"\nx\n", "note", id, "--prepend", "-")
+			if r.Kind != "validation" || r.Subject != id || !strings.Contains(r.Msg, "opened on its line 1") || !strings.Contains(r.Msg, "a line of "+closer+" alone") {
+				t.Errorf("%s: a prepend that leaves %s open: %+v", id, open, r)
+			}
+		}
+		mustRun(t, "note", id, "--prepend", "```\nx\n```")
+		if got := mustRun(t, "show", id, "--outline"); !strings.HasSuffix(got, "  ## A\n") {
+			t.Errorf("%s: a prepend that closes its fence: --outline = %q, want ## A", id, got)
+		}
+	}
+	for _, id := range []string{addTask(t, "bare", "--body", "# bare\n"), addEpic(t, "bare", "--body", "# bare\n")} {
+		if out, code := runIn(t, "```\nx\n", "note", id, "--prepend", "-"); code != 0 {
+			t.Errorf("%s: a prepend to a body of its title alone: exit %d\n%s", id, code, out)
+		}
+	}
+}
+
+// A note that names no section is written when it gives the body a heading it
+// already holds (a record that adds a section of the same heading again and
+// again is how notes are used), and a `note:` line says --section can no
+// longer name it. A note to a section is refused instead.
+func TestNoteSaysAHeadingIsRepeated(t *testing.T) {
+	initStore(t)
+	body := "# r\n\n## A\n\na\n"
+	says := func(id string) string {
+		return "note: " + id + " has the heading \"## A\" more than once now: a --section that names it is section-ambiguous until one of them reads otherwise\n"
+	}
+	for _, id := range []string{addTask(t, "r", "--body", body), addEpic(t, "r", "--body", body)} {
+		for _, args := range [][]string{{"note", id, "## A\n\nb"}, {"note", id, "--prepend", "## A\n\nb"}} {
+			stdout, stderr := mustSplit(t, args...)
+			if !strings.HasPrefix(stdout, "noted "+id) || !strings.Contains(stderr, says(id)) {
+				t.Errorf("%v: stdout %q, stderr %q; want the note written and %q", args, stdout, stderr, says(id))
+			}
+		}
+		if _, stderr := mustSplit(t, "note", id, "## B\n\nb"); strings.Contains(stderr, "more than once") {
+			t.Errorf("%s: a new heading: stderr %q", id, stderr)
+		}
+	}
+	id := addTask(t, "r", "--body", body)
+	if _, stderr := mustSplit(t, "done", id, "--note", "## A\n\nb"); !strings.Contains(stderr, says(id)) {
+		t.Errorf("done --note: stderr %q; want %q", stderr, says(id))
+	}
+}
+
 func TestEditSectionReplacesOneSection(t *testing.T) {
 	for _, id := range sectionTargets(t) {
 		was := shownUpdated(t, id)

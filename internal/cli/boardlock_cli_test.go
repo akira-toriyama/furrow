@@ -16,6 +16,7 @@ import (
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/dirlock"
 	"github.com/akira-toriyama/furrow/v11/internal/gittest"
+	"github.com/akira-toriyama/furrow/v11/internal/testutil"
 )
 
 // shortBoardLockWait makes a command behind a held board lock fail fast.
@@ -313,6 +314,54 @@ func TestARefusedWriterKeepsItsStdin(t *testing.T) {
 		}
 		if fe, _, _ := execCLI(t, c.stdin, c.args...); fe != nil {
 			t.Errorf("%v on the free board = %+v; the case proves nothing", c.args, fe)
+		}
+	}
+}
+
+// The re-run line runs the same from any directory (t-q5jt): a relative
+// FURROW_DIR stayed relative, and a board the cwd found put no board in the
+// line, so pasted elsewhere it named no board, or another one. It changes to
+// the directory the run started in, where the cwd finds the same board with
+// the same scope, and carries FURROW_DIR absolute.
+func TestARefusedWritersReRunRunsFromAnyDirectory(t *testing.T) {
+	t.Setenv(app.EnvBoard, "")
+	testutil.ConfigHome(t)
+	repo := t.TempDir()
+	if _, err := app.Init(repo); err != nil {
+		t.Fatal(err)
+	}
+	store := filepath.Join(repo, app.DirName)
+	t.Setenv(app.EnvDir, store)
+	id := addTask(t, "target", "--lane", "ready")
+	shortBoardLockWait(t)
+	t.Chdir(repo)
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ env, wantDir string }{
+		{app.DirName, filepath.Join(cwd, app.DirName)}, // relative: made absolute
+		{"", ""}, // found from the cwd: found there again
+	} {
+		t.Setenv(app.EnvDir, store) // holdBoard reads it
+		held := holdBoard(t)
+		t.Setenv(app.EnvDir, c.env)
+		fe, _, _ := execCLI(t, "text", "note", id, "-")
+		held.Release()
+		if fe == nil || fe.Kind != core.KindBoardBusy || len(fe.Candidates) != 1 {
+			t.Errorf("FURROW_DIR=%q: behind a held lock = %+v, want board-busy with the re-run", c.env, fe)
+			continue
+		}
+		// Pasted from another directory, the line reaches furrow from the
+		// directory the run started in, with the board's place in FURROW_DIR.
+		show := `cd / && unset FURROW_DIR; furrow() { printf '%s\0' "$PWD" "$FURROW_DIR" "$@"; cat; }` + "\n" + fe.Candidates[0]
+		got, err := exec.Command("sh", "-c", show).Output()
+		if err != nil {
+			t.Errorf("FURROW_DIR=%q: sh cannot run %q: %v", c.env, fe.Candidates[0], err)
+			continue
+		}
+		if want := strings.Join([]string{cwd, c.wantDir, "note", id, "-"}, "\x00") + "\x00text"; string(got) != want {
+			t.Errorf("FURROW_DIR=%q: the re-run %q gets\n%q, want\n%q", c.env, fe.Candidates[0], got, want)
 		}
 	}
 }

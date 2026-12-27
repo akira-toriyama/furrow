@@ -135,6 +135,11 @@ func (s *writeSelector) guard(cmd *cobra.Command, ids []string) error {
 			return core.Validationf("", "--all-repos widens a -q selection and selects nothing alone — add -q '<query>' (every task: -q '"+everyTaskQuery+"')")
 		}
 		if s.yes {
+			if len(ids) == 0 {
+				// No ids either: the call names no task, --yes or not. "explicit
+				// ids apply directly" answered ids that were never given.
+				return s.noTask(cmd)
+			}
 			return core.Validationf("", "--yes confirms a -q selection; explicit ids apply directly, with no preview to confirm — drop --yes")
 		}
 		if cmd.Flags().Changed("yes") {

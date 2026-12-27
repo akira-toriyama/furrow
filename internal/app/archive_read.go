@@ -261,12 +261,17 @@ func (a *App) fillHandedOnTo(items []ShowItem, archive *seriesPool) {
 // and until t-yszb every mutator returned the bare miss while only `show` knew
 // to mention the archive. Best-effort probe (ArchivedContains' contract): no
 // archive, no enrichment — never a different error. An id that is an EPIC's
-// is a third situation (otherKind), and the miss names the commands that take
-// it.
+// is a third situation (otherKind), and the miss says so; notFoundTaskAs
+// names the epic command that does what the task command was asked.
 func (a *App) notFoundTask(id string) *core.Error {
+	return a.notFoundTaskAs(id, epicUse{})
+}
+
+// notFoundTaskAs is notFoundTask for a write that has an epic twin (u).
+func (a *App) notFoundTaskAs(id string, u epicUse) *core.Error {
 	e := core.NotFound(id)
 	if len(a.otherKind([]string{id}, true)) > 0 {
-		e.Msg += " (it is an epic — use `furrow epic set|done|…`)"
+		e.Msg += " (it is an epic" + a.epicRemedy([]string{id}, u) + ")"
 		return e
 	}
 	if arch, unread := a.ArchivedContains([]string{id}); len(arch) > 0 {
@@ -286,25 +291,100 @@ func archivedWay(unread error, way string) string {
 	return way
 }
 
+// epicUse is the task write a miss on an epic's id came from, so the miss can
+// name the epic command that does the same, spelled with the epic's id to be
+// pasted. "use `furrow epic set|done|…`" named no command a shell takes.
+type epicUse struct {
+	cmd   string   // done, move, set, rm, archive, reconcile; "" = a write with no epic twin
+	lane  string   // move: the lane the tasks were to go to
+	flags []string // set: the flags given, in SetOpts.requested order
+}
+
+// epicSetFlags are the flags `furrow epic set` shares with `furrow set`, by name.
+var epicSetFlags = []string{"--title", "--add-label", "--rm-label", "--add-dep", "--rm-dep", "--meta", "--rm-meta"}
+
+// epicRemedy is the clause a miss on epics' ids (ids) ends with: what u does
+// to an epic. A move to the task done lane is a close (`epic done`); a lane an
+// epic can be in is passed on, any other is a placeholder beside the epic
+// lanes. An epic command that takes one epic is spelled once per id.
+func (a *App) epicRemedy(ids []string, u epicUse) string {
+	quoted := make([]string, len(ids))
+	for i, id := range ids {
+		quoted[i] = core.ShellQuote(id)
+	}
+	// each spells an epic command that takes one epic once per id; the
+	// ids are the only text put into it.
+	each := func(head, tail string) string {
+		cmds := make([]string, len(quoted))
+		for i, id := range quoted {
+			cmds[i] = "`" + head + " " + id + tail + "`"
+		}
+		return strings.Join(cmds, ", then ")
+	}
+	switch u.cmd {
+	case "done":
+		return " — use " + each("furrow epic done", "")
+	case "move":
+		if u.lane == a.Cfg.DoneLane {
+			return " — use " + each("furrow epic done", "")
+		}
+		lanes := a.EpicLanes().Order
+		if slices.Contains(lanes, u.lane) {
+			return fmt.Sprintf(" — use `furrow epic move %s %s`", strings.Join(quoted, " "), core.ShellQuote(u.lane))
+		}
+		return fmt.Sprintf(" — use `furrow epic move %s <lane>` with an epic lane (%s)", strings.Join(quoted, " "), strings.Join(lanes, ", "))
+	case "set":
+		var missing []string
+		for _, f := range u.flags {
+			if !slices.Contains(epicSetFlags, f) {
+				missing = append(missing, f)
+			}
+		}
+		if len(missing) > 0 {
+			return " — `furrow epic set` takes no " + strings.Join(missing, " / ")
+		}
+		return " — use " + each("furrow epic set", " "+strings.Join(u.flags, " … ")+" …")
+	case "rm":
+		return " — use " + each("furrow epic rm", "")
+	case "archive":
+		return ", and epics are never archived"
+	case "reconcile":
+		return " — `reconcile` takes tasks; " + each("furrow note", " <text>") + " writes in an epic's body"
+	}
+	return ", and this command takes tasks only"
+}
+
 // batchMissingErr is the batch mutators' all-or-nothing not-found shape
 // (details.missing, the show batch contract) with the same archived
 // enrichment: the archived subset of the misses rides in details.archived and
 // the message counts it. total is the whole (deduped) batch size; verb is the
-// past participle the message reports ("moved", "set").
+// past participle the message reports ("moved", "set"), and names the epic
+// command of the misses that are epics where there is one.
 func (a *App) batchMissingErr(missing []string, total int, verb string) *core.Error {
-	use := "set|done|…"
-	if verb == "removed" {
-		use = "rm"
+	var u epicUse
+	switch verb {
+	case "removed":
+		u.cmd = "rm"
+	case "archived":
+		u.cmd = "archive"
+	case "reconciled":
+		u.cmd = "reconcile"
 	}
-	return a.batchMissErr(missing, total, verb, a.otherKind(missing, true), use)
+	epics := a.otherKind(missing, true)
+	return a.batchMissErr(missing, total, verb, epics, epics, u)
 }
 
 // epicMovedErr is batchMissingErr for a task move that was handed an epic, by
 // id, prefix or title (resolveEpicIn); nil when no id of the batch is one. The
-// close shares the move, so the done lane keeps the wording of `done`. Best
+// close shares the move, so the done lane names `epic done` (epicRemedy). Best
 // effort, as otherKind is: epics that cannot be read name nothing.
 func (a *App) epicMovedErr(idx *core.Index, ids []string, lane, verb string) *core.Error {
-	var uniq, missing, named []string
+	return a.epicMissErr(idx, ids, verb, epicUse{cmd: "move", lane: lane})
+}
+
+// epicMissErr is epicMovedErr for any task write u that has an epic twin.
+func (a *App) epicMissErr(idx *core.Index, ids []string, verb string, u epicUse) *core.Error {
+	var uniq, missing, named, epicIDs []string
 	for _, id := range ids {
 		if slices.Contains(uniq, id) {
 			continue
@@ -325,6 +405,7 @@ func (a *App) epicMovedErr(idx *core.Index, ids []string, lane, verb string) *co
 		if err != nil {
 			continue
 		}
+		epicIDs = append(epicIDs, id)
 		if id != ref {
 			id = fmt.Sprintf("%s %q", id, ref)
 		}
@@ -333,11 +414,7 @@ func (a *App) epicMovedErr(idx *core.Index, ids []string, lane, verb string) *co
 	if len(named) == 0 {
 		return nil
 	}
-	use := "move"
-	if lane == a.Cfg.DoneLane {
-		use = "set|done|…"
-	}
-	return a.batchMissErr(missing, len(uniq), verb, named, use)
+	return a.batchMissErr(missing, len(uniq), verb, named, epicIDs, u)
 }
 
 // epicSetLaneErr is epicMovedErr for `set <ids> --lane`: nil when o moves no
@@ -357,6 +434,30 @@ func (a *App) epicSetLaneErr(idx *core.Index, ids []string, o SetOpts) error {
 	return e
 }
 
+// epicSetFieldsErr is epicSetLaneErr for a `set` of several ids that moves no
+// lane: an epic among them is refused naming `epic set` with the flags given.
+// A write of one id has notFoundTaskAs, the shape of every other miss of it.
+func (a *App) epicSetFieldsErr(idx *core.Index, ids []string, o SetOpts) error {
+	if o.Lane != nil {
+		return nil
+	}
+	if e := a.epicMissErr(idx, ids, "set", o.asEpicUse()); e != nil {
+		return e // not the bare return: a nil *core.Error is a non-nil error
+	}
+	return nil
+}
+
+// asEpicUse is the `set` o asks, as epicRemedy reads it.
+func (o SetOpts) asEpicUse() epicUse {
+	u := epicUse{cmd: "set"}
+	for _, f := range o.requested() {
+		if f.set {
+			u.flags = append(u.flags, f.name)
+		}
+	}
+	return u
+}
+
 // vetSet is validateSetOpts for a write that knows its ids. An epic's lanes are
 // not the tasks', so a lane no task has is asked of the ids before it is called
 // unknown: `set <epic> --lane active` was refused as a mistyped lane and never
@@ -374,9 +475,10 @@ func (a *App) vetSet(subject string, ids []string, o SetOpts) error {
 	return err
 }
 
-// batchMissErr is the one shape of both: epics names the misses that are epics,
-// and use the `furrow epic` command that takes them.
-func (a *App) batchMissErr(missing []string, total int, verb string, epics []string, use string) *core.Error {
+// batchMissErr is the one shape of both: named names the misses that are
+// epics as the message shows them, epicIDs are their ids, and u the write
+// epicRemedy turns into the epic command.
+func (a *App) batchMissErr(missing []string, total int, verb string, named, epicIDs []string, u epicUse) *core.Error {
 	details := map[string]any{"missing": missing}
 	msg := fmt.Sprintf("%d of %d ids not found — nothing was %s", len(missing), total, verb)
 	if arch, unread := a.ArchivedContains(missing); len(arch) > 0 {
@@ -384,12 +486,12 @@ func (a *App) batchMissErr(missing []string, total int, verb string, epics []str
 		ids := strings.Join(arch, " ")
 		msg += fmt.Sprintf(" (%d archived%s)", len(arch), archivedWay(unread, fmt.Sprintf(" — restore with `furrow unarchive %s`, or read with `furrow show %s --archived`", ids, ids)))
 	}
-	if len(epics) > 0 {
+	if len(named) > 0 {
 		is := "is an epic"
-		if len(epics) > 1 {
+		if len(named) > 1 {
 			is = "are epics"
 		}
-		msg += fmt.Sprintf(" (%s %s — use `furrow epic %s`)", strings.Join(epics, ", "), is, use)
+		msg += fmt.Sprintf(" (%s %s%s)", strings.Join(named, ", "), is, a.epicRemedy(epicIDs, u))
 	}
 	return &core.Error{Code: core.CodeNotFound, Kind: core.KindNotFound, Msg: msg, Details: details}
 }

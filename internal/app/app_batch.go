@@ -64,11 +64,16 @@ func (a *App) moveMany(ids []string, lane, note string) ([]*core.Task, []*Repeat
 	bodies := occurrenceBodies(occurrences)
 	if note != "" {
 		for _, id := range order {
-			next, err := a.appendedBody(id, note)
+			body, err := a.Store.LoadBody(id)
+			if err != nil {
+				return nil, nil, err
+			}
+			next, err := core.AppendNote(id, body, note)
 			if err != nil {
 				return nil, nil, err
 			}
 			bodies[id] = next
+			a.noteRepeated(idx, id, core.RepeatedHeadings(body, next))
 		}
 	}
 	for _, id := range order {
@@ -350,6 +355,11 @@ func (a *App) Set(id string, o SetOpts) (*core.Task, []core.PriorityChange, *Rep
 	if err := a.epicSetLaneErr(idx, []string{id}, o); err != nil {
 		return nil, nil, nil, err
 	}
+	if !idx.Has(id) && len(a.otherKind([]string{id}, true)) > 0 {
+		// The miss mutateInPostAt would return, naming `epic set` with the
+		// flags given: an epic's id is no typo.
+		return nil, nil, nil, a.notFoundTaskAs(id, o.asEpicUse())
+	}
 	dates, err := a.resolveDates(o)
 	if err != nil {
 		return nil, nil, nil, err
@@ -597,6 +607,9 @@ func (a *App) SetMany(ids []string, o SetOpts) ([]*core.Task, []*RepeatReport, e
 	}
 	ids, o = idx.ResolveIDs(ids), resolveSetRefs(idx, o)
 	if err := a.epicSetLaneErr(idx, ids, o); err != nil {
+		return nil, nil, err
+	}
+	if err := a.epicSetFieldsErr(idx, ids, o); err != nil {
 		return nil, nil, err
 	}
 	order, err := a.resolveBatch(idx, ids, "set")
@@ -894,7 +907,12 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, dates setDates, an
 				return renumbered, nil, nil, err
 			}
 		}
-		prose[id] = core.AppendParagraph(body, note)
+		next, err := core.AppendNote(id, body, note)
+		if err != nil {
+			return renumbered, nil, nil, err
+		}
+		prose[id] = next
+		a.noteRepeated(idx, id, core.RepeatedHeadings(body, next))
 		t.Updated = now
 	}
 	if retitled {

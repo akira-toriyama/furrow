@@ -623,13 +623,14 @@ func newNoteCmd() *cobra.Command {
 			"and code fences, as one block set off from the rest of the body by a blank\n" +
 			"line. Only the newlines at its end are trimmed, and furrow adds no date and\n" +
 			"no heading of its own. A --note on `done`, `move` or `set --lane` lands the\n" +
-			"same way.\n\n" +
+			"same way, and is refused the same way (the open fence below).\n\n" +
 			"--prepend places the paragraph FIRST instead: right after the body's `# title`\n" +
 			"line when it has one (an occurrence's `previous: [[id]]` back-link stays above\n" +
 			"it), else at the very top — for the \"latest decision at the top\" habit on a\n" +
 			"long record, without replacing the whole body through `edit --body`. The\n" +
 			"rest of the body is kept byte-for-byte; `--json` then carries `prepended`\n" +
-			"instead of `appended`.\n\n" +
+			"instead of `appended`. A note that leaves a code fence or an HTML comment\n" +
+			"open would take the rest of the body into it: exit 2, nothing written.\n\n" +
 			"--section <heading> places the paragraph at the END of one section instead:\n" +
 			"before the next heading of that section's level or above, so after the\n" +
 			"sections below it. Name the heading as `furrow show --section` takes it: its\n" +
@@ -650,7 +651,9 @@ func newNoteCmd() *cobra.Command {
 			"A note with a heading, added to a body that ends in a code fence or an HTML\n" +
 			"comment nothing closes, is exit 2 and says how to start the note to close\n" +
 			"it: there the heading would not be read as one. The body is not closed for\n" +
-			"you.\n\n" +
+			"you. A note without --section that leaves the body a heading more than\n" +
+			"once is written, and a stderr `note:` names the heading no --section can\n" +
+			"name now.\n\n" +
 			"<id> may name a TASK or an EPIC — the two share the bodies/ directory, so an\n" +
 			"epic's progress record is the same operation on the same file, and only the\n" +
 			"shard that stamps `updated` differs. MEMBERSHIP routes it, not the id's\n" +
