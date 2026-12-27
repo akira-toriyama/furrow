@@ -63,6 +63,18 @@ func TestCloseRemedyTakesUpstreamsShardOnlyWhereClosedIsDisputed(t *testing.T) {
 		}
 	}
 
+	// rm says that the series ends with the occurrence it deletes. The remedy
+	// names the task that carries it on, and only where there is one.
+	alarm := "(rm says that this ends the series, as it sees this checkout alone: t-up upstream carries on t-k3m9p's series)"
+	if !strings.Contains(msg, alarm) {
+		t.Errorf("remedy for a fork lacks %q:\n%s", alarm, msg)
+	}
+	spent := agree
+	spent.Carriers = nil
+	if msg := closeRemedy("/b", []closeDispute{spent}, true, false); strings.Contains(msg, "rm says") {
+		t.Errorf("remedy where upstream's series is over says that it is carried on:\n%s", msg)
+	}
+
 	disputed := agree
 	disputed.ID, disputed.Path, disputed.Take, disputed.RevertsRead = "t-taken", ".furrow/tasks/t-taken.json", true, true
 	disputed.Local = []string{"t-own2"}
@@ -214,9 +226,7 @@ func TestPullOnlySyncReadsTheCloseNoCommitHolds(t *testing.T) {
 			}
 			syncGoesOn(t, git, cloneA)
 			syncGoesOn(t, git, cloneB)
-			if _, err := boardAt(t, cloneA, t1).Done(chore.ID); err != nil {
-				t.Fatal(err)
-			}
+			theirs := closeMinting(t, boardAt(t, cloneA, t1), chore.ID)
 			syncGoesOn(t, git, cloneA)
 			if _, err := boardAt(t, cloneB, t1.Add(apart)).Done(chore.ID); err != nil {
 				t.Fatal(err)
@@ -240,6 +250,9 @@ func TestPullOnlySyncReadsTheCloseNoCommitHolds(t *testing.T) {
 			}
 			if !strings.Contains(fe.Msg, "`furrow rm "+mine+" --yes`") {
 				t.Fatalf("the steps leave out the occurrence this checkout's close minted (%s): %s", mine, fe.Msg)
+			}
+			if want := theirs + " upstream carries on " + chore.ID + "'s"; !strings.Contains(fe.Msg, want) {
+				t.Errorf("the steps do not say %q beside the rm that says the series ends: %s", want, fe.Msg)
 			}
 			details, _ := fe.Details.(map[string]any)
 			occ, _ := details["occurrences"].(map[string]map[string][]string)
