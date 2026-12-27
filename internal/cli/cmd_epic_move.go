@@ -155,7 +155,8 @@ func newEpicDoneCmd() *cobra.Command {
 			"dep. Branch on the fields, never on the line.\n\n" +
 			"The PREVIOUS active epic speaks for what the declaration does not cover:\n" +
 			"every repo when nothing is declared; else only a freed repo that is none\n" +
-			"of the proposed epic's `repos`, and never when the epic being\n" +
+			"of the proposed epic's `repos` (one with no repo yet follows in all of\n" +
+			"them), and never when the epic being\n" +
 			"closed was not active (nothing was freed). The `previous` key in --json is\n" +
 			"always computed over every repo.\n\n" +
 			"Closing an epic ahead of its tail is untidy, not broken, so members still\n" +
@@ -340,6 +341,9 @@ func printEpicNext(board *app.EpicsRead, lanes core.EpicLanes, m app.EpicMoved, 
 	case opened != nil:
 		if left {
 			repos = app.ReposOutside(repos, opened.MemberRepos)
+			if succ != nil && succ.ID == opened.After.ID {
+				repos = board.UncoveredRepos(succ, repos) // the plan itself, opened: with no task yet it answers for all of them
+			}
 		}
 		if !left || len(repos) == 0 {
 			return // nothing was freed, or the opened epic took all of it

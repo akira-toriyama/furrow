@@ -83,8 +83,32 @@ func (a *App) NextFocus(o QueryOpts) (NextFocus, error) {
 	default:
 		idle, _ := core.IdleRepoOf(f.Repo, idx.Tasks, epics, members.repos, a.Cfg.Terminal, a.noSlotLanes(), a.EpicLanes())
 		f.Subject, f.Advice = a.idleAdvice(idle, a.activeSignals(epics, members))
+		if f.Repo == "" || len(idle.Active) > 0 {
+			break
+		}
+		// `brief`'s answer. A plan with a task here is among the epics the
+		// advice lists for the repo; one with none is in no repo's list.
+		if s, _ := a.plannedSuccessor(epics, members, f.Repo); s != nil && s.Reason == "" && s.followsDeclarer(members.repos) {
+			f.Advice = a.planAdvice(idle, s)
+		}
 	}
 	return f, nil
+}
+
+// planAdvice is idleAdvice where the epic to open is declared (s) and has no
+// task yet: opening it alone leaves the repo idle, so its first task, or the
+// tasks no epic holds, are part of the answer.
+func (a *App) planAdvice(r core.IdleRepo, s *ResolvedSuccessor) string {
+	active := core.ShellQuote(a.EpicLanes().Active)
+	work := "add its first task (`" + addTo(s.ID, []string{r.Repo}) + "`)"
+	if len(r.Unfiled) > 0 {
+		work = "file the repo's open tasks under it (`" + fileUnder(r.Unfiled, s.ID) + "`)"
+	}
+	advice := fmt.Sprintf("%s %q was declared to follow %s, so open it (`furrow epic move %s %s`) and %s", s.ID, s.Title, s.DeclaredBy, s.ID, active, work)
+	if len(r.Openable) > 0 {
+		advice += fmt.Sprintf("; or pick another with `furrow epic ls -r %s` + `furrow epic move <id> %s`", r.Repo, active)
+	}
+	return advice
 }
 
 // activeSignals is the member signal of each active epic that has one, as
@@ -166,7 +190,7 @@ func (a *App) idleAdvice(r core.IdleRepo, signals map[string]core.RevisitReason)
 		case len(r.Active) > 0:
 			advice = "no other open epic has work there, so file its open tasks under one" + file
 		default:
-			advice = "no open epic has work there, so file its open tasks under one" + file
+			advice = "no open epic has work there, so file its open tasks under one" + file + bareActive(r.Bare)
 		}
 	case stuck && len(r.Openable) == 0:
 		advice += ", or add the repo's next task under another epic" + add
@@ -174,11 +198,25 @@ func (a *App) idleAdvice(r core.IdleRepo, signals map[string]core.RevisitReason)
 		advice += ", or pick another epic " + pick
 	case len(r.Openable) == 0:
 		// Belongs: the tasks another repo handed over are still listed beside this.
-		advice = "no task that belongs there is left to work on, so add the next one under an epic" + add
+		advice = "no task that belongs there is left to work on, so add the next one under an epic" + add + bareActive(r.Bare)
 	default:
 		advice = "pick one " + pick
 	}
 	return subject, advice
+}
+
+// bareActive names the active epics that wait for a first task (IdleRepo.Bare),
+// as candidates for the epic the advice asks for: "" when there is none.
+func bareActive(ids []string) string {
+	switch n := len(ids); n {
+	case 0:
+		return ""
+	case 1:
+		return "; " + ids[0] + " is active and has no task yet"
+	default:
+		show, more := CapNames(n)
+		return "; " + strings.Join(ids[:show], ", ") + more + " are active and have no task yet"
+	}
 }
 
 // addEpic is the `furrow epic add` for a board with no epic to name.
