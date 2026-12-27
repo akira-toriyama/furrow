@@ -418,7 +418,8 @@ func newRootCmd() *cobra.Command {
 			"  a write to one <id>                 {before, after, changed}\n" +
 			"  a write to <id>...                  an ARRAY of those, for one id too\n" +
 			"  add, epic add                       what was created\n" +
-			"  rm, archive, tidy, upgrade, apply   ONE report object\n" +
+			"  rm, epic rm, archive, tidy,\n" +
+			"  upgrade, apply                      ONE report object\n" +
 			"`furrow schema <command>` prints the keys and this board's lanes: check a jq\n" +
 			"filter against it. A row has every key: null, [] or \"\" where it has no value.\n" +
 			"\n" +

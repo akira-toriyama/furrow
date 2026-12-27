@@ -39,8 +39,8 @@ func newBoardCmd() *cobra.Command {
 			"  scope_repo   the repo that reads keep to (\"\" = the whole board)\n" +
 			"\n" +
 			"The lanes of tasks: `lanes` is all of them, and next_lanes those that `furrow\n" +
-			"next` reads. A start date says nothing in start_ignore_lanes, nor does a due\n" +
-			"date in due_ignore_lanes.\n" +
+			"next` reads; it never takes a task from `terminal`. A start date says nothing\n" +
+			"in start_ignore_lanes, nor does a due date in due_ignore_lanes.\n" +
 			"\n" +
 			"The lanes of epics have other names on every board, so read one by its role:\n" +
 			"  epic_default_lane    where a new epic goes\n" +

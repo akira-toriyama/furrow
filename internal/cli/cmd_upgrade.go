@@ -59,7 +59,7 @@ func newUpgradeCmd() *cobra.Command {
 			"                     `dropped.pinned`\n" +
 			"  repos              An epic's repos are now those of its tasks, so one that no\n" +
 			"                     task names is lost. Read the list before --yes, and file a\n" +
-			"                     task that names the repo under the epic to keep it.\n" +
+			"                     task that names the repo under the epic afterwards.\n" +
 			"                     `dropped.repos_lost`: [{id, title, lane, repos}], out of\n" +
 			"                     the number in `dropped.repos_declared`\n" +
 			"  active, standing   An epic gets a `lane` instead, by its role in the board's\n" +
