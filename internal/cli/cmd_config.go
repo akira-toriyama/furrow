@@ -25,14 +25,13 @@ func newConfigCmd() *cobra.Command {
 			"surgically; `config init` writes the user-level template; `furrow doctor`\n" +
 			"prints where the user-level file lives.",
 		// `furrow config` alone prints help (exit 0); an unknown subcommand
-		// (`config show`) is exit 2 with the known names in candidates, matching
-		// the root's unknown-command contract instead of swallowing it as exit-0
-		// help prose.
+		// (`config show`) is exit 2 naming the known ones, matching the root's
+		// unknown-command contract instead of swallowing it as exit-0 help prose.
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
 				return cmd.Help()
 			}
-			return unknownSubcommandErr(cmd, args[0])
+			return unknownSubcommandErr(cmd, args)
 		},
 	}
 	cmd.AddCommand(newConfigInitCmd(), newConfigSetCmd())

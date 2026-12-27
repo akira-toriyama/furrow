@@ -59,13 +59,22 @@ func TestWorktreeCopy_ReadWarnsWriteRefusedEnvReaches(t *testing.T) {
 		{"sync"},
 		{"config", "set", "lanes.default", "backlog"},
 	} {
-		fe, _ := runErr(t, argv...)
+		fe, _, se := execCLI(t, "", argv...)
+		if se != "" {
+			t.Errorf("%v: the error says it all, and stderr said it before it too:\n%s", argv, se)
+		}
 		if fe == nil || fe.Kind != core.KindWorktreeCopy || exitOf(fe) != 2 {
 			t.Errorf("%v: err = %+v, want kind %s at exit 2", argv, fe, core.KindWorktreeCopy)
 			continue
 		}
 		if len(fe.Candidates) != 1 || !strings.HasSuffix(fe.Candidates[0], filepath.Join("projects", app.DirName)) {
 			t.Errorf("%v: candidates = %v, want the board", argv, fe.Candidates)
+		}
+	}
+	// A writing command that ends another way still says where it was.
+	for _, argv := range [][]string{{"done", "t-nosuch"}, {"archive"}, {"edit", id}} {
+		if _, _, se := execCLI(t, "", argv...); strings.Count(se, "warning: ") != 1 || !strings.Contains(se, "FURROW_DIR=") {
+			t.Errorf("%v: want the copy named once on stderr, got:\n%s", argv, se)
 		}
 	}
 	if out := gittest.RunGit(t, git, wt, "status", "--porcelain"); out != "" {
@@ -152,11 +161,9 @@ func TestWorktreeCopy_RefusedWriteHasNoResultNote(t *testing.T) {
 			t.Errorf("%v: err = %+v, want kind %s", argv, fe, core.KindWorktreeCopy)
 			continue
 		}
-		// The envelope is Execute's to print; what the command itself wrote
-		// to stderr must be the copy warning and no line more.
-		lines := strings.Split(strings.TrimRight(stderr, "\n"), "\n")
-		if len(lines) != 1 || !strings.HasPrefix(lines[0], "warning: ") || !strings.Contains(lines[0], "worktree's copy") {
-			t.Errorf("%v: stderr before the error must be the copy warning alone, got:\n%s", argv, stderr)
+		// The envelope, Execute's to print, says all there is to say.
+		if stderr != "" {
+			t.Errorf("%v: stderr before the error must be empty, got:\n%s", argv, stderr)
 		}
 	}
 

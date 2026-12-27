@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 
@@ -104,8 +103,8 @@ func TestRenderErrorIsOneLineOffATerminal(t *testing.T) {
 }
 
 // The root command classifies an unknown TOP-LEVEL command exactly like every
-// child parent: kind unknown-subcommand, exit 2, the known names in
-// candidates — and it must do so WITHOUT breaking the commands cobra only
+// child parent: kind unknown-subcommand, exit 2, the known names in the
+// message — and it must do so WITHOUT breaking the commands cobra only
 // registers at Execute time. A pre-flight Find once rejected `help`,
 // `completion`, and the hidden `__complete` (killing every installed shell
 // completion); this pins the whole dispatch surface so that cannot return.
@@ -114,8 +113,8 @@ func TestRootUnknownCommandAndBuiltinDispatch(t *testing.T) {
 	if fe == nil || fe.Kind != core.KindUnknownSubcommand || fe.Code != core.CodeValidation {
 		t.Fatalf("furrow bogus = %+v, want kind unknown-subcommand exit 2", fe)
 	}
-	if len(fe.Candidates) == 0 || !slices.Contains(fe.Candidates, "ls") {
-		t.Errorf("candidates must carry the known commands, got %v", fe.Candidates)
+	if !strings.Contains(fe.Msg, " ls, ") || len(fe.Candidates) != 0 {
+		t.Errorf("the message must carry the known commands, and candidates none for a word near no command, got %q and %v", fe.Msg, fe.Candidates)
 	}
 	// The cobra-registered built-ins must keep dispatching (they are added
 	// inside Execute, so any dispatch check running before it breaks them).

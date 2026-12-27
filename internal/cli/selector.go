@@ -73,9 +73,10 @@ func hintSelectorFlags(cmd *cobra.Command) {
 	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
 		msg := err.Error()
 		// cobra's two wordings; the long one is matched whole, so a --labels
-		// or a --reporter is not taken for the flag the reads carry.
+		// or a --reporter is not taken for the flag the reads carry, nor is a
+		// -lane, a --lane with one dash.
 		named := func(short, long string) bool {
-			return strings.HasPrefix(msg, "unknown shorthand flag: '"+short+"' in ") || msg == "unknown flag: --"+long
+			return strings.HasPrefix(msg, "unknown shorthand flag: '"+short+"' in ") && !strings.Contains(msg, "in -lane") || msg == "unknown flag: --"+long
 		}
 		switch {
 		case named("l", "label"):

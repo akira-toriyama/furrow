@@ -57,17 +57,10 @@ func (a *App) epicLanesWritable(subject string) error {
 		mistake, causes.String())
 }
 
-// unknownEpicLaneErr is unknownLaneErr's epic twin: a lane [epic.lanes].order
-// does not name, with the lanes it does name in Candidates.
+// unknownEpicLaneErr is unknownLaneErr's epic twin, over [epic.lanes].order.
 func (a *App) unknownEpicLaneErr(id, lane string) *core.Error {
-	order := a.EpicLanes().Order
-	return &core.Error{
-		Code:       core.CodeValidation,
-		Kind:       core.KindUnknownLane,
-		Subject:    id,
-		Msg:        fmt.Sprintf("unknown epic lane %q (configured: %s)", lane, strings.Join(order, ", ")),
-		Candidates: slices.Clone(order),
-	}
+	l := a.EpicLanes()
+	return laneMissErr(id, "epic lane", lane, l.Order, nearLanes(lane, l.Order, laneRoles{finished: l.Done, started: l.Active, todo: l.Default}))
 }
 
 // validateEpicLaneFilter is validateLaneFilter for a --lane over epic lanes. While

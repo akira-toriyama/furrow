@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -52,12 +53,31 @@ var helpRefusal *core.Error
 func runRoot(ctx context.Context, root *cobra.Command) error {
 	helpRefusal = nil
 	if err := root.ExecuteContext(ctx); err != nil {
-		return err
+		return exclusiveFlagsErr(err)
 	}
 	if helpRefusal != nil {
 		return helpRefusal
 	}
 	return nil
+}
+
+// exclusiveFlags is the one error cobra has for flags marked as mutually
+// exclusive, with the ones that were given.
+var exclusiveFlags = regexp.MustCompile(`^if any flags in the group \[.*\] are set none of the others can be; \[(.*)\] were all set$`)
+
+// exclusiveFlagsErr puts that error in furrow's words: cobra's names the flags
+// without their dashes. Any other error is returned as it is.
+func exclusiveFlagsErr(err error) error {
+	m := exclusiveFlags.FindStringSubmatch(err.Error())
+	if core.AsError(err) != nil || m == nil {
+		return err
+	}
+	flags := strings.Fields(m[1])
+	for i, name := range flags {
+		flags[i] = "--" + name
+	}
+	last := len(flags) - 1
+	return core.Validationf("", "%s and %s cannot be used together; pass one of them", strings.Join(flags[:last], ", "), flags[last])
 }
 
 // guideMistypes installs the answers over the whole tree, so a command added
@@ -67,7 +87,7 @@ func guideMistypes(root *cobra.Command) {
 	guideFlagErrors(root)
 	help := root.HelpFunc()
 	root.SetHelpFunc(func(cmd *cobra.Command, args []string) {
-		if sub := unknownSubcommand(cmd, cmd.Flags().Args()); sub != "" {
+		if sub := unknownSubcommand(cmd, cmd.Flags().Args()); sub != nil {
 			helpRefusal = unknownSubcommandErr(cmd, sub)
 			return
 		}
@@ -89,7 +109,7 @@ func guideMistypes(root *cobra.Command) {
 			if err != nil {
 				return err
 			}
-			if sub := unknownSubcommand(cmd, rest); sub != "" {
+			if sub := unknownSubcommand(cmd, rest); sub != nil {
 				return unknownSubcommandErr(cmd, sub)
 			}
 			return nil
@@ -97,13 +117,38 @@ func guideMistypes(root *cobra.Command) {
 	}
 }
 
-// unknownSubcommand is the name that cobra found no subcommand of cmd for, or
-// "" when cmd is the command that was meant. args are cmd's positionals.
-func unknownSubcommand(cmd *cobra.Command, args []string) string {
+// unknownSubcommand is args, cmd's positionals, when the first is a name that
+// cobra found no subcommand of cmd for, and nil when cmd is the command that
+// was meant.
+func unknownSubcommand(cmd *cobra.Command, args []string) []string {
 	if !cmd.HasSubCommands() || len(args) == 0 {
-		return ""
+		return nil
 	}
-	return args[0]
+	return args
+}
+
+// unknownSubcommandErr is the error a parent command returns for args, whose
+// first is no subcommand of it: exit 2, never the help cobra prints at exit 0.
+// The names there are stand in the message. candidates holds the lines to type
+// for what the word can have meant (meantCommands), as an unknown flag's holds
+// the near flags; every name in it, near or not, did not say which to type.
+func unknownSubcommandErr(cmd *cobra.Command, args []string) *core.Error {
+	var names []string
+	for _, c := range listedCommands(cmd) {
+		names = append(names, c.Name())
+	}
+	slices.Sort(names)
+	msg := fmt.Sprintf("unknown subcommand %q for %q", args[0], cmd.CommandPath())
+	meant := meantCommands(cmd, args)
+	if len(meant) > 0 {
+		msg += " — did you mean " + orLines(meant) + "?"
+	}
+	return &core.Error{
+		Code:       core.CodeValidation,
+		Kind:       core.KindUnknownSubcommand,
+		Msg:        fmt.Sprintf("%s (known: %s)", msg, strings.Join(names, ", ")),
+		Candidates: meant,
+	}
 }
 
 // guideFlagErrors wraps the flag-error function of cmd and of every command
@@ -116,17 +161,20 @@ func guideFlagErrors(cmd *cobra.Command) {
 	own := cmd.FlagErrorFunc()
 	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
 		// `furrow dep --add x`: the flags of `furrow` are no answer to that.
-		if sub := unknownSubcommand(c, c.Flags().Args()); sub != "" {
+		if sub := unknownSubcommand(c, c.Flags().Args()); sub != nil {
 			return unknownSubcommandErr(c, sub)
+		}
+		if oneDash := oneDashErr(c); oneDash != nil {
+			return oneDash // `-json`, and `-priority 5`, read as a -p of "riority"
 		}
 		return unknownFlagErr(c, own(c, err))
 	})
 }
 
-// unknownFlagErr adds the command's flags to an unknown-flag error, with the
-// ones the caller can have meant in candidates. A *core.Error is a command's
-// own answer to that flag, and any other error is about a flag there is: both
-// are returned as they are.
+// unknownFlagErr adds the command's flags to an unknown-flag error, with what
+// the caller can have meant in candidates: flags of the command, or the line of
+// another one. A *core.Error is a command's own answer to that flag, and any
+// other error is about a flag there is: both are returned as they are.
 func unknownFlagErr(c *cobra.Command, err error) error {
 	var unknown *pflag.NotExistError
 	if core.AsError(err) != nil || !errors.As(err, &unknown) {
@@ -134,34 +182,76 @@ func unknownFlagErr(c *cobra.Command, err error) error {
 	}
 	typed := unknown.GetSpecifiedName()
 	if group := unknown.GetSpecifiedShortnames(); group != "" {
-		typed = group // `-json` is read as shorthands
+		typed, _, _ = strings.Cut(group, "=") // `-repo=o/r` is read as shorthands
 	}
-	var flags, misspelled, longer []string
+	if scoped := repoOnIDErr(c, err, typed); scoped != nil {
+		return scoped
+	}
+	var flags []string
 	c.Flags().VisitAll(func(f *pflag.Flag) {
-		if f.Hidden || f.Name == "help" {
-			return
+		if !f.Hidden && f.Name != "help" {
+			flags = append(flags, flagSpelling(f))
 		}
-		flags = append(flags, flagSpelling(f))
+	})
+	near, lines := meantFlags(c, typed)
+	if len(near) == 0 && len(lines) == 0 {
+		near = nearFlags(c, typed)
+	}
+	msg := err.Error() + " — "
+	switch {
+	case len(near) > 0:
+		msg += "did you mean " + strings.Join(near, " or ") + "? "
+	case len(lines) > 0:
+		msg += "did you mean " + orLines(lines) + "? "
+	}
+	return &core.Error{
+		Code: core.CodeValidation, Kind: core.KindValidation,
+		Msg:        msg + fmt.Sprintf("`%s` takes %s", c.CommandPath(), strings.Join(flags, ", ")),
+		Candidates: append(near, lines...),
+	}
+}
+
+// repoOnIDErr answers -r, --repo or --all-repos on a command that takes an id
+// and has no such flag, nil for any other. The reads that list have all three,
+// and `show <id> -r <repo>` is the wrong flag typed most (16 times in six weeks
+// on one machine, t-mmsg), while an id needs none of them. `epic set` is left
+// out: there a -r asks to write the epic's repos.
+func repoOnIDErr(c *cobra.Command, err error, typed string) error {
+	_, path := topLevel(c)
+	first := argNames(c.Use, 1)[0]
+	if typed != "r" && typed != "repo" && typed != allReposFlag || first != "id" && first != "epic" || path == "epic set" {
+		return nil
+	}
+	name, short := typed, ""
+	if typed != allReposFlag {
+		name, short = "repo", "r"
+	}
+	said := core.Validationf("", "%s — `%s` reads no repo scope: an id is found wherever it lives, so drop the flag", err.Error(), c.CommandPath())
+	// `rm -r <id>`: what stood behind the flag was the id, not a repo.
+	if rest, _ := lineWithout(name, short, typed == allReposFlag); len(typedArgs(c, rest)) > 0 {
+		said.Candidates = []string{furrowLine(rest)}
+		said.Msg += ": `" + said.Candidates[0] + "`"
+	}
+	return said
+}
+
+// nearFlags are the flags of c one letter from typed, else the ones that say
+// the same in a word more or less.
+func nearFlags(c *cobra.Command, typed string) []string {
+	var misspelled, longer []string
+	c.Flags().VisitAll(func(f *pflag.Flag) {
 		switch {
-		case typed == f.Name || len(typed) > 2 && oneEditApart(typed, f.Name):
+		case f.Hidden || f.Name == "help":
+		case len(typed) > 2 && core.OneEditApart(typed, f.Name):
 			misspelled = append(misspelled, "--"+f.Name)
 		case narrows(typed, f.Name) || narrows(f.Name, typed):
 			longer = append(longer, "--"+f.Name)
 		}
 	})
-	near := misspelled
-	if len(near) == 0 {
-		near = longer
+	if len(misspelled) > 0 {
+		return misspelled
 	}
-	msg := err.Error() + " — "
-	if len(near) > 0 {
-		msg += "did you mean " + strings.Join(near, " or ") + "? "
-	}
-	return &core.Error{
-		Code: core.CodeValidation, Kind: core.KindValidation,
-		Msg:        msg + fmt.Sprintf("`%s` takes %s", c.CommandPath(), strings.Join(flags, ", ")),
-		Candidates: near,
-	}
+	return longer
 }
 
 // narrows reports whether long is short with a word in front that keeps its
@@ -169,18 +259,5 @@ func unknownFlagErr(c *cobra.Command, err error) error {
 // --body, and `--dep` on `set` did not ask to remove one.
 func narrows(long, short string) bool {
 	word, ok := strings.CutSuffix(long, "-"+short)
-	return ok && !slices.Contains([]string{"no", "clear", "rm"}, strings.Split(word, "-")[0])
-}
-
-// oneEditApart reports whether a and b differ by one letter added, dropped or
-// changed, or by two neighbors swapped. Not by two letters: furrow has flags
-// that near to each other (--due and --dep, --start and --sort).
-func oneEditApart(a, b string) bool {
-	for len(a) > 0 && len(b) > 0 && a[0] == b[0] {
-		a, b = a[1:], b[1:]
-	}
-	for len(a) > 0 && len(b) > 0 && a[len(a)-1] == b[len(b)-1] {
-		a, b = a[:len(a)-1], b[:len(b)-1]
-	}
-	return len(a) <= 1 && len(b) <= 1 || len(a) == 2 && len(b) == 2 && a[0] == b[1] && a[1] == b[0]
+	return ok && !slices.Contains([]string{"no", "clear", "rm", "remove"}, strings.Split(word, "-")[0])
 }
