@@ -231,8 +231,7 @@ func TestCLINoteKeepsAMultiLineNoteAsGiven(t *testing.T) {
 
 	help := flatHelp(t, "note")
 	for _, want := range []string{
-		"The text lands as it was given: one line or many, with its headings, lists and code fences",
-		"set off from the rest of the body by a blank line",
+		"The text lands as it was given, with its headings, lists and code fences, as one block set off by a blank line",
 		"Only the newlines at its end are trimmed",
 		"A --note on `done`, `move` or `set --lane` lands the same way",
 	} {
