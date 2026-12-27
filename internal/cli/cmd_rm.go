@@ -9,9 +9,6 @@ import (
 )
 
 // rmLongTail is the part `rm` and `epic rm` say in the same words.
-// rmLongTail is the part `rm` and `epic rm` say in the same words.
-// rmLongTail is the part `rm` and `epic rm` say in the same words.
-// rmLongTail is the part `rm` and `epic rm` say in the same words.
 const rmLongTail = "Only the board repo's git history brings a deleted record back. While\n" +
 	"something still points at it, the preview and the delete are both exit 2 (kind\n" +
 	"`referenced`, every reference in details.references). --force severs them: a\n" +

@@ -51,8 +51,8 @@ func newArchiveCmd() *cobra.Command {
 			"leaves it and says so (`held_tasks` in JSON), and naming it is exit 2, kind\n" +
 			"`referenced`.\n\n" +
 			"A task in both stores is a move that stopped half-way, and archiving it again\n" +
-			"finishes it. `furrow unarchive --help` lists when that is refused. The preview\n" +
-			"does not read archive/, so it does not show those refusals.\n\n" +
+			"finishes it. `furrow unarchive --help` lists when that is exit 2, for the\n" +
+			"preview too.\n\n" +
 			"--json is one object: {dry_run, tasks, assets, held_tasks}, and for a sweep\n" +
 			"`older_than_days` and `repos`. `assets` is {copied, deleted, kept}: a file that\n" +
 			"another body on the board still shows is copied, and also kept.",

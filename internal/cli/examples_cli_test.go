@@ -154,7 +154,7 @@ func TestHelpWordingDrifts(t *testing.T) {
 		{[]string{"edit", "--help"}, []string{"--body-file plan.md"}, []string{`# rewritten\n`}},
 		{[]string{"rm", "--help"}, []string{"the preview and the delete are both exit 2 (kind"}, nil},
 		{[]string{"add", "--help"}, []string{"dependency task id (repeatable; comma-separated)"}, nil},
-		{[]string{"archive", "--help"}, []string{"apply the previewed write (without --yes the command only previews and writes nothing)"}, nil},
+		{[]string{"archive", "--help"}, []string{"apply the previewed write (without --yes the command only previews and writes nothing)"}, []string{"does not read archive/"}},
 		{[]string{"done", "--help"}, []string{"apply the previewed write (without --yes the command only previews and writes nothing)"}, nil},
 	}
 	for _, c := range cases {
