@@ -59,6 +59,23 @@ func (s storeVersion) refusal() error {
 	return err
 }
 
+// loadRefusal is the error a command that loads this store's tasks and epics
+// ends with: its meta.json's refusal, else the first shard that does not
+// decode; nil when the store loads.
+func (s storeVersion) loadRefusal() error {
+	if err := s.refusal(); err != nil {
+		return err
+	}
+	_, err := s.Store.Load()
+	if err == nil {
+		_, err = s.Store.LoadEpics()
+	}
+	if err != nil && s.Archive {
+		return inArchive(err)
+	}
+	return err
+}
+
 // boardStores returns every store this board is made of, hot first, each with the
 // version it declares. The archive store is included only when it exists on disk
 // (a board that has never archived is one store). A non-file-backed store (the

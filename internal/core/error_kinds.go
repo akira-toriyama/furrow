@@ -40,6 +40,7 @@ const (
 	KindGitFailed             = "git-failed"              // a git invocation failed; the message names the command — retryable only when a pre-push hook kept refusing sync's push while the board changed under it
 	KindGitMissing            = "git-missing"             // git itself is not on PATH
 	KindLintErrors            = "lint-errors"             // `furrow lint` ran and found errors; stdout lists them (exit 1)
+	KindMetaMissing           = "meta-missing"            // the board, or its archive, holds shards and its meta.json is gone or declares no schema version, so their layout is unknown; nothing was read or written through it — restore the file from git (exit 2)
 	KindNoGitRepo             = "no-git-repo"             // the board dir is not inside a git repository
 	KindQueryParse            = "query-parse"             // -q query failed to parse
 	KindQueryType             = "query-type"              // -q term used a value form the field does not take
@@ -89,6 +90,7 @@ var errorKinds = map[string]bool{
 	KindGitFailed:             true,
 	KindGitMissing:            true,
 	KindLintErrors:            true,
+	KindMetaMissing:           true,
 	KindNoGitRepo:             true,
 	KindQueryParse:            true,
 	KindQueryType:             true,
