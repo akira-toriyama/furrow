@@ -68,8 +68,9 @@ func TestEpicDoneActivateHumanLines(t *testing.T) {
 }
 
 // A plan gets no successor line, whatever its state, when the epic that line
-// would name spans none of the freed repos the opened epic leaves: here an epic
-// with no repo, and a spent plan whose closed epic spans another repo.
+// would name spans none of the freed repos the opened epic leaves: here a spent
+// plan whose closed epic spans another repo. One with no task, so with no repo
+// yet, follows in every repo of the epic that declared it, and has its line.
 func TestEpicDoneActivateGivesNoLineToAPlanSpanningNoneOfTheRest(t *testing.T) {
 	initExclusiveStore(t)
 	from := addEpicIn(t, "from", "me/r1", "me/r2")
@@ -77,8 +78,8 @@ func TestEpicDoneActivateGivesNoLineToAPlanSpanningNoneOfTheRest(t *testing.T) {
 	to := addEpicIn(t, "to", "me/r1")
 	mustRun(t, "epic", "set", from, "--successor", unplaced)
 	mustRun(t, "epic", "move", from, "active")
-	if got := mustRun(t, "epic", "done", from, "--activate", to); strings.Contains(got, "successor") {
-		t.Errorf("a plan with no repo spans none of me/r2, so no successor line:\n%s", got)
+	if got := mustRun(t, "epic", "done", from, "--activate", to); !strings.Contains(got, "successor: "+unplaced) || strings.Contains(got, "previous") {
+		t.Errorf("a plan with no repo yet follows in me/r2, which %s does not take:\n%s", to, got)
 	}
 
 	again := addEpicIn(t, "again", "me/r3", "me/r4")
@@ -89,6 +90,24 @@ func TestEpicDoneActivateGivesNoLineToAPlanSpanningNoneOfTheRest(t *testing.T) {
 	mustRun(t, "epic", "move", again, "active")
 	if got := mustRun(t, "epic", "done", again, "--activate", next); strings.Contains(got, "successor") {
 		t.Errorf("the spent plan's closed epic spans only me/r9, none of me/r4, so no successor line:\n%s", got)
+	}
+}
+
+// The declared successor opened by the close itself is the whole answer, also
+// before its first task gives it a repo: no line proposes it again, and none
+// goes back to an earlier epic.
+func TestEpicDoneActivateOfAPlanWithNoTaskLeavesNothingToPropose(t *testing.T) {
+	initExclusiveStore(t)
+	older := addEpicIn(t, "older", "me/r1")
+	mustRun(t, "epic", "move", older, "active")
+	mustRun(t, "epic", "move", older, "someday")
+	from := addEpicIn(t, "from", "me/r1")
+	next := addEpic(t, "next")
+	mustRun(t, "epic", "set", from, "--successor", next)
+	mustRun(t, "epic", "move", from, "active")
+	got := mustRun(t, "epic", "done", from, "--activate", next)
+	if !strings.Contains(got, "opened: "+next) || strings.Contains(got, "successor") || strings.Contains(got, "previous") {
+		t.Errorf("want the opened line alone:\n%s", got)
 	}
 }
 

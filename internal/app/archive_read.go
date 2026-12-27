@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -139,33 +140,31 @@ func (a *App) listIndex(o QueryOpts) (*core.Index, error) {
 // `show --archived`. A missing archive dir loads as an empty index, so an id
 // that was never archived simply comes back in missing.
 //
-// The derived facts come from the ARCHIVE SNAPSHOT ALONE, which is what makes
-// this read agree with `ls --archived` (a.listIndex makes the same choice). The
-// tempting alternative — resolve dep edges across both stores so an edge from
-// retired work into live work renders its real lane instead of `[?]` — was
-// built and measured, and it split the board's answer in two: with an archived
-// task whose only dep was done and still hot, `ls --archived` reported
-// blocked_by [that dep] while `show --archived` reported [], and the human
-// block printed `deps: 1/1 done` where the archive alone says 0/1. Two reads
-// disagreeing about one task is the defect this whole change exists to close,
-// so the union is refused and `[?]` is accepted: it is the honest answer for a
-// snapshot read, and it matches the live `show`, which will not resolve an
-// archived id either (exit 1, not found).
+// The rows are the archive's; what each dep is, is answered by the store that
+// holds it, the archive and then the board (archivedDone, fillHotDeps).
+// `furrow archive` takes a done task whose done dep stays behind, so an edge
+// from retired work into the board is ordinary. Answered from the archive
+// alone, that dep was `[?]` and in blocked_by for ever, and a reader of the JSON
+// took a finished task for a stuck one (t-ayjw). The reverse edges (Blocks) stay
+// the archive's: a task on the board that names an archived one is lint's
+// dep-missing, and the board's own reads say so.
 func (a *App) GetBatchArchived(ids []string, withBody bool) ([]ShowItem, []string, error) {
 	arc, idx, err := a.archiveLoad()
 	if err != nil {
 		return nil, nil, err
 	}
-	items, missing, err := a.getBatchFrom(idx, nil, arc.LoadBody, ids, withBody)
+	hot := a.otherIndex(true)
+	doneIDs := a.archivedDone(idx, hot)
+	items, missing, err := a.getBatchFrom(idx, doneIDs, arc.LoadBody, ids, withBody)
 	if err != nil {
 		return nil, nil, err
 	}
-	// The epic title DOES cross the line (fillHandedOnTo's pointer is the only
-	// other fact that does), and for a reason
-	// the deps do not share: epics are never archived, so the live epic store is
-	// not "the other snapshot" — it is the only store an epic has ever lived in,
-	// and no listing read renders an epic title to disagree with. Read at most
-	// once, and only when something in the batch is actually filed.
+	if hot != nil {
+		a.fillHotDeps(items, idx, hot)
+	}
+	// The epic title comes from the live epic store, the only one an epic has
+	// ever lived in: epics are never archived. Read at most once, and only when
+	// something in the batch is actually filed.
 	var epics []core.Epic
 	loaded := false
 	for i := range items {
@@ -182,16 +181,56 @@ func (a *App) GetBatchArchived(ids []string, withBody bool) ([]ShowItem, []strin
 		items[i].EpicRef = epicRefFor(epics, items[i].Task.Epic, a.EpicLanes())
 	}
 	if withBody {
-		a.fillHandedOnTo(items, &seriesPool{idx: idx, loadBody: arc.LoadBody, doneIDs: a.doneSet(idx)})
+		a.fillHandedOnTo(items, &seriesPool{idx: idx, loadBody: arc.LoadBody, doneIDs: doneIDs}, hot)
 	}
 	return items, missing, nil
 }
 
+// archivedDone is doneSet for a read of arc, the archive's index: the tasks
+// done there, and those done on the board (hot, nil when it cannot be loaded).
+// Every archived read takes blocked_by from it — show, ls, its tree and
+// `-q is:blocked` — so no two of them disagree about one task.
+//
+// It goes one way only. A task on the board whose dep is archived still reads
+// as blocked: `furrow archive` holds back a dep that a staying task names
+// (depHolds), so that edge is a defect of the board, which lint reports as
+// dep-missing.
+func (a *App) archivedDone(arc, hot *core.Index) map[string]bool {
+	done := a.doneSet(arc)
+	if hot != nil {
+		maps.Copy(done, a.doneSet(hot))
+	}
+	return done
+}
+
+// readDone is the done set of a read of idx: the archive's index when archived
+// (archivedDone), else the board's.
+func (a *App) readDone(idx *core.Index, archived bool) map[string]bool {
+	if archived {
+		return a.archivedDone(idx, a.otherIndex(true))
+	}
+	return a.doneSet(idx)
+}
+
+// fillHotDeps names the deps of archived items that arc does not hold and the
+// board does, each as the board's own `show` would name it. A dep neither store
+// holds keeps its place with an empty title, which `show` prints as `[?]`.
+func (a *App) fillHotDeps(items []ShowItem, arc, hot *core.Index) {
+	doneIDs := a.doneSet(hot)
+	for i := range items {
+		for j, dep := range items[i].Deps {
+			if !arc.Has(dep.ID) {
+				items[i].Deps[j] = resolveTaskRef(hot, dep.ID, doneIDs)
+			}
+		}
+	}
+}
+
 // ShowArchived is the read behind `furrow show <id> --archived`: ONE task, from
-// the archive alone (GetBatchArchived's snapshot rule). The archive holds tasks
-// only, so a ref that names an epic is refused as bad usage rather than reported
-// missing — the epic may well exist, and a caller branching on not-found would
-// conclude it is gone.
+// the archive alone, its deps named by the store that holds each
+// (GetBatchArchived). The archive holds tasks only, so a ref that names an epic
+// is refused as bad usage rather than reported missing — the epic may well
+// exist, and a caller branching on not-found would conclude it is gone.
 func (a *App) ShowArchived(id string, withBody bool) (ShowItem, error) {
 	items, _, err := a.GetBatchArchived([]string{id}, withBody)
 	if err != nil {
@@ -215,9 +254,7 @@ func (a *App) ShowArchived(id string, withBody bool) (ShowItem, error) {
 }
 
 // fillHandedOnTo names each archived item's successor: from the archive when
-// it holds it, else from the HOT store — the second fact that crosses the
-// line, on the epic title's own grounds. No listing read renders the pointer,
-// so no two reads can disagree about it; and a series runs out of the archive
+// it holds it, else from the HOT store: a series runs out of the archive
 // toward the hot store, never back: archive/ takes done tasks only, so the
 // open occurrence is never in it, and the age sweep retires a predecessor no
 // later than its successor (its closed is the successor's created). Stopping
@@ -229,13 +266,15 @@ func (a *App) ShowArchived(id string, withBody bool) (ShowItem, error) {
 // predecessor, which is the one combination the hot read does not name
 // (ShowBatch).
 //
-// The hot index is loaded at most once per batch, and only when some item's
-// successor is not in the archive; each pool reads a candidate body at most
-// once per batch (seriesPool.previous). Best effort, as the epic title is: an
-// unreadable hot store must not turn a retired task's read into an error.
-func (a *App) fillHandedOnTo(items []ShowItem, archive *seriesPool) {
+// Each pool reads a candidate body at most once per batch
+// (seriesPool.previous). hotIdx is nil when the hot store cannot be loaded.
+// Best effort, as the epic title is: an unreadable hot store must not turn a
+// retired task's read into an error.
+func (a *App) fillHandedOnTo(items []ShowItem, archive *seriesPool, hotIdx *core.Index) {
 	var hot *seriesPool
-	tried := false
+	if hotIdx != nil {
+		hot = &seriesPool{idx: hotIdx, loadBody: a.Store.LoadBody, doneIDs: a.doneSet(hotIdx)}
+	}
 	for i := range items {
 		t := &items[i].Task
 		if t.Closed == nil {
@@ -243,12 +282,6 @@ func (a *App) fillHandedOnTo(items []ShowItem, archive *seriesPool) {
 		}
 		if items[i].HandedOnTo = a.handedOnTo(t, archive); items[i].HandedOnTo != nil {
 			continue
-		}
-		if !tried {
-			tried = true
-			if idx, err := a.load(); err == nil {
-				hot = &seriesPool{idx: idx, loadBody: a.Store.LoadBody, doneIDs: a.doneSet(idx)}
-			}
 		}
 		if hot != nil {
 			items[i].HandedOnTo = a.handedOnTo(t, hot)

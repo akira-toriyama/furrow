@@ -17,6 +17,10 @@ type IdleRepo struct {
 	// Active is the epics in the active lane that BELONG to the repo
 	// (EpicRepos.Member): their work there is over, shelved or dropped.
 	Active []string
+	// Bare is the epics in the active lane that belong to no repo at all, holding
+	// no task or drafts alone: the next one may be meant for this repo. Empty for
+	// the whole board, where every active epic takes the repo.
+	Bare []string
 	// Openable is the open epics outside the active lane that would use the
 	// repo from there: a move of one takes the repo up.
 	Openable []string
@@ -48,6 +52,8 @@ func IdleRepoOf(repo string, tasks []Task, epics []Epic, repos map[string]EpicRe
 			return IdleRepo{}, false
 		case e.IsActive(lanes) && in(r.Member):
 			out.Active = append(out.Active, e.ID)
+		case e.IsActive(lanes) && len(r.Member) == 0:
+			out.Bare = append(out.Bare, e.ID)
 		case uses:
 			out.Openable = append(out.Openable, e.ID)
 		}
