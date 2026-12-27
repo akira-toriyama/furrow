@@ -247,7 +247,7 @@ func (a *App) forkOnto(st *previewStore, clk core.Clock) *App {
 		// lock is the process's, held (or not) by a, and a fork writes nothing
 		// to wait for, nor keeps a stdin (stdinKept). syncing and Waiting
 		// likewise: a fork runs no Sync, and it opens no read of its own
-		// (reading, readMark).
+		// (reading, readMark, askingLock).
 	}
 }
 

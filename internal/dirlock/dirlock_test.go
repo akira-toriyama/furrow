@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -147,4 +148,51 @@ func TestHeldSeesAHolderAndKeepsNothing(t *testing.T) {
 		t.Fatalf("Acquire after Held asked: %v", err)
 	}
 	again.Release()
+}
+
+// The lock is free as soon as Release or Held has returned, also while a child
+// that another goroutine is starting has a copy of the descriptor: it has one
+// from its fork until its exec, and a flock goes with the open file, not with
+// the descriptor. On a loaded machine that was long enough for an Acquire that
+// does not wait to find a lock "still held" that its holder had let go
+// (t-2dv4). The dup is that child's copy.
+func TestTheLockIsFreeOnceLetGoWhileAChildHasTheDescriptor(t *testing.T) {
+	forked := func(t *testing.T, f *os.File) {
+		t.Helper()
+		fd, err := syscall.Dup(int(f.Fd())) // #nosec G115 -- a file descriptor fits an int
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = syscall.Close(fd) })
+	}
+	assertFree := func(t *testing.T, dir string) {
+		t.Helper()
+		l, err := Acquire(context.Background(), dir, 0)
+		if err != nil {
+			t.Errorf("Acquire = %v, want the lock", err)
+		}
+		l.Release()
+	}
+	t.Run("after Release", func(t *testing.T) {
+		dir := t.TempDir()
+		l, err := Acquire(context.Background(), dir, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		forked(t, l.f)
+		l.Release()
+		assertFree(t, dir)
+	})
+	t.Run("after Held", func(t *testing.T) {
+		dir := t.TempDir()
+		f, err := open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		forked(t, f)
+		if held, err := heldElsewhere(f); err != nil || held {
+			t.Fatalf("heldElsewhere on a free directory = %v, %v", held, err)
+		}
+		assertFree(t, dir)
+	})
 }

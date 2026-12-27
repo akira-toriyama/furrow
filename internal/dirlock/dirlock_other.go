@@ -11,3 +11,4 @@ func open(string) (*os.File, error) { return nil, ErrUnsupported }
 
 func tryLock(*os.File) (bool, error)   { return false, ErrUnsupported }
 func tryShared(*os.File) (bool, error) { return false, ErrUnsupported }
+func unlock(*os.File)                  {}

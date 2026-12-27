@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -311,6 +312,91 @@ func TestAReadWaitsForAPullAndSeesOneThatWentBy(t *testing.T) {
 	}
 }
 
+// The pull ends after the read has seen its mark, and before the read asks
+// whether anybody holds the lock. The read took the mark for one that a dead
+// sync had left, kept it, and answered at its end that a pull had gone by:
+// it ran a second time for nothing, and
+// TestAReadWaitsForAPullAndSeesOneThatWentBy failed now and then on a loaded
+// machine (t-2dv4).
+func TestAReadSeesAPullThatEndsAsItAsksForTheLock(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if _, err := Init(dir); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	syncer := openBoard(t, dir)
+	unlock, err := syncer.LockBoard(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	over, err := syncer.markPulling()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reader := openBoard(t, dir)
+	asked := 0
+	reader.askingLock = func() {
+		if asked++; asked == 1 {
+			over()
+			unlock()
+		}
+	}
+	if err := reader.BeginRead(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if asked == 0 {
+		t.Fatal("the read met the mark and must have asked about the lock")
+	}
+	if !strings.HasPrefix(reader.readMark, pullOver) {
+		t.Errorf("the read keeps the mark %q; want the one of the pull that is over", reader.readMark)
+	}
+	if !reader.ReadSteady() {
+		t.Error("the pull was over before the read began: want it steady")
+	}
+}
+
+// A write that ends as a read looks is not one that stopped half-way: its
+// record was there when the read looked and nobody was at the lock when the
+// read asked, and the write was done.
+func TestAReadSaysNothingOfAWriteThatEndsAsItLooks(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if _, err := Init(dir); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	unlock, err := openBoard(t, dir).LockBoard(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := filepath.Join(DirName, localDir, unfinishedWrite)
+	if err := ensureLocalDir(filepath.Join(dir, DirName)); err != nil {
+		t.Fatal(err)
+	}
+	writeFiles(t, dir, map[string]string{filepath.ToSlash(record): "furrow unfinished write v1\n"})
+
+	reader := openBoard(t, dir)
+	asked := false
+	reader.askingLock = func() {
+		asked = true
+		if err := os.Remove(filepath.Join(dir, record)); err != nil {
+			t.Error(err)
+		}
+		unlock()
+	}
+	if err := reader.BeginRead(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !asked {
+		t.Fatal("the read met the record and must have asked about the lock")
+	}
+	if notes := reader.TakeNotes(); len(notes) != 0 {
+		t.Errorf("notes = %q; want none of a write that is done", notes)
+	}
+}
+
 // A read that is interrupted while it waits says board-busy, and has read
 // nothing.
 func TestAReadThatCannotWaitOutAPullIsBoardBusy(t *testing.T) {
@@ -406,4 +492,93 @@ func TestBranchTipReadsWhatGitHas(t *testing.T) {
 	if branch, tip, ok := branchTip(t.TempDir()); ok {
 		t.Errorf("no checkout: branchTip = %q, %q, true; want no branch", branch, tip)
 	}
+}
+
+// A shard that a rebase left git's conflict markers in fails every read. The
+// error said "repair that file, or restore it from git" under a note that said
+// to end the rebase (t-79qd's review, t-2dv4). Both say the same now: the
+// abort for the rebase a killed sync left, and the sync that knows the way out
+// for any other. Without a rebase it is the file that is to be put right.
+func TestAShardThatDoesNotParseMidRebaseNamesTheWayOutOfTheRebase(t *testing.T) {
+	t.Parallel()
+	const own = "repair that file, or restore it from git"
+	// The errors of a read, of doctor's look at the board and of the archive's.
+	errsOf := func(t *testing.T, clone string) map[string]*core.Error {
+		t.Helper()
+		a := openBoard(t, clone)
+		_, load := a.load()
+		_, _, arc := a.archiveLoad()
+		got := map[string]*core.Error{"load": core.AsError(load), "archiveLoad": core.AsError(arc)}
+		for what, fe := range got {
+			if fe == nil || fe.Kind != core.KindValidation || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "task shard is not valid JSON") {
+				t.Fatalf("%s = %+v; want validation, exit 2, about the shard", what, fe)
+			}
+		}
+		return got
+	}
+	// A copy of the shard in conflict, retired: the archive's is conflicted too.
+	archived := func(t *testing.T, clone string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(clone, DirName, "archive", "tasks"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeFiles(t, clone, map[string]string{
+			DirName + "/archive/meta.json":         fmt.Sprintf("{\n  \"schema_version\": %d\n}\n", core.SchemaVersion),
+			DirName + "/archive/tasks/t-0000.json": "<<<<<<< Updated upstream\n",
+		})
+	}
+	check := func(t *testing.T, clone string, want, not []string) {
+		t.Helper()
+		for what, fe := range errsOf(t, clone) {
+			for _, w := range want {
+				if !strings.Contains(fe.Msg, w) {
+					t.Errorf("%s: the message must carry %q: %s", what, w, fe.Msg)
+				}
+			}
+			for _, n := range not {
+				if strings.Contains(fe.Msg, n) {
+					t.Errorf("%s: the message must not carry %q: %s", what, n, fe.Msg)
+				}
+			}
+		}
+	}
+	anybodys := []string{"the git rebase or git am in progress in ", "run furrow sync, which clears a rebase that died and says how to end any other"}
+
+	t.Run("a killed sync's", func(t *testing.T) {
+		t.Parallel()
+		git, cloneB := killedMidRebase(t)
+		archived(t, cloneB)
+		top, _ := rebaseIn(filepath.Join(cloneB, DirName))
+		check(t, cloneB, []string{"`git -C " + core.ShellQuote(top) + " rebase --abort` ends it", "Then run furrow sync"}, []string{own})
+		// A sync may be running it while somebody is at the lock.
+		held := holdBoard(t, openBoard(t, cloneB))
+		check(t, cloneB, anybodys, []string{own, "--abort"})
+		held.Release()
+
+		gittest.RunGit(t, git, cloneB, "rebase", "--abort")
+		if _, err := openBoard(t, cloneB).load(); err != nil {
+			t.Errorf("load after the abort = %v; want the board back", err)
+		}
+	})
+
+	t.Run("anybody's", func(t *testing.T) {
+		t.Parallel()
+		git, cloneB, id := rebaseStoppedByHand(t)
+		archived(t, cloneB)
+		shard := DirName + "/tasks/" + id + ".json"
+		writeFiles(t, cloneB, map[string]string{shard: "<<<<<<< Updated upstream\n"})
+		check(t, cloneB, anybodys, []string{own, "--abort"})
+
+		meta := DirName + "/meta.json"
+		writeFiles(t, cloneB, map[string]string{meta: "<<<<<<< Updated upstream\n"})
+		_, err := openBoard(t, cloneB).load()
+		if fe := core.AsError(err); fe == nil || fe.Kind != core.KindInternal || !strings.HasPrefix(fe.Msg, "meta.json is unreadable: ") ||
+			!strings.Contains(fe.Msg, anybodys[1]) || strings.Contains(fe.Msg, "restore it from git") {
+			t.Errorf("load with markers in meta.json = %v; want the way out of the rebase", err)
+		}
+
+		gittest.RunGit(t, git, cloneB, "rebase", "--abort")
+		writeFiles(t, cloneB, map[string]string{shard: "<<<<<<< Updated upstream\n"})
+		check(t, cloneB, []string{" — " + own}, []string{"rebase"})
+	})
 }
