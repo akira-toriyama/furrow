@@ -1036,11 +1036,13 @@ func (s *syncRun) refuseLostMeta() error {
 //
 // A store behind this binary passes: sync is how another machine's upgrade
 // arrives (upgradeArrived), and its shards are the upgrade's to read. The one
-// exception is a store its own upgrade left half-way (refuseHalfUpgraded). So
-// does a sync that sends nothing (sendsNothing): the damage came from upstream, and
-// sync is how the repair another clone pushes arrives. Refused, that checkout
-// was told to restore from git a file whose last commit is the damaged one.
-// One that also has something to send is refused, and told of --pull-only.
+// exception is a store its own upgrade left half-way (refuseHalfUpgraded).
+//
+// A sync that sends nothing (sendsNothing) passes too: the damage came from
+// upstream, and sync is how the repair another clone pushes arrives. Refused,
+// that checkout was told to restore from git a file whose last commit is the
+// damaged one. One that also has something to send is refused, and told of
+// --pull-only.
 func (s *syncRun) refuseUnreadable() error {
 	for _, st := range s.a.boardStores() {
 		err := st.loadRefusal()

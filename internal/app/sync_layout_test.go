@@ -260,10 +260,11 @@ func TestSyncOfAnOlderBoardGoesOnWhereItSendsNoConvertedShard(t *testing.T) {
 // Each pull of a sync is reported by itself. The turn after a refused push
 // commits what a co-writer of this checkout wrote meanwhile, and that was told
 // as incoming, though this sync had sent it (t-bqgq). What the other clones
-// wrote is reported from both pulls, a task both of them brought once.
+// wrote is reported from both pulls, a task both of them brought once, and
+// without what a co-writer here did to that task between them.
 func TestSyncIncomingAcrossTwoPulls(t *testing.T) {
 	t.Parallel()
-	git, clone, a, ids := openPushBoard(t, 3)
+	git, clone, a, ids := openPushBoard(t, 4)
 	ctx := context.Background()
 	other := filepath.Join(t.TempDir(), "other")
 	gittest.RunGit(t, git, clone, "clone", "-q", originOf(t, git, clone), other)
@@ -273,8 +274,10 @@ func TestSyncIncomingAcrossTwoPulls(t *testing.T) {
 	// The other clone's first round is there before the sync, and its second
 	// is pushed during this sync's first push.
 	o := openBoard(t, other)
-	if err := label(o, ids[1], "first-round"); err != nil {
-		t.Fatal(err)
+	for _, id := range []string{ids[1], ids[3]} {
+		if err := label(o, id, "first-round"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	brief, err := o.Add("added and removed again", AddOpts{})
 	if err != nil {
@@ -286,6 +289,10 @@ func TestSyncIncomingAcrossTwoPulls(t *testing.T) {
 	if _, err := o.Move(ids[1], "ready"); err != nil {
 		t.Fatal(err)
 	}
+	value := 3
+	if _, _, _, err := o.Set(ids[3], SetOpts{Value: &value}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := o.RemoveTasks([]string{brief.ID}, RemoveOpts{Apply: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -295,7 +302,12 @@ func TestSyncIncomingAcrossTwoPulls(t *testing.T) {
 	}
 	gittest.RunGit(t, git, other, "add", "-A")
 	gittest.RunGit(t, git, other, "commit", "-qm", "the second round")
-	replay := coWrite(t, git, clone, func(b *App) error { return label(b, ids[2], "written-during-the-push") })
+	replay := coWrite(t, git, clone, func(b *App) error {
+		if _, err := b.Move(ids[3], "in-progress"); err != nil {
+			return err
+		}
+		return label(b, ids[2], "written-during-the-push")
+	})
 	pushes := writePrePush(t, clone, "if [ $n = 1 ]; then "+replay+"(unset $(git rev-parse --local-env-vars); git -C '"+filepath.ToSlash(other)+"' push -q >&2); fi\n"+dirtyBoardGate)
 
 	if err := label(a, ids[0], "the-callers-own"); err != nil {
@@ -308,8 +320,12 @@ func TestSyncIncomingAcrossTwoPulls(t *testing.T) {
 	if shard := onRemote(t, git, clone, core.TaskPath(ids[2])); !strings.Contains(shard, "written-during-the-push") {
 		t.Fatalf("the co-writer's write is not on the remote, so this proves nothing:\n%s", shard)
 	}
+	if shard := onRemote(t, git, clone, core.TaskPath(ids[3])); !strings.Contains(shard, `"in-progress"`) || !strings.Contains(shard, `"value": 3`) {
+		t.Fatalf("the remote has not both writes of the task written on both sides, so this proves nothing:\n%s", shard)
+	}
 	want := []IncomingChange{
 		{ID: ids[1], Title: "task 1", Kind: incomingMoved, From: "inbox", To: "ready"},
+		{ID: ids[3], Title: "task 3", Kind: incomingUpdated},
 		{ID: added.ID, Title: "in the second round", Kind: incomingCreated},
 	}
 	slices.SortFunc(want, func(a, b IncomingChange) int { return strings.Compare(a.ID, b.ID) })

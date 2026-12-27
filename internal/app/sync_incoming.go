@@ -95,7 +95,10 @@ type pullRange struct{ base, head string }
 // is not told either: that sync has told it, as it had before this one began.
 //
 // A task two of the pulls brought is one change, from what it was before the
-// first to what it is after the last.
+// first to what it is after the last. Where it was written here between the
+// two, that range holds this write as well (a move made during the push was
+// told as another machine's): each pull's change is then classified by itself,
+// and the last that is more than an `updated` is told.
 //
 // Best-effort display data by the publishedSwitches contract: any git or parse
 // failure drops the entry (or the whole list) rather than failing the sync.
@@ -106,26 +109,38 @@ func (a *App) incomingChanges(ctx context.Context, r *gitrepo.Repo, spec string,
 		pullRange
 		status byte
 	}
-	seen := map[string]change{}
+	seen := map[string][]change{} // oldest first; more than one only with a write of this checkout between them
 	for _, p := range pulls {
 		if p.base == "" || p.head == "" || p.base == p.head {
 			continue
 		}
 		for _, fc := range r.ChangedFiles(ctx, p.base, p.head, specJoin(spec, "tasks/")) {
-			c := change{p, fc.Status}
-			if first, twice := seen[fc.Path]; twice {
-				c = change{pullRange: pullRange{first.base, p.head}}
-				for _, whole := range r.ChangedFiles(ctx, first.base, p.head, fc.Path) {
+			c, before := change{p, fc.Status}, seen[fc.Path]
+			if n := len(before); n > 0 && len(r.ChangedFiles(ctx, before[n-1].head, p.base, fc.Path)) == 0 {
+				c = change{pullRange: pullRange{before[n-1].base, p.head}}
+				for _, whole := range r.ChangedFiles(ctx, c.base, c.head, fc.Path) {
 					c.status = whole.Status // none when the second took the first back
 				}
+				before = before[:n-1]
 			}
-			seen[fc.Path] = c
+			seen[fc.Path] = append(before, c)
 		}
 	}
 	var out []IncomingChange
 	for _, path := range slices.Sorted(maps.Keys(seen)) {
-		if ch, ok := incomingChange(ctx, r, spec, path, seen[path].status, seen[path].pullRange); ok {
-			out = append(out, ch)
+		var told IncomingChange
+		for _, c := range seen[path] {
+			ch, ok := incomingChange(ctx, r, spec, path, c.status, c.pullRange)
+			switch {
+			case !ok:
+			case told.Kind != "" && ch.Kind == incomingUpdated:
+				told.Title = ch.Title
+			default:
+				told = ch
+			}
+		}
+		if told.Kind != "" {
+			out = append(out, told)
 		}
 	}
 	return out
