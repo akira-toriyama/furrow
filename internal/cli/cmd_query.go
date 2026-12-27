@@ -750,7 +750,7 @@ func newBriefCmd() *cobra.Command {
 			"\n" +
 			"-e <epic> orients on one epic, active or not: next reads it as `next -e` does,\n" +
 			"every section of tasks holds its members alone, `active_epics` is that epic\n" +
-			"whatever its lane, and `revisit` counts its signals only. `drafts` and `lint`\n" +
+			"whatever its lane, and `revisit` counts that epic alone. `drafts` and `lint`\n" +
 			"stay the board's.\n" +
 			"\n" +
 			"Each section keeps the contract of the command it summarizes. They follow, one\n" +
@@ -886,18 +886,17 @@ func newRevisitCmd() *cobra.Command {
 			"Drafts surface regardless of the board scope. An empty result is healthy\n" +
 			"and exits 0. Use --repo to restrict to a repo, --lane to the tasks of some\n" +
 			"lanes, and --stale-days to override the staleness window (0 disables it).\n\n" +
-			"A terminal lane is out of this read: finished or parked work has nothing\n" +
-			"to re-weigh, and --lane with one is exit 2. A parked lane the board names\n" +
-			"in [revisit].watch_lanes is\n" +
-			"the exception, watched for the two signals that say a wait may be over:\n" +
-			"dep-done, and stale unless the wait has a clock of its own — a start or a due\n" +
-			"still ahead in a lane [start] or [due] reads, or a dependency this read still\n" +
-			"reads (one frozen in a lane it does not watch never reports back, so it holds\n" +
-			"nothing back). Answer a stale one with `furrow note <id> \"still waiting\"`:\n" +
-			"`updated` advances, stale stays off until the next window, and the body keeps\n" +
-			"the record. dep-done stays, as on an open task, until the task leaves the lane\n" +
-			"or the edge is pruned (`furrow tidy --done-deps`). `furrow lint`'s\n" +
-			"reconcile-gap reads the same lanes.\n\n" +
+			"A terminal lane is out of this read: finished or parked work has nothing to\n" +
+			"re-weigh, and --lane with one is exit 2. A parked lane the board names in\n" +
+			"[revisit].watch_lanes is the exception, watched for the two signals that say a\n" +
+			"wait may be over: dep-done, and stale unless the wait has a clock of its own —\n" +
+			"a start or a due still ahead in a lane [start] or [due] reads, or a dependency\n" +
+			"this read still reads (one frozen in a lane it does not watch never reports\n" +
+			"back, so it holds nothing back). Answer a stale one with `furrow note <id>\n" +
+			"\"still waiting\"`: `updated` advances, stale stays off until the next window,\n" +
+			"and the body keeps the record. dep-done stays, as on an open task, until the\n" +
+			"task leaves the lane or the edge is pruned (`furrow tidy --done-deps`).\n" +
+			"`furrow lint`'s reconcile-gap reads the same lanes.\n\n" +
 			"--epics lists the EPICS with a signal instead — the four epic codes\n" +
 			"(epic-all-done, epic-stuck, epic-stale, epic-dep-done)\n" +
 			"that `sync` and `brief` count — one row per epic ending the same\n" +

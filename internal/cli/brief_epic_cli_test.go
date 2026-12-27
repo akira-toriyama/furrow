@@ -29,9 +29,8 @@ func TestCLIBriefEpic(t *testing.T) {
 
 	var b struct {
 		Active []struct {
-			ID     string `json:"id"`
-			Lane   string `json:"lane"`
-			Active bool   `json:"active"`
+			ID   string `json:"id"`
+			Lane string `json:"lane"`
 		} `json:"active_epics"`
 		Due struct {
 			Overdue []struct {
