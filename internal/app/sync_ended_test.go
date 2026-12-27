@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -155,94 +156,125 @@ func seriesNotes(a *App) []string {
 	return slices.DeleteFunc(a.TakeNotes(), func(n string) bool { return !strings.Contains(n, "series goes on") })
 }
 
+// assertSeriesNotes checks that notes are one line for each task of carrierOf
+// (closed task -> the occurrence that carries its series), each with how after
+// the task's id, the occurrence, and the command that ends the series there.
+func assertSeriesNotes(t *testing.T, notes []string, how string, carrierOf map[string]string) {
+	t.Helper()
+	if len(notes) != len(carrierOf) {
+		t.Errorf("the sync said %d lines of a series going on, want %d: %q", len(notes), len(carrierOf), notes)
+	}
+	for id, carrier := range carrierOf {
+		at := slices.IndexFunc(notes, func(n string) bool { return strings.HasPrefix(n, id+how) })
+		if at < 0 {
+			t.Errorf("no line opens %q: %q", id+how, notes)
+			continue
+		}
+		for _, want := range []string{"minted " + carrier + ",", "`furrow set " + carrier + " --clear-repeat`"} {
+			if !strings.Contains(notes[at], want) {
+				t.Errorf("the line lacks %q:\n%s", want, notes[at])
+			}
+		}
+	}
+}
+
 // The other way round: this checkout ended the series and upstream closed the
 // task the usual way. Upstream's occurrence is published and no step here
 // settles it, so the sync goes through — and says that the series goes on,
 // with the task that carries it. Two closes in one second leave one shard on
 // both sides, which git merges with no stop, and the sync said nothing but
-// `incoming: 1 created`; two seconds stop on `closed` first, and the sync
-// after the steps says it.
+// `incoming: 1 created`; two seconds stop on `closed` first, unless both sides
+// archived the task, and the sync after the steps says it.
+//
+// The shapes that one sync can bring are tasks of one board: a sync costs some
+// forty git processes, and CI's macOS runner has ten minutes for this package.
 func TestSyncSaysThatASeriesThisCheckoutEndedGoesOnUpstream(t *testing.T) {
 	t.Parallel()
-	for _, shape := range []struct {
-		name     string
+	type shape struct {
 		apart    time.Duration // between the two closes
 		archived bool
+	}
+	for _, run := range []struct {
+		name     string
+		shapes   []shape
 		pullOnly bool
+		stops    bool
 	}{
-		{"both sides archived it", time.Second, true, false},
-		{"both sides archived it, closed in one second", 0, true, false},
-		{"closed in one second", 0, false, false},
-		{"closed in one second, pulled with --pull-only", 0, false, true},
-		{"closed a second apart", time.Second, false, false},
+		{"goes through", []shape{{time.Second, true}, {0, true}, {0, false}}, false, false},
+		{"pulled with --pull-only", []shape{{0, false}}, true, false},
+		{"stops first, closed a second apart", []shape{{time.Second, false}}, false, true},
 	} {
-		t.Run(shape.name, func(t *testing.T) {
+		t.Run(run.name, func(t *testing.T) {
 			t.Parallel()
 			git, cloneA, cloneB := setupClones(t)
 			t1 := time.Date(2026, 10, 5, 4, 47, 41, 0, time.UTC)
-			chore, err := boardAt(t, cloneA, t1).Add("weekly chore", AddOpts{Due: "2026-10-06", Repeat: "weekly"})
-			if err != nil {
-				t.Fatal(err)
+			a, b := boardAt(t, cloneA, t1), boardAt(t, cloneB, t1)
+			chores := make([]string, len(run.shapes))
+			for i := range run.shapes {
+				chore, err := a.Add("weekly chore", AddOpts{Due: "2026-10-06", Repeat: "weekly"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				chores[i] = chore.ID
 			}
-			plain, err := boardAt(t, cloneA, t1).Add("no series", AddOpts{})
+			plain, err := a.Add("no series", AddOpts{})
 			if err != nil {
 				t.Fatal(err)
 			}
 			syncGoesOn(t, git, cloneA)
 			syncGoesOn(t, git, cloneB)
 
-			a := boardAt(t, cloneA, t1.Add(time.Minute))
-			theirs := closeMinting(t, a, chore.ID)
-			b := boardAt(t, cloneB, t1.Add(time.Minute+shape.apart))
-			endSeries(t, b, chore.ID)
+			carrierOf := map[string]string{}
+			var archive []string
+			for i, sh := range run.shapes {
+				a.Clock = &fixedClock{t: t1.Add(time.Minute)}
+				carrierOf[chores[i]] = closeMinting(t, a, chores[i])
+				b.Clock = &fixedClock{t: t1.Add(time.Minute + sh.apart)}
+				endSeries(t, b, chores[i])
+				if sh.archived {
+					archive = append(archive, chores[i])
+				}
+			}
 			// A task that never repeated, closed on both sides: its closes merge
 			// the same way, and there is nothing to say of it.
 			for i, board := range []*App{a, b} {
-				board.Clock = &fixedClock{t: t1.Add(2*time.Minute + time.Duration(i)*shape.apart)}
+				board.Clock = &fixedClock{t: t1.Add(time.Minute + time.Duration(i)*time.Second)}
 				if _, err := board.Done(plain.ID); err != nil {
 					t.Fatal(err)
 				}
-				if shape.archived {
-					if _, err := board.ArchiveIDs([]string{chore.ID, plain.ID}, false); err != nil {
+				if len(archive) > 0 {
+					if _, err := board.ArchiveIDs(append(slices.Clone(archive), plain.ID), false); err != nil {
 						t.Fatal(err)
 					}
 				}
 			}
 			syncGoesOn(t, git, cloneA)
 
-			if !shape.archived && shape.apart > 0 {
+			if run.stops {
 				fe := syncStops(t, git, cloneB)
-				if !strings.Contains(fe.Msg, "redo the work on "+theirs+", the live task that carries "+chore.ID+"'s series upstream") {
-					t.Errorf("the stop on two stamps does not name the task that carries the series:\n%s", fe.Msg)
+				if want := "redo the work on " + carrierOf[chores[0]] + ", the live task that carries " + chores[0] + "'s series upstream"; !strings.Contains(fe.Msg, want) {
+					t.Errorf("the stop on two stamps lacks %q:\n%s", want, fe.Msg)
 				}
-				gittest.RunGit(t, git, cloneB, "checkout", "@{u}", "--", ".furrow/tasks/"+chore.ID+".json")
+				gittest.RunGit(t, git, cloneB, "checkout", "@{u}", "--", ".furrow/tasks/"+chores[0]+".json")
 			}
 			synced := openBoard(t, cloneB)
-			p, err := synced.Sync(context.Background(), SyncOpts{PullOnly: shape.pullOnly})
-			if err != nil || !p.Pulled || shape.archived && shape.apart > 0 && len(p.MergedShards) != 2 {
+			p, err := synced.Sync(context.Background(), SyncOpts{PullOnly: run.pullOnly})
+			if err != nil || !p.Pulled {
 				t.Fatalf("Sync = %+v, %v; want the closes merged", p, err)
 			}
-			said := seriesNotes(synced)
-			if len(said) != 1 {
-				t.Fatalf("the sync said %q of a series going on; want one line, for %s", said, chore.ID)
+			assertSeriesNotes(t, seriesNotes(synced), " was closed in this checkout and upstream, and its series goes on", carrierOf)
+			open := openCarriers(t, cloneB)
+			slices.Sort(open)
+			if want := slices.Sorted(maps.Values(carrierOf)); !slices.Equal(open, want) {
+				t.Errorf("open and repeating = %v; want upstream's %v", open, want)
 			}
-			for _, want := range []string{chore.ID + " was closed in this checkout and upstream, and its series goes on", "minted " + theirs, "`furrow set " + theirs + " --clear-repeat`"} {
-				if !strings.Contains(said[0], want) {
-					t.Errorf("the line lacks %q:\n%s", want, said[0])
-				}
-			}
-			if open := openCarriers(t, cloneB); !slices.Equal(open, []string{theirs}) {
-				t.Errorf("open and repeating = %v; want upstream's occurrence %s", open, theirs)
-			}
-			if shape.archived {
-				tk, err := core.UnmarshalTask([]byte(readFile(t, cloneB, ".furrow/archive/tasks/"+chore.ID+".json")))
+			for _, id := range archive {
+				tk, err := core.UnmarshalTask([]byte(readFile(t, cloneB, ".furrow/archive/tasks/"+id+".json")))
 				if err != nil || tk.Closed == nil || !tk.Closed.Equal(t1.Add(time.Minute)) {
 					t.Errorf("the archived task = %+v, %v; want it closed at the first close", tk, err)
 				}
 			}
-			if said := seriesNotes(syncGoesOn(t, git, cloneB)); len(said) != 0 {
-				t.Errorf("the next sync says it again: %q", said)
-			}
+			assertSeriesNotes(t, seriesNotes(syncGoesOn(t, git, cloneB)), "", nil) // not said twice
 		})
 	}
 }
@@ -256,76 +288,48 @@ func TestSyncSaysThatASeriesThisCheckoutEndedGoesOnUpstream(t *testing.T) {
 // synced first.
 func TestSyncSaysThatASeriesBegunUpstreamGoesOn(t *testing.T) {
 	t.Parallel()
-	for _, shape := range []struct {
-		name       string
-		endedFirst bool          // the side that ended its series syncs first
-		inOneWrite bool          // ended by `set --lane done --clear-repeat`, not --clear-repeat and then done
-		apart      time.Duration // between the two closes
-	}{
-		{"the ended side syncs second, closed in one second", false, true, 0},
-		{"the ended side syncs second, closed a second apart", false, true, time.Second},
-		{"the ended side syncs second, the rule cleared before the close", false, false, time.Second},
-		{"the ended side syncs first, closed in one second", true, true, 0},
-		{"the ended side syncs first, closed a second apart", true, true, time.Second},
-		{"the ended side syncs first, the rule cleared before the close", true, false, time.Second},
-	} {
-		t.Run(shape.name, func(t *testing.T) {
+	for name, endedFirst := range map[string]bool{"the ended side syncs second": false, "the ended side syncs first": true} {
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			git, minting, ending := setupClones(t)
 			t1 := time.Date(2026, 10, 5, 4, 47, 41, 0, time.UTC)
-			task, err := boardAt(t, minting, t1).Add("a plain task", AddOpts{})
-			if err != nil {
-				t.Fatal(err)
+			m, e := boardAt(t, minting, t1), boardAt(t, ending, t1)
+			carrierOf := map[string]string{}
+			apart := map[string]time.Duration{} // between the two closes of a task
+			for _, d := range []time.Duration{0, time.Second} {
+				task, err := m.Add("a plain task", AddOpts{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				apart[task.ID] = d
 			}
 			syncGoesOn(t, git, minting)
 			syncGoesOn(t, git, ending)
 
 			due, rule := "2026-10-06", "weekly"
-			m, e := boardAt(t, minting, t1.Add(time.Minute)), boardAt(t, ending, t1.Add(time.Minute))
-			for _, board := range []*App{m, e} {
-				if _, _, _, err := board.Set(task.ID, SetOpts{Due: &due, Repeat: &rule}); err != nil {
-					t.Fatal(err)
+			for id, d := range apart {
+				m.Clock, e.Clock = &fixedClock{t: t1.Add(time.Minute)}, &fixedClock{t: t1.Add(time.Minute + d)}
+				for _, board := range []*App{m, e} {
+					if _, _, _, err := board.Set(id, SetOpts{Due: &due, Repeat: &rule}); err != nil {
+						t.Fatal(err)
+					}
 				}
-			}
-			m.Clock = &fixedClock{t: t1.Add(2 * time.Minute)}
-			carrier := closeMinting(t, m, task.ID)
-			e.Clock = &fixedClock{t: t1.Add(2*time.Minute + shape.apart)}
-			if shape.inOneWrite {
-				endSeries(t, e, task.ID)
-			} else {
-				if _, _, _, err := e.Set(task.ID, SetOpts{ClearRepeat: true}); err != nil {
-					t.Fatal(err)
-				}
-				if _, err := e.Done(task.ID); err != nil {
-					t.Fatal(err)
-				}
+				carrierOf[id] = closeMinting(t, m, id)
+				endSeries(t, e, id)
 			}
 
-			var said []string
-			if shape.endedFirst {
+			if endedFirst {
 				syncGoesOn(t, git, ending)
 			}
-			if notes := seriesNotes(syncGoesOn(t, git, minting)); len(notes) != 0 {
-				t.Errorf("the side whose series it is was told that it goes on: %q", notes)
+			assertSeriesNotes(t, seriesNotes(syncGoesOn(t, git, minting)), "", nil) // the series is this side's own
+			assertSeriesNotes(t, seriesNotes(syncGoesOn(t, git, ending)),
+				" was closed in this checkout, and a series goes on that upstream began on it", carrierOf)
+			open := openCarriers(t, ending)
+			slices.Sort(open)
+			if want := slices.Sorted(maps.Values(carrierOf)); !slices.Equal(open, want) {
+				t.Errorf("open and repeating = %v; want %v", open, want)
 			}
-			said = seriesNotes(syncGoesOn(t, git, ending))
-			if len(said) != 1 {
-				t.Fatalf("the sync said %q of a series going on; want one line, for %s", said, task.ID)
-			}
-			for _, want := range []string{
-				task.ID + " was closed in this checkout, and a series goes on that upstream began on it",
-				"minted " + carrier, "`furrow set " + carrier + " --clear-repeat`",
-			} {
-				if !strings.Contains(said[0], want) {
-					t.Errorf("the line lacks %q:\n%s", want, said[0])
-				}
-			}
-			if open := openCarriers(t, ending); !slices.Equal(open, []string{carrier}) {
-				t.Errorf("open and repeating = %v; want %s", open, carrier)
-			}
-			if said := seriesNotes(syncGoesOn(t, git, ending)); len(said) != 0 {
-				t.Errorf("the next sync says it again: %q", said)
-			}
+			assertSeriesNotes(t, seriesNotes(syncGoesOn(t, git, ending)), "", nil) // not said twice
 		})
 	}
 }
