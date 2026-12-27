@@ -57,20 +57,24 @@ type EpicsRead struct {
 	lanes   core.EpicLanes
 	epics   []core.Epic
 	members epicMembers
-	limit   int // [epic].max_active_per_repo
+	moved   map[string]bool // the epics the command named, no answer to where it leaves to
+	limit   int             // [epic].max_active_per_repo
 	ok      bool
 }
 
 // ReadEpics reads the board for the suggestion queries. Take it AFTER the
-// write the suggestions are about, and hand it the epics that write moved: the
-// repos an epic belonged to as it left are EpicMoved.MemberRepos, and a read of
-// the board it closed on no longer counts its archived tasks.
+// write the suggestions are about, and hand it the epics that write moved. The
+// repos an epic belonged to as it left are EpicMoved.MemberRepos: a read of the
+// board it closed on no longer counts its archived tasks. And none of them is
+// another's previous epic.
 func (a *App) ReadEpics(moved ...EpicMoved) *EpicsRead {
 	epics, members, err := a.epicsAndMembers()
+	together := make(map[string]bool, len(moved))
 	for _, m := range moved {
+		together[m.After.ID] = true
 		if err == nil && len(m.MemberRepos) > 0 {
 			members.repos[m.After.ID] = core.EpicRepos{Slot: members.repos[m.After.ID].Slot, Member: m.MemberRepos}
 		}
 	}
-	return &EpicsRead{lanes: a.EpicLanes(), epics: epics, members: members, limit: a.Cfg.EpicMaxActivePerRepo, ok: err == nil}
+	return &EpicsRead{lanes: a.EpicLanes(), epics: epics, members: members, moved: together, limit: a.Cfg.EpicMaxActivePerRepo, ok: err == nil}
 }

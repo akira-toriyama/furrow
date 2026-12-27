@@ -145,10 +145,10 @@ func TestHelpWordingDrifts(t *testing.T) {
 		forbids []string
 	}{
 		{[]string{"stats", "--help"}, nil, []string{"closed −", "budget"}},
-		{[]string{"ls", "--help"}, []string{"descendant-of:/ancestor-of:"}, nil},
+		{[]string{"ls", "--help"}, []string{"a chain ends at a dep in the other store"}, nil},
 		{[]string{"epic", "--help"}, []string{"move", "done", "rm"}, []string{"deactivate"}},
 		{[]string{"move", "--help"}, []string{"Out of it, a reopen, it clears `closed`"}, nil},
-		{[]string{"next", "--help"}, []string{"REPLACES which lanes qualify"}, []string{"widens"}},
+		{[]string{"next", "--help"}, []string{"--lanes REPLACES them for one call"}, []string{"widens"}},
 		{[]string{"brief", "--help"}, []string{"brief never touches git"}, []string{"sync → next"}},
 		{[]string{"edit", "--help"}, []string{"--body-file plan.md"}, []string{`# rewritten\n`}},
 		{[]string{"rm", "--help"}, []string{"the preview and the delete are both exit 2 (kind"}, nil},

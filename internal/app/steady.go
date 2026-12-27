@@ -123,19 +123,16 @@ func rebaseIn(dir string) (top string, rebasing bool) {
 // midRebase is the answer to a write while a rebase is in progress in top. It
 // is board-busy and retryable, like a write that waited for the lock in vain:
 // nothing was written, and the same command goes through once the rebase is
-// over. whose opens the message for a rebase furrow knows more about; outcome
-// is lockBoard's.
-func midRebase(top, whose, outcome string) *core.Error {
-	if whose == "" {
-		whose = "a git rebase or git am is in progress"
-	}
+// over. The rebase a furrow sync's pull left is not answered here: no wait
+// ends that one (leftRebasing). outcome is lockBoard's.
+func midRebase(top, outcome string) *core.Error {
 	return &core.Error{
 		Code:      core.CodeInternal,
 		Kind:      core.KindBoardBusy,
 		Retryable: true,
-		Msg: fmt.Sprintf("%s in %s: `git rebase --abort`, which ends one, resets every file and would take what is written "+
-			"now with it, so %s. Another writer's rebase is over within a second. If this one stays, run furrow sync — it clears "+
-			"a rebase that died, and says how to end any other", whose, top, outcome),
+		Msg: fmt.Sprintf("a git rebase or git am is in progress in %s: `git rebase --abort`, which ends one, resets every file "+
+			"and would take what is written now with it, so %s. Another writer's rebase is over within a second. If this one "+
+			"stays, run furrow sync — it clears a rebase that died, and says how to end any other", top, outcome),
 	}
 }
 
@@ -150,7 +147,7 @@ func (a *App) refuseMidRebase(outcome func() string) error {
 		return nil
 	}
 	if top, rebasing := rebaseIn(a.Dir); rebasing {
-		return midRebase(top, "", outcome())
+		return midRebase(top, outcome())
 	}
 	return nil
 }
@@ -233,11 +230,96 @@ func (a *App) noteUnsettled() {
 		a.note("a furrow write to this board stopped before it finished, and %s: half written. The next furrow write puts its files back first, `furrow sync` included", answer)
 	}
 	switch {
+	case rebasing && pull && pullRebasing(a.Dir, top):
+		// Nobody holds the board lock, so no sync is running this rebase, and
+		// the sync this note would otherwise send its reader to ends none that
+		// is midway (leftRebasing). A shard both sides wrote has git's conflict
+		// markers in it meanwhile, and the read may fail on that next.
+		a.note("a furrow sync stopped in the middle of its pull, killed or unable to abort, and the git rebase it began is still in "+
+			"progress in %s with no furrow running it. This answer is of the files as that rebase has them now, which may hold git's "+
+			"conflict markers, and furrow writes nothing until it is over: `git -C %s rebase --abort` ends it and puts every file "+
+			"back as that pull found it. Then run furrow sync", top, core.ShellQuote(top))
 	case rebasing:
 		a.note("a git rebase or git am is in progress in %s, and this answer is of the files as it has them now. furrow writes nothing "+
 			"until it is over: run furrow sync, which clears a rebase that died and says how to end any other", top)
+	case pull && pullRebased(a.Dir, top):
+		// Nothing is put back after this one: the next writer finds every file
+		// in place, and looks at the bodies (mergeBodiesLeft).
+		a.note("a furrow sync stopped after its pull had rebased, before it was done with the bodies both sides wrote, and this " +
+			"answer is of the board as pulled: no file is half written. The next furrow write looks at those bodies first, " +
+			"`furrow sync` included")
 	case pull:
 		a.note("a furrow sync stopped while git was writing upstream's files into this checkout, and %s: part upstream's. "+
 			"The next furrow write puts the files back first, `furrow sync` included", answer)
 	}
+}
+
+// pullRebasing is pullLeftRebasing for a read, which runs no git: the rebase
+// state in top's git directory has the files `git rebase --abort` cannot do
+// without, and its ends are those of the pull on record at dir.
+func pullRebasing(dir, top string) bool {
+	start, _, found, err := readPullRecord(dir)
+	gitdir, _, ok := gitDirs(top)
+	if !found || err != nil || !ok || start.Head == "" || start.Onto == "" {
+		return false
+	}
+	state := func(name string) string {
+		data, _ := os.ReadFile(filepath.Join(gitdir, "rebase-merge", name)) // #nosec G304 -- a fixed name in the checkout's own git directory
+		return strings.TrimSpace(string(data))
+	}
+	return state("head-name") != "" && state("orig-head") == start.Head && state("onto") == start.Onto
+}
+
+// pullRebased reports, without running git, whether the pull on record at dir
+// went through: its branch is checked out in top and is no longer where the
+// pull found it, which is all a rebase that ended half-way leaves moved
+// (undoPull asks git the same). A record or a ref that cannot be read is a no,
+// and the read then says what it said before it asked.
+func pullRebased(dir, top string) bool {
+	start, _, found, err := readPullRecord(dir)
+	if !found || err != nil {
+		return false
+	}
+	branch, tip, ok := branchTip(top)
+	return ok && branch == start.Branch && tip != start.Head && tip != start.Released
+}
+
+// branchTip reads, without running git, the branch checked out in the
+// checkout at top and the commit it is at: HEAD, then the branch's own file
+// under refs/, then packed-refs. ok is false on a detached HEAD, and where the
+// refs are kept any other way (reftable).
+func branchTip(top string) (branch, tip string, ok bool) {
+	gitdir, common, found := gitDirs(top)
+	if !found {
+		return "", "", false
+	}
+	head, err := os.ReadFile(filepath.Join(gitdir, "HEAD")) // #nosec G304 -- a fixed name in the checkout's own git directory
+	if err != nil {
+		return "", "", false
+	}
+	ref, symbolic := strings.CutPrefix(strings.TrimSpace(string(head)), "ref: ")
+	branch, onBranch := strings.CutPrefix(ref, "refs/heads/")
+	if !symbolic || !onBranch {
+		return "", "", false
+	}
+	refs := gitdir
+	if common != "" {
+		refs = common // a linked worktree keeps its branches in the shared .git
+	}
+	// #nosec G304 -- the ref HEAD names, under the git directory
+	if loose, err := os.ReadFile(filepath.Join(refs, filepath.FromSlash(ref))); err == nil {
+		tip = strings.TrimSpace(string(loose))
+	} else if packed, err := os.ReadFile(filepath.Join(refs, "packed-refs")); err == nil { // #nosec G304 -- a fixed name, as above
+		for _, line := range strings.Split(string(packed), "\n") {
+			if id, name, _ := strings.Cut(line, " "); name == ref {
+				tip = id
+			}
+		}
+	}
+	for _, c := range tip {
+		if !strings.ContainsRune("0123456789abcdef", c) {
+			return "", "", false
+		}
+	}
+	return branch, tip, len(tip) >= 40
 }

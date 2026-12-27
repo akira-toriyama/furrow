@@ -397,7 +397,10 @@ func printBriefEpics(a *app.App, b *app.BriefData) {
 				closed += " " + calendarTime(a, b.SuccessorPlanned)
 			}
 			then := fmt.Sprintf(": `furrow epic move %s %s`", b.Successor.ID, core.ShellQuote(a.EpicLanes().Active))
-			if b.Successor.Reason == app.SuccessorAllDone {
+			switch {
+			case b.SuccessorWork != "":
+				then += ", and " + b.SuccessorWork
+			case b.Successor.Reason == app.SuccessorAllDone:
 				then = ", and is finished — " + b.Successor.Finished
 			}
 			fmt.Fprintf(out, "epic: (none active — %s %q was declared to follow %s, %s%s)\n",
@@ -422,7 +425,7 @@ func printBriefEpics(a *app.App, b *app.BriefData) {
 			if it.Waiting != nil {
 				line += "  " + waitingUntil(a, it.Waiting)
 			}
-			fmt.Fprintln(out, withTags(line, anchorTag(&it.Epic), successorTag(&it.Epic)))
+			fmt.Fprintln(out, withTags(line, anchorTag(&it.Epic), successorTag(it.Successor)))
 		}
 	}
 }

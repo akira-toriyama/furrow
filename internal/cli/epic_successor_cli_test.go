@@ -276,8 +276,13 @@ func TestTheReadsOfARepoNameASuccessorWithNoTask(t *testing.T) {
 		}
 		return stderr
 	}
-	if got := nextNote("me/r1"); !strings.Contains(got, plan) || !strings.Contains(got, open) || !strings.Contains(got, add) || strings.Contains(got, "<epic>") {
-		t.Errorf("next must name the plan, the move that opens it and its first task's command:\n%s", got)
+	for read, got := range map[string]string{"next": nextNote("me/r1"), "brief": mustRun(t, "brief", "-r", "me/r1")} {
+		if !strings.Contains(got, plan) || !strings.Contains(got, open) || !strings.Contains(got, add) || strings.Contains(got, "<epic>") {
+			t.Errorf("%s must name the plan, the move that opens it and its first task's command:\n%s", read, got)
+		}
+	}
+	if got := mustRun(t, "brief", "--all-repos"); !strings.Contains(got, open+", and add its first task (`furrow add \"<title>\" -e "+next+" -r <repo>`)") {
+		t.Errorf("brief of the whole board must leave the repo to the reader:\n%s", got)
 	}
 
 	// Another repo of the board is none of the plan's.
@@ -288,8 +293,10 @@ func TestTheReadsOfARepoNameASuccessorWithNoTask(t *testing.T) {
 
 	// A task no epic holds goes under the plan, not beside it.
 	loose := addTask(t, "loose", "-r", "me/r1", "--lane", "ready")
-	if got := nextNote("me/r1"); !strings.Contains(got, open) || !strings.Contains(got, "`furrow set "+loose+" -e "+next+"`") {
-		t.Errorf("next must file the repo's open task under the plan:\n%s", got)
+	for read, got := range map[string]string{"next": nextNote("me/r1"), "brief": mustRun(t, "brief", "-r", "me/r1")} {
+		if !strings.Contains(got, open) || !strings.Contains(got, "`furrow set "+loose+" -e "+next+"`") {
+			t.Errorf("%s must file the repo's open task under the plan:\n%s", read, got)
+		}
 	}
 	mustRun(t, "done", loose, elsewhere)
 

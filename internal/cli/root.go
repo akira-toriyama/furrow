@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -107,7 +106,20 @@ var (
 	// boardLockCmd is the command that took boardUnlock's lock — how openApp
 	// tells a lock a finished command left behind from the running one's own.
 	boardLockCmd *cobra.Command
+	// heldCopyWarning is the warning that the board is a git worktree's copy
+	// (app.CopyWarning), while the running command is one that writes: the
+	// refusal of the write says the same, so it is printed only when the
+	// command ends another way (sayCopyWarning).
+	heldCopyWarning string
 )
+
+// sayCopyWarning prints the held warning, once.
+func sayCopyWarning() {
+	if heldCopyWarning != "" {
+		stderrWarn(heldCopyWarning)
+		heldCopyWarning = ""
+	}
+}
 
 // noteHiddenBoard is the one stderr line a writing command prints while a
 // repo-local board hides the central board configured for the cwd
@@ -211,6 +223,11 @@ func classifyFailure(err error) *core.Error {
 	if fe == nil {
 		fe = &core.Error{Code: core.CodeValidation, Kind: core.KindValidation, Msg: err.Error()}
 	}
+	if fe.Kind == core.KindWorktreeCopy {
+		heldCopyWarning = ""
+	}
+	sayCopyWarning()
+	fe = laneFirst(fe)
 	if a := autoCommitApp; a != nil {
 		autoCommitApp = nil
 		fe = keepRefusedStdin(a, fe) // before settleWrites, which forgets the touched bodies
@@ -487,10 +504,12 @@ func newRootCmd() *cobra.Command {
 			"                 A write is refused the same way while a git rebase is in\n" +
 			"                 progress in the checkout, which `git rebase --abort` would\n" +
 			"                 take it with: `furrow sync` clears one that died, and says\n" +
-			"                 how to end any other. A read waits for nothing but the\n" +
-			"                 pull of a `sync` in its checkout, whose half-rewritten\n" +
-			"                 files it would answer wrongly from, and runs again when\n" +
-			"                 one began as it read.\n" +
+			"                 how to end any other. The rebase a killed `furrow sync`\n" +
+			"                 left is not retryable: sync-op-in-progress (exit 2), and\n" +
+			"                 the message names the git command that ends it. A read\n" +
+			"                 waits for nothing but the pull of a `sync` in its\n" +
+			"                 checkout, whose half-rewritten files it would answer\n" +
+			"                 wrongly from, and runs again when one began as it read.\n" +
 			"  stale-read     (exit 2) one write can lose what another writer made since\n" +
 			"                 you read: the replacement of a body, or of one --section\n" +
 			"                 of it (`edit --body` / `--body-file`). Pass that read's\n" +
@@ -531,7 +550,7 @@ func newRootCmd() *cobra.Command {
 		SilenceErrors: true,
 		// An unknown TOP-LEVEL command gets the same structured error every
 		// child parent (`config`, `epic`, …) already returns — kind
-		// unknown-subcommand + the known names in candidates — instead of
+		// unknown-subcommand, the known names in the message — instead of
 		// cobra's tab-formatted prose, which carried neither. ArbitraryArgs is
 		// what routes the unknown token here: with Args nil, cobra's
 		// root-only legacyArgs check (inside Find) intercepts it with that
@@ -546,14 +565,14 @@ func newRootCmd() *cobra.Command {
 			if len(args) == 0 {
 				return cmd.Help()
 			}
-			return unknownSubcommandErr(cmd, args[0])
+			return unknownSubcommandErr(cmd, args)
 		},
 		// Record the running command for openApp's board-lock decision. No
 		// subcommand defines a persistent pre-run of its own, so cobra runs
 		// this one for every command.
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 			runningCmd, runningArgs = cmd, args
-			stdinRead = nil
+			stdinRead, heldCopyWarning = nil, ""
 			return nil
 		},
 		// After a SUCCESSFUL mutating command, autocommit the board when it opted
@@ -565,6 +584,7 @@ func newRootCmd() *cobra.Command {
 		// it returns warnings), so a commit hiccup can't turn a successful mutation
 		// into a non-zero exit and make an agent retry.
 		PersistentPostRunE: func(cmd *cobra.Command, args []string) error {
+			sayCopyWarning()
 			a := autoCommitApp
 			autoCommitApp = nil // consume: the next command re-populates via openApp
 			if a == nil {
@@ -631,6 +651,7 @@ func newRootCmd() *cobra.Command {
 	root.Long = strings.Replace(root.Long, commandListSlot, commandList(root), 1)
 	usageOnArity(root)
 	refuseEmptyArgs(root)
+	refuseMisread(root)
 	decimalIntFlags(root)
 	refuseEmptyFlags(root)
 	guideMistypes(root)
@@ -673,25 +694,6 @@ func topLevel(cmd *cobra.Command) (name, path string) {
 		top = top.Parent()
 	}
 	return top.Name(), strings.TrimPrefix(cmd.CommandPath(), cmd.Root().Name()+" ")
-}
-
-// unknownSubcommandErr is the validation error a parent command returns for an
-// unrecognized subcommand: exit 2 with the known subcommand names in
-// candidates, so an agent branches on the array instead of the exit-0 help
-// prose cobra prints by default (the root's own unknown-command path already
-// exits 2 — this gives a parent like `config` the same contract).
-func unknownSubcommandErr(cmd *cobra.Command, sub string) *core.Error {
-	var names []string
-	for _, c := range listedCommands(cmd) {
-		names = append(names, c.Name())
-	}
-	sort.Strings(names)
-	return &core.Error{
-		Code:       core.CodeValidation,
-		Kind:       core.KindUnknownSubcommand,
-		Msg:        fmt.Sprintf("unknown subcommand %q for %q (known: %s)", sub, cmd.CommandPath(), strings.Join(names, ", ")),
-		Candidates: names,
-	}
 }
 
 // testClock, when set, replaces the wall clock of every App this process
@@ -754,6 +756,10 @@ func openAppLockLater() (a *app.App, lock func() error, err error) {
 	autoCommitApp = a // hand the resolved App to the root PersistentPostRunE autocommit hook
 	for _, w := range a.ScopeWarnings {
 		stderrWarn(w)
+	}
+	heldCopyWarning = a.CopyWarning()
+	if readsBoard(cmd) {
+		sayCopyWarning()
 	}
 	lock = func() error {
 		if !lockingCommand(cmd) || boardUnlock != nil {

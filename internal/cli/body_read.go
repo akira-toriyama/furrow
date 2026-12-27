@@ -22,8 +22,8 @@ type bodyRead struct {
 }
 
 func addBodyReadFlags(cmd *cobra.Command, r *bodyRead) {
-	cmd.Flags().BoolVar(&r.none, "no-body", false, "omit the body (the body key in JSON): the lean metadata-only read")
-	cmd.Flags().StringArrayVar(&r.sections, "section", nil, "print only the section under this heading, or the one that begins so (repeatable; none or several = exit 2 + candidates)")
+	cmd.Flags().BoolVar(&r.none, "no-body", false, "leave out the body")
+	cmd.Flags().StringArrayVar(&r.sections, "section", nil, "print only the section under this heading (repeatable)")
 	cmd.Flags().BoolVar(&r.outline, "outline", false, "print only the body's headings, each after the bytes in its section")
 	// Each says what to print in the body's place, so two of them contradict.
 	cmd.MarkFlagsMutuallyExclusive("no-body", "section", "outline")

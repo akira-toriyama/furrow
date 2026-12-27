@@ -796,6 +796,18 @@ func TestSyncNamesTheUntrackedFileUpstreamAddedAFileOver(t *testing.T) {
 	if !strings.Contains(fe.Msg, "upstream added my notes.md") || strings.HasSuffix(fe.Msg, ":") {
 		t.Errorf("the message does not name the file in the way: %s", fe.Msg)
 	}
+	// git wrote nothing, and the file is this checkout's own. The message went
+	// on to say that git had begun to write upstream's files, and that this
+	// one held "what neither side is known to have written" (t-79qd).
+	for _, not := range []string{"git had begun to write upstream's files", "neither side", "Put right what stopped git"} {
+		if strings.Contains(fe.Msg, not) {
+			t.Errorf("the message says %q of a pull that wrote no file: %s", not, fe.Msg)
+		}
+	}
+	if !strings.HasSuffix(fe.Msg, "then re-run furrow sync") {
+		t.Errorf("the message must end with its way out: %s", fe.Msg)
+	}
+	assertNoPullRecord(t, cloneB)
 	if got := readFile(t, cloneB, "my notes.md"); got != "B's\n" {
 		t.Errorf("the untracked file = %q; want it as it was", got)
 	}
@@ -805,5 +817,50 @@ func TestSyncNamesTheUntrackedFileUpstreamAddedAFileOver(t *testing.T) {
 	}
 	if p, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{}); err != nil || !p.Pulled {
 		t.Fatalf("Sync with the file moved away = %+v, %v; want it pulled", p, err)
+	}
+}
+
+// What is in the way stays, whatever it holds: an empty file was taken for the
+// beginning of upstream's and removed, as "back as this checkout had it", and a
+// directory was not named at all (t-79qd).
+func TestSyncLeavesWhatIsInTheWayOfUpstreamsFile(t *testing.T) {
+	t.Parallel()
+	for name, inTheWay := range map[string]map[string]string{
+		"an empty file":                 {"notes": ""},
+		"the beginning of upstream's":   {"notes": "A"},
+		"a directory of files":          {"notes/draft.md": "B's\n"},
+		"a file, and one with its text": {"notes": "", "other": "B's\n"},
+		"a link to a directory":         {"notes.d/.furrow/meta.json": ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			git, cloneA, cloneB := setupClones(t)
+			writeFiles(t, cloneA, map[string]string{"notes": "A's\n", "other": "A's\n"})
+			gittest.RunGit(t, git, cloneA, "add", "-A")
+			gittest.RunGit(t, git, cloneA, "read-tree", "--prefix=notes.d/", "HEAD")
+			gittest.RunGit(t, git, cloneA, "commit", "-qm", "prose")
+			gittest.RunGit(t, git, cloneA, "push", "-q")
+			if link := filepath.Join(cloneB, "notes.d"); strings.Contains(name, "link") && os.Symlink(t.TempDir(), link) != nil {
+				t.Fatal("no link in the way")
+			}
+			for path := range inTheWay {
+				if err := os.MkdirAll(filepath.Dir(filepath.Join(cloneB, path)), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			writeFiles(t, cloneB, inTheWay)
+
+			_, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{})
+			fe := core.AsError(err)
+			if fe == nil || fe.Kind != core.KindGitFailed || !strings.Contains(fe.Msg, "upstream added notes") ||
+				!strings.HasSuffix(fe.Msg, "then re-run furrow sync") || strings.Contains(fe.Msg, "git had begun to write") {
+				t.Fatalf("Sync = %v; want git-failed that names what is in the way, and nothing about files git wrote", err)
+			}
+			for path, want := range inTheWay {
+				if got := readFile(t, cloneB, path); got != want {
+					t.Errorf("%s = %q; want it as it was, %q", path, got, want)
+				}
+			}
+		})
 	}
 }

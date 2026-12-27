@@ -64,14 +64,13 @@ func TestEpicNotFoundExitsTheSameEverywhere(t *testing.T) {
 	}
 }
 
-// `furrow epic foo` is an unknown subcommand with the known names in
-// candidates, like `config foo` and the root (it was a bare validation
-// error with no candidates).
+// `furrow epic foo` is an unknown subcommand with the known names in the
+// message, like `config foo` and the root (it was a bare validation error).
 func TestEpicUnknownSubcommandNamesTheKnownOnes(t *testing.T) {
 	initStore(t)
 	fe, _ := runErr(t, "epic", "foo")
-	if fe == nil || fe.Kind != core.KindUnknownSubcommand || fe.Code != core.CodeValidation || !slices.Contains(fe.Candidates, "add") || !slices.Contains(fe.Candidates, "move") || slices.Contains(fe.Candidates, "activate") {
-		t.Errorf("epic foo = %+v; want unknown-subcommand with the subcommands as candidates", fe)
+	if fe == nil || fe.Kind != core.KindUnknownSubcommand || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "(known: add, done, ls, move, rm, search, set, show)") {
+		t.Errorf("epic foo = %+v; want unknown-subcommand with the subcommands in the message", fe)
 	}
 	if out, code := run(t, "epic"); code != 0 || !strings.Contains(out, "Usage") {
 		t.Errorf("a bare `epic` still prints help: %d\n%s", code, out)

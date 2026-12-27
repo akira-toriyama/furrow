@@ -15,24 +15,24 @@ func TestAnUnknownCommandIsRefusedWhateverStandsBesideIt(t *testing.T) {
 	for _, c := range []struct {
 		args        []string
 		parent, sub string
-		known       string
+		meant       []string
 	}{
-		{[]string{"dep", "--help"}, "furrow", "dep", "set"},
-		{[]string{"--help", "dep"}, "furrow", "dep", "set"},
-		{[]string{"help", "dep"}, "furrow", "dep", "set"},
-		{[]string{"dep", "t-x", "--add", "t-y"}, "furrow", "dep", "set"},
-		{[]string{"epic", "list", "--help"}, "furrow epic", "list", "ls"},
-		{[]string{"help", "epic", "list"}, "furrow epic", "list", "ls"},
-		{[]string{"epic", "edit", "e-x", "--body-file", "p.md"}, "furrow epic", "edit", "ls"},
-		{[]string{"config", "show", "-h"}, "furrow config", "show", "set"},
+		{[]string{"dep", "--help"}, "furrow", "dep", []string{"furrow set <id> --add-dep <id>"}},
+		{[]string{"--help", "dep"}, "furrow", "dep", []string{"furrow set <id> --add-dep <id>"}},
+		{[]string{"help", "dep"}, "furrow", "dep", []string{"furrow set <id> --add-dep <id>"}},
+		{[]string{"dep", "t-x", "--add", "t-y"}, "furrow", "dep", []string{"furrow set <id> --add-dep <id>"}},
+		{[]string{"epic", "list", "--help"}, "furrow epic", "list", []string{"furrow epic ls"}},
+		{[]string{"help", "epic", "list"}, "furrow epic", "list", []string{"furrow epic ls"}},
+		{[]string{"epic", "edit", "e-x", "--body-file", "p.md"}, "furrow epic", "edit", []string{"furrow edit <epic>"}},
+		{[]string{"config", "show", "-h"}, "furrow config", "show", nil},
 	} {
 		fe, stdout := runErr(t, c.args...)
 		if fe == nil || fe.Kind != core.KindUnknownSubcommand || exitOf(fe) != 2 || stdout != "" {
 			t.Errorf("%v: want unknown-subcommand, exit 2 and no help, got %+v and %d bytes on stdout", c.args, fe, len(stdout))
 			continue
 		}
-		if want := `unknown subcommand "` + c.sub + `" for "` + c.parent + `"`; !strings.Contains(fe.Msg, want) || !slices.Contains(fe.Candidates, c.known) {
-			t.Errorf("%v: want %s and candidate %q, got %q, %v", c.args, want, c.known, fe.Msg, fe.Candidates)
+		if want := `unknown subcommand "` + c.sub + `" for "` + c.parent + `"`; !strings.Contains(fe.Msg, want) || !slices.Equal(fe.Candidates, c.meant) {
+			t.Errorf("%v: want %s and candidates %q, got %q, %q", c.args, want, c.meant, fe.Msg, fe.Candidates)
 		}
 	}
 	// The help of what there is stays help, also right after a refused one.
@@ -59,7 +59,6 @@ func TestAnUnknownFlagNamesTheCommandsFlags(t *testing.T) {
 		// A slip of the hand.
 		{[]string{"next", "--lane", "ready"}, "`furrow next` takes ", []string{"--lanes"}},
 		{[]string{"add", "x", "--lable=y"}, "-l/--label", []string{"--label"}},
-		{[]string{"ls", "-json"}, "`furrow ls` takes ", []string{"--json"}},
 		// Nothing near: the list alone, and no wrong guess. --no-body is the
 		// opposite of --body, and --all-repos does not do what --all does.
 		{[]string{"show", "t-x", "--body"}, "`furrow show` takes ", nil},
@@ -85,21 +84,6 @@ func TestAnUnknownFlagNamesTheCommandsFlags(t *testing.T) {
 	// A command's own answer to a flag stays its own.
 	if fe, _ := runErr(t, "done", "-l", "x"); fe == nil || !strings.Contains(fe.Msg, "select tasks by label") || strings.Contains(fe.Msg, "takes --") {
 		t.Errorf("done -l: want the advice of done alone, got %+v", fe)
-	}
-}
-
-// Two flags of furrow that are two letters apart are two flags, not a slip.
-func TestOneEditIsNotTwo(t *testing.T) {
-	for _, c := range []struct {
-		a, b string
-		want bool
-	}{
-		{"lane", "lanes", true}, {"lable", "label", true}, {"allrepos", "all-repos", true}, {"nots", "note", true},
-		{"due", "dep", false}, {"start", "sort", false}, {"add-ref", "add-dep", false}, {"stat", "tats", false},
-	} {
-		if oneEditApart(c.a, c.b) != c.want || oneEditApart(c.b, c.a) != c.want {
-			t.Errorf("oneEditApart(%q, %q) != %v", c.a, c.b, c.want)
-		}
 	}
 }
 
