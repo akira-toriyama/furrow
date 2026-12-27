@@ -762,7 +762,7 @@ func namedAfter(stderr, heading string) []string {
 		}
 		files = append(files, file)
 	}
-	return files
+	return slices.Compact(files) // a link is named once for each file beyond it
 }
 
 // shellWords joins file names as words of one command line (core.ShellQuote).

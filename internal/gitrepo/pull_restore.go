@@ -293,7 +293,8 @@ func (r *Repo) RestorePull(ctx context.Context, start PullStart, own ...string) 
 	// no diff sees it, and a sync would commit it as this checkout's new file.
 	var added []string
 	for p, ch := range pulled {
-		if _, err := os.Lstat(r.abs(p)); ch.Status == 'A' && !ours[p] && err == nil {
+		// Beyond own is another directory's file, when own is a link: git writes none there.
+		if _, err := os.Lstat(r.abs(p)); err == nil && ch.Status == 'A' && !ours[p] && !slices.ContainsFunc(own, func(o string) bool { return strings.HasPrefix(p, o+"/") }) {
 			added = append(added, p)
 		}
 	}

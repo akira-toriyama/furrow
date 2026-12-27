@@ -830,14 +830,19 @@ func TestSyncLeavesWhatIsInTheWayOfUpstreamsFile(t *testing.T) {
 		"the beginning of upstream's":   {"notes": "A"},
 		"a directory of files":          {"notes/draft.md": "B's\n"},
 		"a file, and one with its text": {"notes": "", "other": "B's\n"},
+		"a link to a directory":         {"notes.d/.furrow/meta.json": ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			git, cloneA, cloneB := setupClones(t)
 			writeFiles(t, cloneA, map[string]string{"notes": "A's\n", "other": "A's\n"})
 			gittest.RunGit(t, git, cloneA, "add", "-A")
+			gittest.RunGit(t, git, cloneA, "read-tree", "--prefix=notes.d/", "HEAD")
 			gittest.RunGit(t, git, cloneA, "commit", "-qm", "prose")
 			gittest.RunGit(t, git, cloneA, "push", "-q")
+			if link := filepath.Join(cloneB, "notes.d"); strings.Contains(name, "link") && os.Symlink(t.TempDir(), link) != nil {
+				t.Fatal("no link in the way")
+			}
 			for path := range inTheWay {
 				if err := os.MkdirAll(filepath.Dir(filepath.Join(cloneB, path)), 0o755); err != nil {
 					t.Fatal(err)
