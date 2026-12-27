@@ -410,7 +410,7 @@ A bad key or value never stops a command: it falls back to the default, and `fur
 | `stats` | Count the tasks by lane, repo and label | `--all-repos`, `-e/--epic`, `-l/--label`, `--lane`, `-q/--query`, `-r/--repo`, `--since`, `--until` |
 | `board` | Print the active board: store path, mode/layout, scope, lane vocabulary, and schema state | — |
 | `doctor [dir...]` | Diagnose this machine's board setup: config, boards, scopes, git freshness | — |
-| `edit <id>` | Edit a task's or epic's markdown body in $EDITOR, or replace it, or one --section of it, with --body, or strings in it with --replace | `--body`, `--body-file`, `--expect-updated`, `--replace`, `--section` |
+| `edit <id>` | Edit the body of a task or an epic: the whole, one section, or some strings | `--body`, `--body-file`, `--expect-updated`, `--replace`, `--section` |
 | `note <id> [<text>]` | Append a paragraph to the body of a task or an epic | `--file`, `--prepend`, `--section` |
 | `reconcile <id>...` | Record that a task was re-read after a dep closed and is unchanged | — |
 | `attach <id> <file>` | Copy a file into the board and link it from a task's body | — |

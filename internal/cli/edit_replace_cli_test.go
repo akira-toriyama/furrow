@@ -178,8 +178,8 @@ func TestEditWithASecondArgumentNamesTheFlags(t *testing.T) {
 func TestEditHelpStatesTheReplaceContract(t *testing.T) {
 	help := strings.Join(strings.Fields(mustRun(t, "edit", "--help")), " ") // wherever its lines break
 	for _, want := range []string{
-		"--replace - <<'EOF'", `{"old": "<text>", "new": "<text>"}`, "exactly one place", "{replacement, old_matches, new_matches}",
-		"`furrow set <id> --title`", "`furrow epic set <id> --title`", "`replacements`", "--expect-updated is not needed",
+		"--replace - <<'EOF'", `{"old": "<text>", "new": "<text>"}`, "exactly one place", "When one cannot be made, none is",
+		"`replacements`", "--replace reads the body as it writes, so it does not need the flag",
 	} {
 		if !strings.Contains(help, want) {
 			t.Errorf("furrow edit --help lacks %q", want)

@@ -94,8 +94,8 @@ func TestRulesTheRootHelpHandsToACommand(t *testing.T) {
 			"Both carry details {board_schema, binary_schema}",
 		}},
 		{[]string{"edit"}, []string{
-			"refused — exit 2, kind `stale-read`",
-			"Only this write takes the flag: no other write undoes what another writer made",
+			"refused: exit 2, kind `stale-read`",
+			"No other command undoes what another writer made, so none takes it",
 		}},
 		{[]string{"sync"}, []string{
 			"as = the environment variable FURROW_AS, a name of your choice for the session",

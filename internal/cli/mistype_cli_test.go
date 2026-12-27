@@ -111,7 +111,7 @@ func TestTheHelpPutsWhatIsLookedForFirst(t *testing.T) {
 	if !strings.Contains(whole, "--ndjson") {
 		t.Error("furrow --help no longer lists the global flags")
 	}
-	if add := head(80, "add"); !strings.Contains(add, "With --batch <file|->") || !strings.Contains(add, "inside the batch is exit 2 and writes nothing.") {
+	if add := head(80, "add"); !strings.Contains(add, "\n--batch <file|-> reads NDJSON") || !strings.Contains(add, "becomes [[id]]") {
 		t.Error("the first 80 lines of furrow add --help do not hold the --batch paragraphs")
 	}
 }
