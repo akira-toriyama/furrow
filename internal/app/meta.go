@@ -80,11 +80,12 @@ func (a *App) metaKey(id, key string) (config.MetaKey, error) {
 	if strings.TrimSpace(key) == "" {
 		return config.MetaKey{}, core.Validationf(id, "--meta key must not be empty")
 	}
-	if !config.MetaKeyDefinable(key) {
-		return config.MetaKey{}, core.Validationf(id,
-			`meta key %q cannot be defined: a key holds no "=" and no "." — use a name without them`, key)
-	}
 	defined := slices.Sorted(maps.Keys(a.Cfg.MetaKeys))
+	if !config.MetaKeyDefinable(key) {
+		err := core.Validationf(id, `meta key %q cannot be defined: a key holds no "=" and no "." — use a name without them`, key)
+		err.Candidates = defined
+		return config.MetaKey{}, err
+	}
 	if len(defined) == 0 {
 		return config.MetaKey{}, core.Validationf(id,
 			"unknown meta key %q: this board defines none yet — define it first: `%s`", key, MetaDefineCommand(key, config.MetaString))

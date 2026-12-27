@@ -96,6 +96,9 @@ func TestMetaFromDefinitionToJq(t *testing.T) {
 	if fe == nil || len(fe.Candidates) != 2 || !strings.HasPrefix(fe.Msg, `unknown meta key "path" (this board defines: paths, 天気)`) {
 		t.Errorf("an undefined key: %+v", fe)
 	}
+	if fe, _ = runErr(t, "set", plain, "--meta", "paths.x=1"); fe == nil || len(fe.Candidates) != 2 {
+		t.Errorf("a key no table can define is refused with the keys there are: %+v", fe)
+	}
 }
 
 // runInAShell runs a command furrow printed to be pasted as a POSIX shell
