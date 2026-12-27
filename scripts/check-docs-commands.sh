@@ -5,10 +5,9 @@
 # The READMEs' command table is GENERATED from the cobra tree and drift-guarded
 # (gen-command-table.sh + the README command-table guard). docs/architecture.md
 # keeps its own hand-written command list, which had no guard and silently lost
-# four commands (the drift CLAUDE.md warns about pools where no guard looks).
-# This closes that gap with text-extraction over `furrow commands` — the SAME source of
-# truth gen-command-table.sh uses — so it needs no board and no toolchain beyond
-# the build the rest of check.sh already does.
+# four commands. This closes that gap with text-extraction over `furrow
+# commands` — the SAME source of truth gen-command-table.sh uses — so it needs no
+# board and no toolchain beyond the build the rest of check.sh already does.
 set -eu
 cd "$(dirname "$0")/.."
 

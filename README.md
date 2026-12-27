@@ -135,7 +135,7 @@ furrow config set --user autocommit true
 cd .. && furrow board     # mode: standalone, layout: central, autocommit: on
 ```
 
-On a machine that already has a user-level config, replace the `config init` line with an entry added by hand, as for [a central board](#central-board).
+On a machine that already has a user-level config, replace the `config init` line with an entry added by hand, as for [a central board](#central-board), and add `--board "$PWD/.furrow"` to the `autocommit` line.
 
 `furrow sync` commits the board here, by the rules it has on a shared board, and fetches and pushes nothing: `furrow sync --include-body <id>` commits a body you edited by hand. Its commits and those `autocommit` makes are the backup and the only undo.
 
