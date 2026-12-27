@@ -293,6 +293,26 @@ func TestSyncRefusesABodyIDThatNamesNoTask(t *testing.T) {
 	}
 }
 
+// `--include-body "$id,"` reached the refusal of an id that names no task with a
+// name to print that was empty: "on this board:  — nothing was committed".
+func TestSyncRefusesABlankBodyID(t *testing.T) {
+	t.Parallel()
+	_, cloneA, _ := setupClones(t)
+	a := openBoard(t, cloneA)
+	x, err := a.Add("x", AddOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := a.Sync(context.Background(), SyncOpts{Bodies: []string{x.ID, ""}})
+	fe := core.AsError(err)
+	if fe == nil || fe.Kind != core.KindValidation || !strings.HasPrefix(fe.Msg, "--include-body: a blank value is not allowed") {
+		t.Fatalf("Sync = %v; want the refusal every flag has for a blank value", err)
+	}
+	if p.Committed || p.Pushed {
+		t.Errorf("progress = %+v; want nothing committed", p)
+	}
+}
+
 // An epic keeps its prose in bodies/ beside the tasks' and is hand-edited the
 // same way, so --include-body names it the same way: refusing its id left --all-bodies,
 // which sweeps a co-located operator's WIP, as the only way to publish it

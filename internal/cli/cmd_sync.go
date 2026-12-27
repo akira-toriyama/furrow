@@ -100,7 +100,7 @@ func newSyncCmd() *cobra.Command {
 	var pullOnly bool
 	c := &cobra.Command{
 		Use:   "sync",
-		Short: "Commit the board, pull --rebase, push (thin git wrapper)",
+		Short: "Commit the board, pull --rebase, push",
 		Long: "sync runs the shared-board ritual as one command, against the git repository\n" +
 			"enclosing the board:\n" +
 			"\n" +
@@ -144,7 +144,7 @@ func newSyncCmd() *cobra.Command {
 			"The uncommitted machine-written files upstream changed too are the exception:\n" +
 			"they meet upstream's as a plain sync's commit would (merged field by field and\n" +
 			"listed in merged_shards, or a sync-conflict that leaves them as they were),\n" +
-			"and are uncommitted afterwards, staged in the index. What the checkout then\n" +
+			"and are uncommitted afterwards, with nothing staged. What the checkout then\n" +
 			"holds that the remote lacks is counted in `unpublished` and keeps `complete`\n" +
 			"false — a plain `furrow sync` publishes it.\n" +
 			"--message, --include-body and --all-bodies shape the commit, so each is exit 2\n" +
@@ -401,8 +401,8 @@ func newSyncCmd() *cobra.Command {
 			"one place into one paragraph, or writes twice a paragraph that stands between\n" +
 			"two notes of each side, sync rewrites the body after the rebase as one side's\n" +
 			"body with the other's title and added text, in the archive too. It drops no\n" +
-			"line either side wrote, leaves a body with an uncommitted change as git merged\n" +
-			"it, commits the rewrite with a plain sync (a --pull-only sync leaves it\n" +
+			"line either side wrote, leaves a body with an uncommitted hand edit as git\n" +
+			"merged it, commits the rewrite with a plain sync (a --pull-only sync leaves it\n" +
 			"uncommitted, for the plain sync that follows) and names the body on stderr.\n" +
 			"\n" +
 			"A sync-conflict: any other conflict (a field both sides set differently, a\n" +
@@ -476,7 +476,7 @@ func newSyncCmd() *cobra.Command {
 			"message then names no id). sync never removes an occurrence itself: it may\n" +
 			"hold edits and notes no shard shows.\n" +
 			"\n" +
-			"It is a thin git wrapper — not a daemon or a sync server (see\n" +
+			"sync runs only when you run it: furrow has no daemon and no sync server (see\n" +
 			"docs/non-goals.md).",
 		Example: "  furrow sync                   # commit shards + new bodies, pull --rebase, push\n" +
 			"  furrow sync -m \"triage inbox\"\n" +

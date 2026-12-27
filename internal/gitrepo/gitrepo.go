@@ -857,16 +857,14 @@ func (r *Repo) RebaseUpstream(ctx context.Context, upstream string) error {
 		if len(files) > 0 && !unbegun && r.RebaseInProgress(ctx) {
 			// Past the checkout of upstream's tip: what git could not write is
 			// a commit of this checkout's, and one after it removes the file.
-			return &untrackedStop{files: files, failure: gitFailed("git rebase: a commit of this checkout that upstream lacks "+
-				"added %s, and there is an untracked file there now, which git refuses to overwrite as it replays that commit. "+
-				"Move %s out of the working tree (or delete %s), then re-run furrow sync", strings.Join(files, ", "),
-				itOrThem(len(files)), itOrThem(len(files)))}
+			return stoppedOver(files, fmt.Sprintf("git rebase: a commit of this checkout that upstream lacks added %s, and "+
+				"there is an untracked file there now, which git refuses to overwrite as it replays that commit",
+				strings.Join(files, ", ")))
 		}
 		if len(files) > 0 {
 			// git's first line ends at the colon, and the names are on the next.
-			return &untrackedStop{files: files, failure: gitFailed("git rebase: upstream added %s, and this checkout has an "+
-				"untracked file there, which git refuses to overwrite: nothing was rebased. Move %s out of the working tree (or "+
-				"delete %s), then re-run furrow sync", strings.Join(files, ", "), itOrThem(len(files)), itOrThem(len(files)))}
+			return stoppedOver(files, fmt.Sprintf("git rebase: upstream added %s, and this checkout has an untracked file "+
+				"there, which git refuses to overwrite: nothing was rebased", strings.Join(files, ", ")))
 		}
 		if words, _, refused := strings.Cut(stderr, hookRefusedRebase); refused {
 			why := "the repository's pre-rebase hook refused the rebase"
@@ -886,13 +884,32 @@ const hookRefusedRebase = "error: The pre-rebase hook refused to rebase."
 
 // untrackedStop is RebaseUpstream's failure over untracked files where
 // upstream, or a commit being replayed, adds some, with the files git named.
+// found is what the failure says ahead of its way on.
 type untrackedStop struct {
 	failure *core.Error
 	files   []string
+	found   string
 }
 
 func (e *untrackedStop) Error() string { return e.failure.Msg }
 func (e *untrackedStop) Unwrap() error { return e.failure }
+
+func stoppedOver(files []string, found string) *untrackedStop {
+	it := itOrThem(len(files))
+	return &untrackedStop{files: files, found: found, failure: gitFailed("%s. Move %s out of the working tree (or delete %s), "+
+		"then re-run furrow sync", found, it, it)}
+}
+
+// UntrackedWayOn is err with wayOn, a sentence without its full stop, in place
+// of the way on it names, for a caller that knows a better one than to move the
+// files. It is err itself for a failure UntrackedInTheWay lists no file for.
+func UntrackedWayOn(err error, wayOn string) error {
+	var stop *untrackedStop
+	if !errors.As(err, &stop) {
+		return err
+	}
+	return &untrackedStop{files: stop.files, found: stop.found, failure: gitFailed("%s. %s", stop.found, wayOn)}
+}
 
 // UntrackedInTheWay lists the untracked files over which git refused to begin,
 // or to go on with, the rebase that failed with err (RebaseUpstream), relative

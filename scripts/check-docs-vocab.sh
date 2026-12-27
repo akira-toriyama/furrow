@@ -8,10 +8,10 @@
 #
 #   core.Problem's doc — which calls ITSELF "The closed vocabulary" — was three
 #   lint codes behind the registry it duplicated; docs/non-goals.md's "Built and
-#   real today" list omitted brief/boards/doctor/ref; architecture.md's config
-#   table omitted [types]/[review]/[lint]; README's annotated config example
-#   omitted four more; and the revisit-signal list had lost the two schema-v5
-#   container codes in three separate files.
+#   real today" list omitted four commands; architecture.md's config table
+#   omitted three sections; README's annotated config example omitted four
+#   more; and the revisit-signal list had lost two codes in three separate
+#   files.
 #
 # The pre-existing guard (check-docs-commands.sh) reads ONE section of ONE file,
 # which is precisely why non-goals.md was free to lose the same four commands

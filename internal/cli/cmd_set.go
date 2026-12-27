@@ -109,11 +109,11 @@ func newSetCmd() *cobra.Command {
 			"\n" +
 			"Due (--due, --clear-due): set or clear the due date, the deadline: the instant\n" +
 			"to finish by. --due +1d is the snooze, measured from now, and a bare date or\n" +
-			"datetime is read in the board's [due].timezone (a clock the day skips lands\n" +
-			"later, as under Due shift) — an RFC3339 instant carries its own zone, and\n" +
-			"`ls --json` prints stored dues as UTC instants. On a repeating task --due moves\n" +
-			"THIS occurrence only — the series anchor never moves. A `set` that wrote a start\n" +
-			"or a due echoes it on the human line, in the board's calendar. A due is a\n" +
+			"datetime is read in the board's [due].timezone (a clock the day skips or\n" +
+			"repeats is read as under Due shift) — an RFC3339 instant carries its own zone,\n" +
+			"and `ls --json` prints stored dues as UTC instants. On a repeating task --due\n" +
+			"moves THIS occurrence only — the series anchor never moves. A `set` that wrote\n" +
+			"a start or a due echoes it on the human line, in the board's calendar. A due is a\n" +
 			"promise, so a task wanted only if time allows (a release's stretch work) gets\n" +
 			"none: leave it undated, placed after the promised tasks (--after <id>) —\n" +
 			"nothing then turns overdue, and what is still open when the day passes carries\n" +
@@ -125,10 +125,10 @@ func newSetCmd() *cobra.Command {
 			"--due would flatten them onto a single instant. Units m/h/d/w: days and weeks\n" +
 			"are calendar days in the board's zone, so the wall clock survives a DST\n" +
 			"boundary (a clock the target day skips lands the gap's width later, never\n" +
-			"earlier; a bare date keeps its day); minutes and hours are exact. A task with\n" +
-			"no due is refused, every undated id named in details.undated and nothing\n" +
-			"written, and it never rides with --due/--clear-due; on a repeating task it,\n" +
-			"too, moves this occurrence only.\n" +
+			"earlier, and one it repeats is its first pass; a bare date keeps its day);\n" +
+			"minutes and hours are exact. A task with no due is refused, every undated id\n" +
+			"named in details.undated and nothing written, and it never rides with\n" +
+			"--due/--clear-due; on a repeating task it, too, moves this occurrence only.\n" +
 			"\n" +
 			"Repeat (--repeat <rule>, --clear-repeat): bind or drop a recurrence rule. The\n" +
 			"spellings are `furrow add --help`'s — `weekly on mon,thu`, `monthly on last\n" +

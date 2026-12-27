@@ -89,7 +89,7 @@ furrow sync                # commits and pushes the tracker repo, not this one
 
 - A code repo that has a `.furrow` of its own stays on that board until you [move it over](#move-from-a-repo-local-board-to-a-central-one).
 - `config init` takes the directory above the tracker repo as the scope: every repo under it with no board of its own uses this board. `--scope <dir>`, repeatable, names other directories.
-- `config init` never overwrites a config file. When the machine already has one, add a second `[[board]]` entry to it by hand.
+- `config init` never overwrites a config file. When the machine already has one, add a second [`[[board]]` entry](#user-level-config-no-per-repo-file) to it by hand.
 - The scope repo comes from the code repo's `origin` URL. Without one, `furrow board` and `furrow add` warn that they cannot derive it, and new tasks are drafts. Name the repo with `-r <owner>/<repo>`, or in a [pointer file](#per-repo-pointer).
 - Inside the tracker repo, `furrow board` prints `source: local`, `layout: repo-local` and `scope: (whole board)`. That is expected there. Pass `-r <owner>/<repo>` to `add` there, or the task is a draft.
 
@@ -106,7 +106,7 @@ repo   = "auto"                           # the scope repo: "auto", "<owner>/<re
 
 - A board is used only under its `scopes`. When two boards' scopes hold the directory, the longer path wins.
 - `auto_filter = false` makes reads show the whole board while `add` still attaches the scope repo.
-- `autocommit = true` commits `.furrow/` after every command that writes it. It never pushes, and it applies however the board was found, `FURROW_DIR` included.
+- `autocommit = true` commits `.furrow/` after every command that writes it. When a command fails after it wrote a task or an epic, that write is in the next such commit. It never pushes, and it applies however the board was found, `FURROW_DIR` included.
 - An entry with no usable `path` or `scopes` is dropped. `furrow doctor` and `furrow lint` say so.
 - `furrow config set --user <key> <value>` edits one key, and `--board <path or scope>` picks the entry when there are several. [`config.global.toml`](config.global.toml) explains each key.
 
@@ -135,7 +135,7 @@ furrow config set --user autocommit true
 cd .. && furrow board     # mode: standalone, layout: central, autocommit: on
 ```
 
-`config init` refuses to touch a config file that exists. There, add the [`[[board]]` entry](#user-level-config-no-per-repo-file) by hand.
+On a machine that already has a user-level config, replace the `config init` line with an entry added by hand, as for [a central board](#central-board), and add `--board "$PWD/.furrow"` to the `autocommit` line.
 
 `furrow sync` commits the board here, by the rules it has on a shared board, and fetches and pushes nothing: `furrow sync --include-body <id>` commits a body you edited by hand. Its commits and those `autocommit` makes are the backup and the only undo.
 
@@ -148,7 +148,7 @@ While a repo has a `.furrow` of its own, commands there use that board and not t
 ```sh
 cd <repo>
 furrow ls                                       # the open tasks
-FURROW_DIR=<central board>/.furrow furrow add "<title>" -r <owner>/<repo> --body-file .furrow/bodies/<id>.md    # once per task to keep, with its old id
+FURROW_DIR=<central board>/.furrow furrow add "<title>" -r <owner>/<repo> --body-file .furrow/bodies/<id>.md    # once per task to keep; <id> is its old id, and it gets a new one
 furrow sync                                     # so that git holds the old board's last state
 git rm -r -q .furrow && rm -rf .furrow          # both: git rm leaves the ignored .furrow/.local behind
 git commit -m "move the tasks to the central board" && git push
@@ -257,6 +257,8 @@ The lane in the footer is where the task goes at the merge. When the pull reques
 | the same, and the comment says that a task waits on an unfinished dep | Leave the footer as it is: `done` still closes the task at the merge. When the dep is done, run the `furrow move` that the comment names, then `furrow sync` |
 | red, `furrow schema mismatch` | The board's layout is newer or older than the pinned furrow; the message says which. When it is newer, raise the `@vX.Y.Z` in the caller to the release that writes the board: on a machine where `furrow board` says `writable`, `furrow version` names it. Move the tasks of a pull request that merged in the meantime by hand, with `furrow move <id> <lane>` and `furrow sync`. When it is older, leave the pin, [raise the board](#raise-a-boards-layout-furrow-upgrade) and run the job again |
 | red, `furrow board unreadable` | `.furrow/meta.json` in the tracker is damaged. Restore it from the tracker's git history and run the job again |
+| red, `furrow board not writable` | The board cannot be written, and not because of its layout: a symbolic link that leads out of it, for one. Run `furrow doctor` in a clone of the tracker, which names the fix; push the fix and run the job again |
+| red, `furrow apply failed` | furrow stopped before it could report on the footers, so the pull request's body is not the cause, and nothing was pushed. The error is in the step's log. Put right what it names and run the job again |
 | red, `furrow tracker write lost` | The change was not pushed. Run the job again; a footer already applied is not applied twice |
 
 ## Work on a board
@@ -349,7 +351,7 @@ These need a decision that the message cannot make for you:
 
 ## Raise a board's layout: `furrow upgrade`
 
-Each board declares a layout version, `{"schema_version": 14}` in `.furrow/meta.json`. A furrow reads and writes only boards on its own layout, and only `furrow upgrade` raises a board. `furrow board` prints both versions and never fails on a difference, so `furrow board --json | jq -e .writable` is the check to put before a job that writes.
+Each board declares a layout version, `{"schema_version": 14}` in `.furrow/meta.json`. A furrow reads and writes only boards on its own layout (`furrow config set` alone edits the `config.toml` of a board on another), and only `furrow upgrade` raises a board. `furrow board` prints both versions and never fails on a difference, so `furrow board --json | jq -e .writable` is the check to put before a job that writes.
 
 Afterwards no older furrow can use the board, pinned CI included, and there is no downgrade. furrow cannot see those pins, so the order is yours to keep:
 
@@ -425,7 +427,7 @@ A bad key or value never stops a command: it falls back to the default, and `fur
 | `epic done <epic>` | Close an epic: move it to the done lane, and propose the epic to open next | `--activate`, `--note` |
 | `epic rm <epic>` | Delete an epic that should not have been filed (preview unless --yes) | `--force`, `--yes` |
 | `apply --on <open\|merge> [--source <src>] [--text-file <path>] [--dry-run]` | Apply SetLane-task directives parsed from PR/commit text | `--dry-run`, `--on`, `--open-lane`, `--source`, `--text-file` |
-| `sync` | Commit the board, pull --rebase, push (thin git wrapper) | `--all-bodies`, `--include-body`, `-m/--message`, `--pull-only` |
+| `sync` | Commit the board, pull --rebase, push | `--all-bodies`, `--include-body`, `-m/--message`, `--pull-only` |
 | `archive [<id>...]` | Move done tasks to .furrow/archive/ (preview unless --yes) | `--all-repos`, `--older-than`, `-r/--repo`, `--yes` |
 | `unarchive <id>...` | Bring archived tasks back to the board | — |
 | `rm <id>...` | Delete tasks that should not have been filed (preview unless --yes) | `--force`, `--yes` |
