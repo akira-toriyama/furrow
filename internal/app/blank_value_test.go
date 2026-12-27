@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
@@ -13,6 +14,9 @@ import (
 // wrote `"labels": [""]` into the shard at exit 0. A blank sorts first, so it
 // also led every rendered label list. Every row below writes to a DIFFERENT
 // funnel; a new list-valued flag belongs here.
+//
+// The refusal says that the blank would be stored on the flags that store it,
+// and not on an --rm-* flag, which said so too and stores nothing.
 func TestBlankValuesAreRejectedEverywhere(t *testing.T) {
 	cases := []struct {
 		name string
@@ -49,6 +53,10 @@ func TestBlankValuesAreRejectedEverywhere(t *testing.T) {
 			_, _, _, err := a.Set(id, SetOpts{RmLabels: []string{" "}})
 			return err
 		}},
+		{"epic set --add-label", func(a *App, _ string) error { return epicSetBlank(a, EpicSetOpts{AddLabels: []string{""}}) }},
+		{"epic set --rm-label", func(a *App, _ string) error { return epicSetBlank(a, EpicSetOpts{RmLabels: []string{""}}) }},
+		{"epic set --add-dep", func(a *App, _ string) error { return epicSetBlank(a, EpicSetOpts{AddDeps: []string{""}}) }},
+		{"epic set --rm-dep", func(a *App, _ string) error { return epicSetBlank(a, EpicSetOpts{RmDeps: []string{""}}) }},
 	}
 
 	for _, tc := range cases {
@@ -58,8 +66,16 @@ func TestBlankValuesAreRejectedEverywhere(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := tc.call(a, seed.ID); core.ExitCode(err) != int(core.CodeValidation) {
+			err = tc.call(a, seed.ID)
+			if core.ExitCode(err) != int(core.CodeValidation) {
 				t.Fatalf("a blank value must be exit 2, got %v", err)
+			}
+			stores := !strings.Contains(tc.name, "--rm-")
+			if got := strings.Contains(err.Error(), "would be stored"); got != stores {
+				t.Errorf("the refusal speaks of storing the blank: %v, want %v: %v", got, stores, err)
+			}
+			if !strings.Contains(err.Error(), "drop the flag or pass a real value") {
+				t.Errorf("the refusal does not say what to do: %v", err)
 			}
 			// The rejection must be total: nothing may have been written.
 			got, _, err := a.Get(seed.ID)
@@ -78,6 +94,15 @@ func TestBlankValuesAreRejectedEverywhere(t *testing.T) {
 			}
 		})
 	}
+}
+
+func epicSetBlank(a *App, o EpicSetOpts) error {
+	e, err := a.EpicAdd("epic", EpicAddOpts{Goal: "ship it"})
+	if err != nil {
+		return err
+	}
+	_, _, _, err = a.EpicSet(e.ID, o)
+	return err
 }
 
 // lint is the backstop for shards that already carry a blank entry — written by

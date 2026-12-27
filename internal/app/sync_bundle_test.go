@@ -305,8 +305,8 @@ func TestSyncRefusesABlankBodyID(t *testing.T) {
 	}
 	p, err := a.Sync(context.Background(), SyncOpts{Bodies: []string{x.ID, ""}})
 	fe := core.AsError(err)
-	if fe == nil || fe.Kind != core.KindValidation || !strings.HasPrefix(fe.Msg, "--include-body: a blank value is not allowed") {
-		t.Fatalf("Sync = %v; want the refusal every flag has for a blank value", err)
+	if fe == nil || fe.Kind != core.KindValidation || !strings.HasPrefix(fe.Msg, "--include-body: a blank value is not allowed; drop the flag") {
+		t.Fatalf("Sync = %v; want the refusal of a blank value, on a flag that stores nothing", err)
 	}
 	if p.Committed || p.Pushed {
 		t.Errorf("progress = %+v; want nothing committed", p)
