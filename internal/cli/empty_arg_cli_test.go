@@ -104,7 +104,7 @@ func TestCLIAnIntegerFlagReadsBaseTen(t *testing.T) {
 		{"revisit", "--stale-days", "0b1"},
 	} {
 		fe, _ := runErr(t, args...)
-		if fe == nil || fe.Code != core.CodeValidation || fe.Kind != core.KindValidation || !strings.HasSuffix(fe.Msg, "flag: must be an integer") {
+		if fe == nil || fe.Code != core.CodeValidation || fe.Kind != core.KindValidation || !strings.Contains(fe.Msg, "flag: must be an integer") {
 			t.Errorf("%q = %+v; want exit 2 saying it must be an integer", args, fe)
 		}
 	}

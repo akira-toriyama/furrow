@@ -518,6 +518,7 @@ func newEditCmd() *cobra.Command {
 			// child process; the no-TTY arm only prints the path), so the
 			// post-run autocommit must not fire for this invocation.
 			disarmAutoCommit()
+			sayCopyWarning() // before the editor has the terminal
 			// The guard describes a write; the editor path never writes the
 			// shard, so a set flag there would be silently meaningless.
 			if cmd.Flags().Changed(expectUpdatedFlag) {

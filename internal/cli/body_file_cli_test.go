@@ -239,8 +239,8 @@ func TestBodyFileRejectsBadInput(t *testing.T) {
 		args  []string
 		want  string
 	}{
-		{name: "add beside --body", args: []string{"add", "t", "--body", "inline", "--body-file", path}, want: "none of the others can be"},
-		{name: "epic add beside --body", args: []string{"epic", "add", "t", "--body", "inline", "--body-file", path}, want: "none of the others can be"},
+		{name: "add beside --body", args: []string{"add", "t", "--body", "inline", "--body-file", path}, want: "--body and --body-file cannot be used together"},
+		{name: "epic add beside --body", args: []string{"epic", "add", "t", "--body", "inline", "--body-file", path}, want: "--body and --body-file cannot be used together"},
 		{name: "add missing file", args: []string{"add", "t", "--body-file", absent}, want: "--body-file: open "},
 		{name: "add empty value", args: []string{"add", "t", "--body-file", ""}, want: "empty value"},
 		{name: "add empty file", args: []string{"add", "t", "--body-file", empty}, want: "is empty"},
@@ -265,7 +265,7 @@ func TestBodyFileRejectsBadInput(t *testing.T) {
 		flags []string
 		want  string
 	}{
-		{name: "edit beside --body", flags: []string{"--body", "inline", "--body-file", path}, want: "none of the others can be"},
+		{name: "edit beside --body", flags: []string{"--body", "inline", "--body-file", path}, want: "--body and --body-file cannot be used together"},
 		{name: "edit empty file", flags: []string{"--body-file", empty}, want: "is empty"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
