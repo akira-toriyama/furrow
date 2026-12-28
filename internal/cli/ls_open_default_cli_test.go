@@ -109,7 +109,7 @@ func TestLsNotesCountWhatEachFlagAdds(t *testing.T) {
 		stderr string
 	}{
 		{nil, "", drafts + outside("2") + closed("1")},
-		{[]string{"--all"}, "otter demo", drafts + outside("3")},
+		{[]string{"--all"}, "otter demo", strings.Replace(drafts, "furrow ls", "furrow ls --all", 1) + outside("3")},
 		{[]string{"--all-repos"}, "only on board,otter draft,otter other two", closed("2")},
 		{[]string{"--all", "--all-repos"}, "only on board,otter demo,otter draft,otter other one,otter other two", ""},
 		{[]string{"-q", "is:draft", "--all-repos"}, "otter draft", ""},

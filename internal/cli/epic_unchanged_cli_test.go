@@ -50,7 +50,7 @@ func TestAnEpicWriteThatChangesNothingSaysSo(t *testing.T) {
 	}
 }
 
-var noteLine = regexp.MustCompile(`(?m)^note: (\d+) .* — furrow (.*)$`)
+var epicNoteLine = regexp.MustCompile(`(?m)^note: (\d+) .* — furrow (.*)$`)
 
 // The line a note of `epic ls` or `epic search` names lists what the note
 // counted, whatever flags the read had: with a bare `epic ls --all` named under
@@ -76,7 +76,7 @@ func TestTheNotesOfAnEpicReadNameALineThatShowsWhatTheyCount(t *testing.T) {
 	} {
 		listed, stderr := rows(strings.Fields(read)...)
 		counted := map[string]int{} // by the line named: both scope notes name one
-		for _, m := range noteLine.FindAllStringSubmatch(stderr, -1) {
+		for _, m := range epicNoteLine.FindAllStringSubmatch(stderr, -1) {
 			if strings.HasPrefix(m[2], "epic ") { // not the tasks that match too
 				n, _ := strconv.Atoi(m[1])
 				counted[m[2]] += n
@@ -95,7 +95,7 @@ func TestTheNotesOfAnEpicReadNameALineThatShowsWhatTheyCount(t *testing.T) {
 			if strings.Contains(so, closed) {
 				break
 			}
-			m := noteLine.FindStringSubmatch(se)
+			m := epicNoteLine.FindStringSubmatch(se)
 			if m == nil || step > 2 {
 				t.Fatalf("no way from %q to %s:\n%s", at, closed, se)
 			}

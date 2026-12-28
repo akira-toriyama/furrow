@@ -209,7 +209,7 @@ func TestMoveRefusesADifferentTaskUnderTheID(t *testing.T) {
 			fe := core.AsError(err)
 			where := "different task in archive/"
 			if verb == "unarchive" {
-				where = "different task on the hot board"
+				where = "different task on the board"
 			}
 			if fe == nil || fe.Kind != core.KindValidation || fe.Subject != moving || !strings.Contains(fe.Msg, where) || !strings.Contains(fe.Msg, "duplicate-id") || !strings.Contains(fe.Msg, reIDRepair) {
 				t.Fatalf("%s %s = %v; want a validation refusal naming it, the repair with its assets, and lint's duplicate-id", verb, moving, err)
@@ -577,7 +577,7 @@ func TestLintReportsAnIDInBothStoresOnce(t *testing.T) {
 	for _, p := range problemsWithCode(mustLint(t, b.a), "duplicate-id") {
 		switch {
 		case p.ID != b.archived:
-		case strings.Contains(p.Msg, "across the hot board"):
+		case strings.Contains(p.Msg, "across the board"):
 			across++
 		case strings.Contains(p.Msg, "archive/: duplicate task id"):
 			inArchive++

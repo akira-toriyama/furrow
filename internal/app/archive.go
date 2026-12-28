@@ -603,7 +603,7 @@ func (a *App) Unarchive(ids []string) (*UnarchiveReport, error) {
 		t, i := arcIdx.Find(id)
 		if i < 0 {
 			if id = idx.ResolveID(id); idx.Has(id) {
-				return nil, core.Validationf(id, "%s is not archived — it is already on the hot board", id)
+				return nil, core.Validationf(id, "%s is not archived — it is already on the board", id)
 			}
 			missing = append(missing, id)
 			continue
@@ -611,14 +611,16 @@ func (a *App) Unarchive(ids []string) (*UnarchiveReport, error) {
 		moved = append(moved, *t)
 	}
 	if len(missing) > 0 {
+		epics := a.otherKind(missing, true)
 		return nil, &core.Error{
-			Code:    core.CodeNotFound,
-			Kind:    core.KindNotFound,
-			Msg:     fmt.Sprintf("%d of %d ids not found in the archive — nothing was restored", len(missing), len(moved)+len(missing)),
+			Code: core.CodeNotFound,
+			Kind: core.KindNotFound,
+			Msg: fmt.Sprintf("%d of %d ids not found in the archive — nothing was restored", len(missing), len(moved)+len(missing)) +
+				a.epicsClause(epics, epics, epicUse{cmd: "archive"}),
 			Details: map[string]any{"missing": missing},
 		}
 	}
-	if err := refuseIDClash(moved, idx, "on the hot board", "restored"); err != nil {
+	if err := refuseIDClash(moved, idx, "on the board", "restored"); err != nil {
 		return nil, err
 	}
 	onBoard := map[string]bool{} // ids whose interrupted move this call finishes
