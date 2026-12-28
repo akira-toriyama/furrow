@@ -45,6 +45,19 @@ func newConfigCmd() *cobra.Command {
 func newConfigSetCmd() *cobra.Command {
 	var user bool
 	var board string
+	set := func(key, value string) (*app.ConfigEdit, error) {
+		if board != "" && !user {
+			return nil, core.Validationf("config", "--board picks a [[board]] entry of the USER config; add --user (the default target, the board's own config.toml, has no entries)")
+		}
+		if user {
+			return app.ConfigSetUser(board, key, value)
+		}
+		a, err := openApp()
+		if err != nil {
+			return nil, err
+		}
+		return a.ConfigSetBoard(key, value)
+	}
 	cmd := &cobra.Command{
 		Use:   "set <key> <value>",
 		Short: "Set one config key of the board, or (--user) of this machine",
@@ -63,7 +76,8 @@ func newConfigSetCmd() *cobra.Command {
 			"lane that another key names. To rename a lane, add the new name first and drop\n" +
 			"the old one last. The config.toml that `furrow init` writes has the steps, in\n" +
 			"the comments on [lanes] and [epic.lanes]. Mistakes the file already has do not\n" +
-			"stop a write.\n\n" +
+			"stop a write. An empty value is exit 2 for every key, and the error has the line\n" +
+			"to write by hand when the key can be empty.\n\n" +
 			"If this machine's [[board]] entry has autocommit on, a change to that board is\n" +
 			"committed at once. Elsewhere `furrow sync` commits it.\n\n" +
 			"A write changes no task. So a new due.timezone reads the stored dates in another\n" +
@@ -71,23 +85,21 @@ func newConfigSetCmd() *cobra.Command {
 			"note on stderr names each such task, with the command that puts its day back if\n" +
 			"there is one; `repeat_warnings` in --json has the same notes. After a lower\n" +
 			"epic.max_active_per_repo, the active epics stay active, and a note names the\n" +
-			"repos past the limit.",
-		Args: cobra.ExactArgs(2),
+			"repos past the limit. A note counts what is still in a lane you dropped.",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if err := cobra.ExactArgs(2)(cmd, args); err != nil {
+				return err
+			}
+			if blank(args[0]) || !blank(args[1]) {
+				return nil
+			}
+			// An empty value is refused for every key, in here because emptyArg,
+			// which answers every other command, cannot say which line to write.
+			_, err := set(args[0], "")
+			return err
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if board != "" && !user {
-				return core.Validationf("config", "--board picks a [[board]] entry of the USER config; add --user (the default target, the board's own config.toml, has no entries)")
-			}
-			var edit *app.ConfigEdit
-			var err error
-			if user {
-				edit, err = app.ConfigSetUser(board, args[0], args[1])
-			} else {
-				var a *app.App
-				if a, err = openApp(); err != nil {
-					return err
-				}
-				edit, err = a.ConfigSetBoard(args[0], args[1])
-			}
+			edit, err := set(args[0], args[1])
 			if err != nil {
 				return err
 			}

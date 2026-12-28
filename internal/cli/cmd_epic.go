@@ -180,12 +180,13 @@ func epicAddRedirect(args []string) (task, epic string, ok bool) {
 // hintEpicsOutsideScope counts on stderr the epics the repo scope hid from read.
 // An epic none of whose tasks names a repo is in no repo's list, so it is counted
 // apart from the ones in another's.
-func hintEpicsOutsideScope(read, repo string, outside, noRepo int) {
+// line is the read that lists them, the running one with its scope lifted.
+func hintEpicsOutsideScope(line, repo string, outside, noRepo int) {
 	if outside > 0 {
-		fmt.Fprintf(errOut, "note: %d epic(s) outside %s hidden — %s --all-repos\n", outside, repo, read)
+		fmt.Fprintf(errOut, "note: %d epic(s) outside %s hidden — %s\n", outside, repo, line)
 	}
 	if noRepo > 0 {
-		fmt.Fprintf(errOut, "note: %d epic(s) with no repo hidden, none of their tasks naming one — %s --all-repos\n", noRepo, read)
+		fmt.Fprintf(errOut, "note: %d epic(s) with no repo hidden, none of their tasks naming one — %s\n", noRepo, line)
 	}
 }
 
@@ -254,13 +255,15 @@ func newEpicLsCmd() *cobra.Command {
 							noRepo++
 						}
 					}
-					hintEpicsOutsideScope("furrow epic ls", repo, len(board)-len(matched)-noRepo, noRepo)
+					hintEpicsOutsideScope(sameFilters(cmd, "epic ls", "lane", "label", "all")+" --"+allReposFlag, repo, len(board)-len(matched)-noRepo, noRepo)
 				}
 			}
 			// And what the open-only default hid, as `ls` does (t-vzd3): the
-			// closed epics --all adds to this read.
+			// closed epics --all adds to this read. Both notes keep the read's
+			// other filters: a bare `epic ls --all` put the repo scope back, so
+			// from --all-repos the two sent the reader to and fro.
 			if closed > 0 {
-				fmt.Fprintf(errOut, "note: %d closed epic(s) hidden — furrow epic ls --all\n", closed)
+				fmt.Fprintf(errOut, "note: %d closed epic(s) hidden — %s --all\n", closed, sameFilters(cmd, "epic ls", "lane", "label", "repo", allReposFlag))
 			}
 			hintCapped(len(items), f.limit, "", func() (int, error) { return len(matched), nil })
 			return emitEpicList(a, items)
@@ -364,11 +367,12 @@ func newEpicSearchCmd() *cobra.Command {
 			if repo == "" {
 				repo = scope
 			}
+			term := strings.Join(args, " ")
 			o := app.EpicSearchOpts{Lane: joinOrFilter(f.lane), Label: joinOrFilter(f.label), Repo: repo, Epics: f.epics, AllMatches: allMatches}
 			// One run answers the read and every note's count, so they load
 			// each store once and read each body once (t-rc81). Resolving -r
 			// before the run is a load of its own.
-			run, err := a.NewSearchRun(strings.Join(args, " "), regex)
+			run, err := a.NewSearchRun(term, regex)
 			if err != nil {
 				return err
 			}
@@ -390,7 +394,11 @@ func newEpicSearchCmd() *cobra.Command {
 			// epic ls's scope note, counting hidden hits.
 			if repo != "" {
 				if outside, noRepo, err := run.CountHiddenEpics(o); err == nil {
-					hintEpicsOutsideScope("furrow epic search ...", repo, outside, noRepo)
+					line := sameFilters(cmd, "epic search", "lane", "label", "epic", "regex") + " --" + allReposFlag
+					if strings.HasPrefix(term, "-") {
+						line += " --"
+					}
+					hintEpicsOutsideScope(line+" "+core.ShellQuote(term), repo, outside, noRepo)
 				}
 			}
 			hintCapped(len(hits), f.limit, "", func() (int, error) { return len(matched), nil })
@@ -464,8 +472,9 @@ func newEpicSetCmd() *cobra.Command {
 			"  furrow epic set e-k3m9p --successor e-x7y8z --splice  # one between those two\n" +
 			"  furrow epic set e-v0zdq --anchor 2026-11-28           # another day: a preview\n" +
 			"  furrow epic set e-v0zdq --anchor 2026-11-28 --yes     # moves the dates too\n\n" +
-			"The edits of one command are one write: a refusal changes nothing. `furrow epic\n" +
-			"move` changes the lane.\n\n" +
+			"The edits of one command are one write: a refusal changes nothing. An epic that\n" +
+			"has the values already reads `unchanged <id>`. `furrow epic move` changes the\n" +
+			"lane.\n\n" +
 			"Title: the first heading of the body follows while it still reads the old title.\n" +
 			"Any other heading stays as it is (`furrow edit <epic>` changes it).\n\n" +
 			"Meta: the same as a task's (`furrow set --help`).\n\n" +

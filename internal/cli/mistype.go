@@ -215,24 +215,42 @@ func unknownFlagErr(c *cobra.Command, err error) error {
 // and has no such flag, nil for any other. The reads that list have all three,
 // and `show <id> -r <repo>` is the wrong flag typed most (16 times in six weeks
 // on one machine, t-mmsg), while an id needs none of them. `epic set` is left
-// out: there a -r asks to write the epic's repos.
+// out: there a -r asks to write the epic's repos. So are done, move and set,
+// where it can also ask for a selection (hintSelectorFlags).
 func repoOnIDErr(c *cobra.Command, err error, typed string) error {
 	_, path := topLevel(c)
-	first := argNames(c.Use, 1)[0]
-	if typed != "r" && typed != "repo" && typed != allReposFlag || first != "id" && first != "epic" || path == "epic set" {
+	// Two, as the one argument of `move <epic>... <lane>` is its lane.
+	first := argNames(c.Use, 2)[0]
+	joined := strings.HasPrefix(typed, "r") && strings.Contains(typed, "/") // -ro/r
+	if typed != "r" && typed != "repo" && typed != allReposFlag && !joined || first != "id" && first != "epic" || path == "epic set" {
 		return nil
 	}
-	name, short := typed, ""
-	if typed != allReposFlag {
-		name, short = "repo", "r"
+	rest := lineWithoutRepo(c)
+	if typed == allReposFlag {
+		rest, _ = lineWithout(allReposFlag, "", true)
 	}
-	said := core.Validationf("", "%s — `%s` reads no repo scope: an id is found wherever it lives, so drop the flag", err.Error(), c.CommandPath())
+	said := core.Validationf("", "%s — `%s` reads no repo scope: %s", err.Error(), c.CommandPath(), dropRepoFlag)
 	// `rm -r <id>`: what stood behind the flag was the id, not a repo.
-	if rest, _ := lineWithout(name, short, typed == allReposFlag); len(typedArgs(c, rest)) > 0 {
+	if len(typedArgs(c, rest)) > 0 {
 		said.Candidates = []string{furrowLine(rest)}
 		said.Msg += ": `" + said.Candidates[0] + "`"
 	}
 	return said
+}
+
+// dropRepoFlag is the answer to a repo named beside an id.
+const dropRepoFlag = "an id is found wherever it lives, so drop the flag"
+
+// lineWithoutRepo is commandLine less the -r or --repo that c does not have, its
+// value joined on (-ro/r) or not.
+func lineWithoutRepo(c *cobra.Command) []string {
+	rest, _ := lineWithout("repo", "r", false)
+	for i := range ownWords(c, rest) {
+		if len(rest[i]) > 2 && strings.HasPrefix(rest[i], "-r") {
+			return slices.Delete(slices.Clone(rest), i, i+1)
+		}
+	}
+	return rest
 }
 
 // nearFlags are the flags of c one letter from typed, else the ones that say
