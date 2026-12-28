@@ -226,7 +226,7 @@ func (s *syncRun) wayOut(cs []shardConflict) string {
 		// No furrow command writes over an attached file, so both sides did it by
 		// hand, and upstream's is taken whole, as config.toml is below.
 		sort.Strings(attached)
-		steps = append(steps, fmt.Sprintf("Both sides changed the attached %s: copy yours elsewhere if %s still wanted, then take upstream's "+
+		steps = append(steps, fmt.Sprintf("Both sides changed %s: copy yours elsewhere if %s still wanted, then take upstream's "+
 			"with `git -C %s checkout @{u} -- %s`.", strings.Join(attached, ", "), itIsOrTheyAre(len(attached)), top, shellWords(attached)))
 	}
 	if len(steps) > 0 {
