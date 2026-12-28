@@ -28,6 +28,7 @@ func TestQueryQualifierWithoutItsColonIsRefused(t *testing.T) {
 		{"value>=3", "value:>=3", `"value>=3"`},
 		{"value=>3", "value:>3", `"value=>3"`},
 		{"value!=3", "-value:3", `"value!=3"`},
+		{"value<>3", "-value:3", `"value<>3"`},
 		{"value=2..4", "value:2..4", `"value=2..4"`},
 		{"due<2027-01-01", "due:<2027-01-01", `"due<2027-01-01"`},
 		{"updated>=-2w", "updated:>=-2w", `"updated>=-2w"`},
@@ -96,7 +97,7 @@ func TestQueryWordWithAnOperatorIsFreeText(t *testing.T) {
 // refusal names the help that shows the jq filter.
 func TestQueryOnAMetaKeyIsRefused(t *testing.T) {
 	a, _ := newAppWith(metaKeys("pr"))
-	for _, q := range []string{"meta.pr=5", "meta.pr>5", "-meta.pr!=5"} {
+	for _, q := range []string{"meta.pr=5", "meta.pr>5", "-meta.pr!=5", "META.Pr=5"} {
 		if e := qErr(t, a, q); e.Kind != "query-parse" || e.Candidates != nil || !strings.Contains(e.Msg, "no query reads meta") || !strings.Contains(e.Msg, "`furrow set --help`") {
 			t.Errorf("-q %q: %s %q %q; want query-parse naming furrow set --help", q, e.Kind, e.Msg, e.Candidates)
 		}

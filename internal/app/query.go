@@ -926,18 +926,19 @@ func (c *queryCompiler) missingColonErr(term query.Term) error {
 	name, value, not := word[:at], word[at:], term.Not
 	if n, ok := strings.CutSuffix(name, "!"); ok && value[0] == '=' {
 		name, not = n, !not
-	} else if strings.HasPrefix(value, "<>") {
-		value, not = value[1:], !not
+	} else if v, ok := strings.CutPrefix(value, "<>"); ok {
+		value, not = v, !not
 	}
 	refuse := func(says string, candidates ...string) error {
 		return termErr(unknownQueryErr(core.KindQueryParse, fmt.Sprintf("invalid query: %s (in %q)", says, term.Raw), candidates), term, nil)
 	}
-	if key, ok := strings.CutPrefix(name, "meta."); ok {
-		if _, defined := c.app.Cfg.MetaKeys[key]; defined {
+	name = strings.ToLower(name) // the parser folds a field's case
+	for key := range c.app.Cfg.MetaKeys {
+		if name == "meta."+strings.ToLower(key) {
 			return refuse("no query reads meta: filter the --json rows with jq, as `furrow set --help` shows")
 		}
 	}
-	switch name = strings.ToLower(name); { // the parser folds a field's case
+	switch {
 	case isOrderedField(name):
 		value = strings.TrimLeft(value, "=")
 	case slices.Contains(qualifierVocab, name), name == "is", name == "has", name == "no":
