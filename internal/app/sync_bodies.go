@@ -11,7 +11,9 @@
 //   - two notes each add a blank line and their text at the end. git writes
 //     what the two additions begin with once, so the blank line between them
 //     was gone and Markdown read two notes as one paragraph (`furrow note
-//     --help` promises a block of its own).
+//     --help` promises a block of its own). A line of text both notes begin
+//     with, or end with, is written once in the same way: a date, a heading,
+//     the fence of a code block. The two notes then shared that line.
 //
 // The second is the same wherever two notes go in at one place: into one
 // section, or at the top (`note --section`, `note --prepend`). And where each
@@ -43,8 +45,10 @@
 // a `sync --pull-only`. It is rewritten in the same way, and stays uncommitted
 // (mergeBodies).
 //
-// Whatever is rewritten, the rewrite rearranges the text it finds and does no
-// more (rewrite.rearranges): the one guard of every write this file makes.
+// Whatever is rewritten, the rewrite rearranges the text it finds. Beyond that
+// it writes only the second copy of a line both sides wrote, where git wrote
+// the two as one (rewrite.rearranges): the one guard of every write this file
+// makes.
 
 package app
 
@@ -113,56 +117,171 @@ func blankLine(line string) bool { return strings.TrimSpace(line) == "" }
 // that one. ok is false when side lacks a line of the body, when it differs
 // from it in any other way, and when it does not differ.
 //
-// Each line of the body is the first line of side that reads the same, below
-// the one before it. A body that holds a line twice can be read in more than
-// one way, and each reading is side, line for line.
-//
 // What is written counts only as paragraphs of its own, with a blank line or
 // an end of the body on either side: `note`, `note --section` and `note
 // --prepend` write it so. Lines that go on with the paragraph above or below
 // belong where their author put them.
+//
+// A side that holds a line of the body twice can be read in more than one
+// way: the body held it twice, or a note holds it too, as one at the top does
+// that begins or ends with the body's first line. Each reading is side, line
+// for line, and not every one has the written lines as paragraphs of their
+// own. The reading taken is the earliest that has (readingOf).
 func writtenInto(lines []string, closing, side string) (w written, ok bool) {
 	rows := strings.Split(side, "\n")
-	at := 0 // the first row not read yet
-	for i, line := range lines {
-		from, last := at, i == len(lines)-1
-		// The body's last line has lost its "\r" with the line breaks after it.
-		for at < len(rows) && rows[at] != line && (!last || rows[at] != line+"\r") {
-			at++
+	starts := make([]int, len(rows)) // where each row begins in side
+	for row, at := 0, 0; row < len(rows); row++ {
+		starts[row], at = at, at+len(rows[row])+1
+	}
+	// after is what side holds after the body's last line, read as row: what
+	// that row holds beyond the line, and every row below it.
+	after := func(row int) string {
+		if len(lines) == 0 {
+			return side
 		}
-		if at == len(rows) {
-			return written{}, false
-		}
-		if run := rows[from:at]; len(run) > 0 {
-			above := from == 0 || blankLine(rows[from-1]) || blankLine(run[0])
-			below := blankLine(run[len(run)-1]) || blankLine(rows[at])
-			if !above || !below || !slices.ContainsFunc(run, func(row string) bool { return !blankLine(row) }) {
-				return written{}, false
-			}
+		return side[starts[row]+len(lines[len(lines)-1]):]
+	}
+	at, ok := readingOf(lines, rows, func(row int) bool {
+		_, _, ok := ending(after(row), closing, true)
+		return ok
+	})
+	if !ok {
+		return written{}, false
+	}
+	last := -1
+	for i, row := range at {
+		if row > last+1 {
 			if w.before == nil {
 				w.before = map[int][]string{}
 			}
-			w.before[i] = run
+			w.before[i] = rows[last+1 : row]
 		}
-		at++
+		last = row
 	}
-	// What side holds after the body's last line.
-	rest := side
-	if at > 0 {
-		if rest = rows[at-1][len(lines[len(lines)-1]):]; at < len(rows) {
-			rest += "\n" + strings.Join(rows[at:], "\n")
-		}
-	}
+	w.end, w.ended, ok = ending(after(last), closing, len(lines) > 0)
+	return w, ok && (w.ended || len(w.before) > 0)
+}
+
+// ending reads rest, what a side holds after the body's last line: the text
+// written there, or ended false for none. ok is false for line breaks other
+// than the body's closing ones with no text behind them, and for text that
+// goes on with the last paragraph of a body that has one (below).
+func ending(rest, closing string, below bool) (end appended, ended, ok bool) {
 	text := strings.TrimLeft(rest, "\r\n")
 	gap := rest[:len(rest)-len(text)]
 	switch {
 	case strings.TrimSpace(text) == "":
-		return w, rest == closing && len(w.before) > 0
-	case len(lines) > 0 && strings.Count(gap, "\n") < 2:
-		return written{}, false
+		return appended{}, false, rest == closing
+	case below && strings.Count(gap, "\n") < 2:
+		return appended{}, false, false
 	}
-	w.end, w.ended = appended{gap, text}, true
-	return w, true
+	return appended{gap, text}, true, true
+}
+
+// readingOf is the earliest reading of rows as lines with paragraphs written
+// in: the row each line is read as, in the order of the lines. Earliest is
+// each line as the first row that reads the same, below the row of the line
+// before it, from which the lines below and the end can be read as well.
+// ends says whether the body's last line can be read as a row (ending). ok is
+// false when rows have no such reading.
+//
+// A reading has every line of the body as a row, in order, and the rows
+// between two of them, or above the first, as paragraphs of their own: a
+// blank line or an end of the body on either side, and text in between.
+//
+// The first row that reads the same is not always it. A note at the top that
+// ends with the body's first line has that line read as the note's, and the
+// rest of the note is then no paragraph of its own. So every row a line can be
+// is weighed, from the last line up: line i cannot stand above row i, nor
+// closer to the end than the lines below it leave room for, which is as many
+// rows to weigh for each line as the side wrote, and one more.
+func readingOf(lines, rows []string, ends func(row int) bool) (at []int, ok bool) {
+	n := len(lines)
+	reads := func(i, row int) bool {
+		// The body's last line has lost its "\r" with the line breaks after it.
+		return rows[row] == lines[i] ||
+			i == n-1 && strings.HasSuffix(rows[row], "\r") && rows[row][:len(rows[row])-1] == lines[i]
+	}
+	// first and last bound the rows of each line: with the lines above it as
+	// early as they can be, and with the lines below it as late.
+	first, last := make([]int, n), make([]int, n)
+	for i, row := 0, 0; i < n; i, row = i+1, row+1 {
+		for row < len(rows) && !reads(i, row) {
+			row++
+		}
+		if row == len(rows) {
+			return nil, false
+		}
+		first[i] = row
+	}
+	for i, row := n-1, len(rows)-1; i >= 0; i, row = i-1, row-1 {
+		for !reads(i, row) {
+			row--
+		}
+		last[i] = row
+	}
+	// blank[row] is whether the row is a blank line, and text[row] the first
+	// row of text at or below it; len(rows) stands for the end of the side.
+	blank, text := make([]bool, len(rows)+1), make([]int, len(rows)+1)
+	text[len(rows)] = len(rows)
+	for row := len(rows) - 1; row >= 0; row-- {
+		if blank[row], text[row] = blankLine(rows[row]), text[row+1]; !blank[row] {
+			text[row] = row
+		}
+	}
+	// closed is whether the rows above row end as a paragraph does, and
+	// written whether rows[from:to] are paragraphs of their own, or no rows.
+	closed := func(row int) bool { return row > 0 && (blank[row-1] || blank[row]) }
+	written := func(from, to int) bool {
+		return from == to || (from == 0 || blank[from-1] || blank[from]) && closed(to) && text[from] < to
+	}
+	// good[i] is the rows line i can be read as with every line below it, and
+	// the end, read below that row; in ascending order.
+	good := make([][]int, n)
+	lowest := -1 // the last of good[i+1] that is closed: paragraphs can be written in above it
+	for i := n - 1; i >= 0; i-- {
+		var next []int
+		if i < n-1 {
+			next = good[i+1]
+		}
+		for row := first[i]; row <= last[i]; row++ {
+			if !reads(i, row) {
+				continue
+			}
+			can := false
+			if i == n-1 {
+				can = ends(row)
+			} else {
+				for len(next) > 0 && next[0] <= row {
+					next = next[1:]
+				}
+				// The next line is the row below, or paragraphs stand between the two.
+				can = len(next) > 0 && next[0] == row+1 || (blank[row] || blank[row+1]) && text[row+1] < lowest
+			}
+			if can {
+				good[i] = append(good[i], row)
+			}
+		}
+		if len(good[i]) == 0 {
+			return nil, false
+		}
+		lowest = -1
+		for _, row := range good[i] {
+			if closed(row) {
+				lowest = row
+			}
+		}
+	}
+	at = make([]int, n)
+	from := 0 // the first row below the line read last
+	for i := range at {
+		k := slices.IndexFunc(good[i], func(row int) bool { return row >= from && written(from, row) })
+		if k < 0 {
+			return nil, false
+		}
+		at[i], from = good[i][k], good[i][k]+1
+	}
+	return at, true
 }
 
 // oneAfterTheOther is what two sides wrote in at one place of a body: theirs,
@@ -327,8 +446,9 @@ func keepsEveryLine(current, merged string, spare []string) bool {
 }
 
 // rewrite is what mergeBodies would make of a body, from the three versions
-// its pull began with: merged, and the lines of text git's merge of the three
-// may hold once more than merged does (mergeBody's replaced and twice).
+// its pull began with: merged, the lines of text git's merge of the three may
+// hold once more than merged does (mergeBody's replaced and twice), and the
+// ones it may hold once less (once, which is bothWrote's).
 //
 // oneSided says that this checkout's tip adds nothing to upstream's text: it
 // holds the body as the commit the two sides share does, or as upstream does.
@@ -337,7 +457,7 @@ func keepsEveryLine(current, merged string, spare []string) bool {
 // (titlesGiven).
 type rewrite struct {
 	merged, replaced string
-	twice            []string
+	twice, once      []string
 	oneSided         bool
 }
 
@@ -353,8 +473,54 @@ func rewriteOf(base, upstream, local string) (w rewrite, ok bool) {
 		}
 		return w, true
 	}
-	w.merged, w.replaced, w.twice, ok = mergeBody(base, upstream, local)
+	if w.merged, w.replaced, w.twice, ok = mergeBody(base, upstream, local); ok {
+		w.once = bothWrote(w.merged, upstream, local)
+	}
 	return w, ok
+}
+
+// bothWrote is the lines of text merged holds more often than upstream does
+// and more often than local does, each as many times as it holds them beyond
+// the side that has more: a line both sides wrote, which stands in merged once
+// for each of them.
+//
+// git's merge writes such a line once where the two wrote it at one place. It
+// compares what the two sides added there, and whatever both hold is one
+// side's and the other's at once: the lines the two additions begin with, the
+// lines they end with, and a run of more than three lines in between (three or
+// fewer it writes for each side, as it does between two places).
+//
+// Each line it writes once there is one line of each side, so where the sides
+// wrote lines in and took none out, as they did in a body mergeBody reads,
+// git's merge holds every line at least as often as the side that holds it
+// most. A line the body holds less often than that was taken out by somebody:
+// that is what bothWrote leaves the guard to tell (rearranges).
+func bothWrote(merged, upstream, local string) (lines []string) {
+	held := func(body string) map[string]int {
+		n := map[string]int{}
+		for line := range strings.SplitSeq(body, "\n") {
+			if !blankLine(line) {
+				n[line]++
+			}
+		}
+		return n
+	}
+	// most is how often the side that holds a line most does, less the ones
+	// merged has been found to hold so far.
+	most := held(upstream)
+	for line, n := range held(local) {
+		most[line] = max(most[line], n)
+	}
+	for line := range strings.SplitSeq(merged, "\n") {
+		switch {
+		case blankLine(line):
+		case most[line] > 0:
+			most[line]--
+		default:
+			lines = append(lines, line)
+		}
+	}
+	return lines
 }
 
 // rearranges is the guard of every rewrite: it reports whether w.merged may
@@ -373,7 +539,11 @@ func rewriteOf(base, upstream, local string) (w rewrite, ok bool) {
 //   - it adds no line of text: every line of w.merged is in current, as
 //     often. A line it would add is one that was taken out of the body after
 //     the three versions were read, and the rewrite brought that paragraph
-//     back (t-ddwt's first review);
+//     back (t-ddwt's first review). For the sync's own pull (own) one kind of
+//     line is no such thing: the second copy of a line both sides wrote, which
+//     git's merge wrote once (w.once). Nothing was typed between that merge
+//     and the rewrite, so the rewrite writes it. After any other pull the
+//     copy may as well have been deleted since, and the body stays as it is;
 //   - it drops no line of text but the ones git's merge wrote and nobody did:
 //     the title line w replaces, and for the sync's own pull (own) the lines
 //     git wrote twice and the titles this checkout gave on the way (given,
@@ -390,7 +560,11 @@ func rewriteOf(base, upstream, local string) (w rewrite, ok bool) {
 // furrow had written and not committed, and HEAD's again, with own, for a
 // body found already rewritten (the take).
 func (w rewrite) rearranges(current string, own bool, given func() []string) bool {
-	if !keepsEveryLine(w.merged, current, nil) {
+	var once []string
+	if own {
+		once = w.once
+	}
+	if !keepsEveryLine(w.merged, current, once) {
 		return false
 	}
 	var spare []string
@@ -845,6 +1019,13 @@ func (s *syncRun) mergePulledBodies(start gitrepo.PullStart) error {
 // board, and records the bodies as furrow's writes; the next sync commits
 // them. whose names the sync, as settlePullOf does.
 //
+// The note says that the rewrite waits for the next sync, unless the writer
+// is a sync (App.syncing). A plain sync takes the lock before its own commit,
+// which holds every body recorded as furrow's write: the rewrite is published
+// by the time the note is read, and the sentence sent the reader to a sync
+// that had nothing to do. A --pull-only sync counts the bodies in what it
+// leaves unpublished, and says so itself.
+//
 // A record whose pull did not happen — the branch is where it was, or has
 // not got upstream's tip — has no merge to look at. Nothing here stops the
 // writer: a body that is not rewritten reads as it did before there was a
@@ -861,8 +1042,11 @@ func (a *App) mergeBodiesLeft(ctx context.Context, r *gitrepo.Repo, start gitrep
 			ids[i] = w.id
 		}
 		a.JournalTouchedBodies(ctx)
-		a.note("%s stopped after its pull, before it had looked at the bodies both sides wrote: %s", whose,
-			mergedBodiesNote(ids, "The rewrite is not committed: the next `furrow sync` publishes it"))
+		left := "The rewrite is not committed: the next `furrow sync` publishes it"
+		if a.syncing {
+			left = ""
+		}
+		a.note("%s stopped after its pull, before it had looked at the bodies both sides wrote: %s", whose, mergedBodiesNote(ids, left))
 	}
 	if err != nil {
 		a.note("%s stopped after its pull, and the bodies both sides wrote could not be looked at in its place (%v): "+
