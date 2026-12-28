@@ -911,7 +911,8 @@ func newSearchCmd() *cobra.Command {
 			// One run answers the read and every note's count, so they load
 			// each store once and read each body once (t-rc81). Resolving -r or
 			// -e before the run is a load of its own.
-			run, err := a.NewSearchRun(strings.Join(args, " "), regex)
+			term := strings.Join(args, " ")
+			run, err := a.NewSearchRun(term, regex)
 			if err != nil {
 				return err
 			}
@@ -925,9 +926,8 @@ func newSearchCmd() *cobra.Command {
 				return err
 			}
 			hintUnmatchedIDs(run, o)
-			// The same hidden-drafts disclosure as ls/next. Search has no --drafts
-			// flag, so the adapter re-runs the search drafts-only and the remedy
-			// names the escape hatch search does have (--all-repos).
+			// The same hidden-drafts disclosure as ls/next, from a drafts-only run
+			// of the search.
 			hintHiddenDrafts(o, func(q app.QueryOpts) ([]core.Task, error) {
 				q.AllMatches = false // the hints count hits; matches are not read
 				hs, err := run.Tasks(q)
@@ -939,15 +939,15 @@ func newSearchCmd() *cobra.Command {
 					ts[i] = hs[i].Task
 				}
 				return ts, nil
-			}, "furrow search ... --all-repos includes them")
+			}, searchLine(draftsLine(cmd, o, sameFilters(cmd, "search", searchRowFilters...), false), term))
 			total := uncappedCount(len(hits), f.limit, func() (int, error) {
 				u := o
 				u.Limit, u.AllMatches = 0, false
 				return run.Count(u)
 			})
-			hintSearchOutsideScope(run, o, total)
+			hintSearchOutsideScope(cmd, run, term, o, total)
 			hintCapped(len(hits), f.limit, "", total)
-			hintSearchOtherStores(others)
+			hintSearchOtherStores(cmd, term, others)
 			// A zero-match search is a valid clean result (exit 0), not a miss.
 			return emitSearch(hits, allMatches)
 		},

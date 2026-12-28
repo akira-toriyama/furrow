@@ -304,8 +304,8 @@ func (a *App) notFoundTask(id string) *core.Error {
 // notFoundTaskAs is notFoundTask for a write that has an epic twin (u).
 func (a *App) notFoundTaskAs(id string, u epicUse) *core.Error {
 	e := core.NotFound(id)
-	if len(a.otherKind([]string{id}, true)) > 0 {
-		e.Msg += " (it is an epic" + a.epicRemedy([]string{id}, u) + ")"
+	if epics := a.otherKind([]string{id}, true); len(epics) > 0 {
+		e.Msg += " (it is an epic" + a.epicRemedy(epics, u) + ")"
 		return e
 	}
 	if arch, unread := a.ArchivedContains([]string{id}); len(arch) > 0 {
@@ -534,8 +534,10 @@ func (a *App) epicsClause(named, epicIDs []string, u epicUse) string {
 // otherKind returns the ids that exist as the OTHER entity than the one a
 // lookup wanted: an epic's id handed to a task command (wantTask), a task's
 // handed to an epic command. Such an id is real, so "not found" alone reads
-// as a typo. The shard filenames answer, never a read of the id as a path,
-// and best effort as ArchivedContains is: a listing that fails names nothing.
+// as a typo. It is read in any letter case, as every id is, and comes back as
+// the board spells it, once. The shard filenames answer, never a read of the id
+// as a path, and best effort as ArchivedContains is: a listing that fails names
+// nothing.
 func (a *App) otherKind(ids []string, wantTask bool) []string {
 	list := a.Store.ListTaskIDs
 	if wantTask {
@@ -547,8 +549,9 @@ func (a *App) otherKind(ids []string, wantTask bool) []string {
 	}
 	var other []string
 	for _, id := range ids {
-		if slices.Contains(have, id) {
-			other = append(other, id)
+		i := slices.IndexFunc(have, func(h string) bool { return strings.EqualFold(h, id) })
+		if i >= 0 && !slices.Contains(other, have[i]) {
+			other = append(other, have[i])
 		}
 	}
 	return other
@@ -564,8 +567,8 @@ func (a *App) epicSubjectMiss(ref string, u taskUse, err error) error {
 		return err
 	}
 	c := *ce
-	if len(a.otherKind([]string{ref}, false)) > 0 {
-		c.Msg += " (it is a task" + a.taskRemedy(ref, u) + ")"
+	if tasks := a.otherKind([]string{ref}, false); len(tasks) > 0 {
+		c.Msg += " (it is a task" + a.taskRemedy(tasks[0], u) + ")"
 		return &c
 	}
 	arch, unread := a.ArchivedContains([]string{ref})

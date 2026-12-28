@@ -998,8 +998,8 @@ func (a *App) applySetDeps(idx *core.Index, t *core.Task, o SetOpts) error {
 // refusal says which it is instead: read as a typo, they sent the operator to
 // look for another id (batchMissErr's reason, for an id a flag names).
 func (a *App) depMissErr(subject, dep, none string) *core.Error {
-	if len(a.otherKind([]string{dep}, true)) > 0 {
-		return core.Validationf(subject, "dependency %q is not a task: it is an epic, and a dep names one task (`furrow epic show %s` lists its tasks)", dep, dep)
+	if epics := a.otherKind([]string{dep}, true); len(epics) > 0 {
+		return core.Validationf(subject, "dependency %q is not a task: it is an epic, and a dep names one task (`furrow epic show %s` lists its tasks)", epics[0], epics[0])
 	}
 	if arch, unread := a.ArchivedContains([]string{dep}); len(arch) > 0 {
 		return core.Validationf(subject, "dependency %q is archived%s", arch[0], archivedWay(unread, fmt.Sprintf(": the task is done, so nothing has to wait for it — leave the dep out, or bring the task back first with `furrow unarchive %s`", arch[0])))
