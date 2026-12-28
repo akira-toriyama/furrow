@@ -420,8 +420,10 @@ func newRootCmd() *cobra.Command {
 			"  add, epic add                       what was created\n" +
 			"  rm, epic rm, archive, tidy,\n" +
 			"  upgrade, apply                      ONE report object\n" +
-			"`furrow schema <command>` prints the keys and this board's lanes: check a jq\n" +
-			"filter against it. A row has every key: null, [] or \"\" where it has no value.\n" +
+			"`furrow schema <read>` (`furrow schema ls`) prints a read's keys and this\n" +
+			"board's lanes: check a jq filter against it. A write to a task is `furrow\n" +
+			"schema envelope`, one to an epic `furrow schema epic envelope`. A row has every\n" +
+			"key: null, [] or \"\" where it has no value.\n" +
 			"\n" +
 			"A non-zero exit ends stderr with one line (indented at a terminal),\n" +
 			"{\"error\":{kind,retryable,exit,message[,subject][,details][,candidates]}}, and\n" +

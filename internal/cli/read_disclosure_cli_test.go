@@ -316,7 +316,7 @@ func TestSearch_CountsHitsElsewhere(t *testing.T) {
 			[]string{"otter demo", "otter other one", "otter other two", "otter draft"}, archived + epics},
 		{"the archive, which notes the hot board", []string{"search", "otter", "--archived"}, []string{"otter retired from me/demo"},
 			"note: 1 archived task(s) outside me/demo hidden — furrow search ... --all-repos\n" +
-				"note: 4 task(s) on the hot board also match — furrow search ... --all-repos without --archived\n" +
+				"note: 4 task(s) on the board also match — furrow search ... --all-repos without --archived\n" +
 				"note: 2 epic(s) also match — furrow epic search ... --all-repos without --archived\n"},
 		{"the scope count is uncapped", []string{"search", "otter", "-r", "me/other", "-n", "1"}, []string{"otter other one"},
 			drafts + "note: 1 task(s) outside me/other hidden — furrow search ... --all-repos\n" + "note: showing 1 of 2 (-n)\n" + archived + epics},

@@ -378,7 +378,7 @@ func (c *queryCompiler) resolveEpicRef(field string, v query.Value, epics []core
 	case here == 0:
 		side, read := "the archive's", "--archived "
 		if c.archived {
-			side, read = "the live board's", ""
+			side, read = "the board's", ""
 		}
 		carriersBy = fmt.Sprintf("only %s tasks carry it — `furrow ls %s-q \"%s:'%s'\"` lists them", side, read, field, lit)
 	}
@@ -445,7 +445,7 @@ func (c *queryCompiler) hintOtherCarriers(field, lit string, rerr *core.Error) *
 		if o := c.other(); o != nil && carries(o, field, lit) {
 			side, read := "the archive's", "--archived "
 			if c.archived {
-				side, read = "the live board's", ""
+				side, read = "the board's", ""
 			}
 			rerr.Msg += fmt.Sprintf(" — %s tasks point at it: `furrow ls %s-q '%s:%s'` lists them", side, read, field, lit)
 		}
@@ -591,7 +591,7 @@ func (c *queryCompiler) whereElse(term query.Term, ids []string, extra map[strin
 	}
 	side, flag, key := "the archive", "--archived ", "archived"
 	if c.archived {
-		side, flag, key = "the live board", "", "live"
+		side, flag, key = "the board", "", "live"
 	}
 	msg := ""
 	if len(held) > 0 {
@@ -691,7 +691,7 @@ func (c *queryCompiler) edgeRefs(term query.Term) ([]string, error) {
 		// the write selectors take -q but not --archived.
 		side, flag, key := "the archive", "--archived ", "archived"
 		if c.archived {
-			side, flag, key = "the live board", "", "live"
+			side, flag, key = "the board", "", "live"
 		}
 		extra[key] = held
 		msg += fmt.Sprintf("; %s holds %s — `furrow ls %s-q '%s:%s'` reads its edges, `furrow show %s%s` names them", side, strings.Join(held, ", "), flag, term.Field, strings.Join(held, ","), strings.Join(held, " "), strings.TrimSuffix(" "+flag, " "))
@@ -794,6 +794,9 @@ func (c *queryCompiler) compileTerm(term query.Term) (func(*core.Task) bool, err
 
 	switch term.Kind {
 	case query.FreeText:
+		if err := c.missingColonErr(term); err != nil {
+			return nil, err
+		}
 		// Free text = furrow search's walk (core.FindText: title, checklist,
 		// refs, body) with its default substring needle, so `-q foo` finds what
 		// `furrow search foo` finds. The body is consulted only when the shard
@@ -907,6 +910,60 @@ func (c *queryCompiler) compileTerm(term query.Term) (func(*core.Task) bool, err
 	return nil, &core.Error{Code: core.CodeValidation, Kind: core.KindQueryParse, Msg: "unhandled query term"}
 }
 
+// missingColonErr refuses a bare word that spells a qualifier with `=`, `!=`, `<`
+// or `>` where its colon belongs: `lane=ready`, `value>=3`. As free text it
+// matched nothing at exit 0, which reads as "no task is ready". The message and
+// the candidate give the same term as -q takes it, and the message the way to
+// search for the text itself. nil for any other word: a quoted one, or one whose
+// first half names no qualifier (`foo=bar`). A key of the board's meta counts as
+// one, although no query reads it (`meta.pr:5` is refused too).
+func (c *queryCompiler) missingColonErr(term query.Term) error {
+	word := strings.TrimLeft(term.Raw, "-")
+	at := strings.IndexAny(word, "=<>")
+	if at < 0 || strings.ContainsAny(word, `'"`) {
+		return nil
+	}
+	name, value, not := word[:at], word[at:], term.Not
+	if n, ok := strings.CutSuffix(name, "!"); ok && value[0] == '=' {
+		name, not = n, !not
+	} else if v, ok := strings.CutPrefix(value, "<>"); ok {
+		value, not = v, !not
+	}
+	refuse := func(says string, candidates ...string) error {
+		return termErr(unknownQueryErr(core.KindQueryParse, fmt.Sprintf("invalid query: %s (in %q)", says, term.Raw), candidates), term, nil)
+	}
+	name = strings.ToLower(name) // the parser folds a field's case
+	for key := range c.app.Cfg.MetaKeys {
+		if name == "meta."+strings.ToLower(key) {
+			return refuse("no query reads meta: filter the --json rows with jq, as `furrow set --help` shows")
+		}
+	}
+	switch {
+	case isOrderedField(name):
+		value = strings.TrimLeft(value, "=")
+	case slices.Contains(qualifierVocab, name), name == "is", name == "has", name == "no":
+		value = strings.TrimLeft(value, "=<>") // it takes no comparison
+	default:
+		return nil
+	}
+	dash := map[bool]string{true: "-"}
+	says := func(fixed string) string {
+		return name + " takes a colon: write " + fixed + ", or quote the word (" + dash[term.Not] + `"` + word + `") to search for that text`
+	}
+	fixed := dash[not] + name + ":"
+	if strings.Trim(value, "<>=") == "" {
+		return refuse(says(fixed + "<value>"))
+	}
+	fixed += value
+	return refuse(says(fixed), fixed)
+}
+
+// isOrderedField reports whether -q compares f and takes a range of it: the
+// numbers and the dates.
+func isOrderedField(f string) bool {
+	return f == "value" || f == "effort" || f == "priority" || f == "roi" || isDateField(f)
+}
+
 func (c *queryCompiler) compileQualifier(term query.Term, neg func(func(*core.Task) bool) func(*core.Task) bool) (func(*core.Task) bool, error) {
 	a := c.app
 	f := term.Field
@@ -923,8 +980,7 @@ func (c *queryCompiler) compileQualifier(term query.Term, neg func(func(*core.Ta
 	// carries the field's allowed operators in details (t-ehk7's unmet v1
 	// acceptance line), so a front-end can offer the legal ones instead of
 	// parsing them out of the message.
-	ordinal := f == "value" || f == "effort" || f == "priority" || f == "roi"
-	if term.Op != query.Eq && !ordinal && !isDateField(f) {
+	if term.Op != query.Eq && !isOrderedField(f) {
 		return nil, termErr(
 			unknownQueryErr(core.KindQueryType, "field "+strconv.Quote(f)+" takes an equality value, not a comparison/range (only value/effort/priority/roi and created/updated/closed/start/due are ordered)", nil),
 			term, map[string]any{"allowed_operators": []string{"="}})

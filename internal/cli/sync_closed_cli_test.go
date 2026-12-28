@@ -268,7 +268,7 @@ func TestSyncClosedConflictPrintsTheStepsThatSettleIt(t *testing.T) {
 			"on the occurrences both sides still hold, and publishes nothing. In this order: (1) ",
 		"along with anything edited or noted on them and any change this checkout made to the repeat rule before " +
 			"closing (the carrier upstream keeps its own rule: set it there if the change was meant) — work sync cannot see",
-		"redo the work on " + theirs + ", the live task that carries " + id + "'s series upstream",
+		"redo the work on " + theirs + ", the open task that carries " + id + "'s series upstream",
 	} {
 		if !strings.Contains(fe.Msg, want) {
 			t.Errorf("message lacks %q:\n%s", want, fe.Msg)
@@ -304,7 +304,7 @@ func TestSyncClosedConflictRemovesTheWholeLocalLineage(t *testing.T) {
 	mine2 := mintedBy(t, "done", mine1)[0]
 
 	fe := c.conflict(id)
-	if want := "redo the work on " + theirs2 + ", the live task"; !strings.Contains(fe.Msg, want) {
+	if want := "redo the work on " + theirs2 + ", the open task"; !strings.Contains(fe.Msg, want) {
 		t.Errorf("message lacks %q:\n%s", want, fe.Msg)
 	}
 	got := occurrences(t, fe)

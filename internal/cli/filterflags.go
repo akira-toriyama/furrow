@@ -271,7 +271,8 @@ func guardRepoFlags(cmd *cobra.Command) {
 
 // window applies --since/--until to o — the ONE parse of the pair (ls and
 // stats used to carry 14-line copies of it). A bare --until includes the
-// whole day; parse errors are exit 2.
+// whole day; a parse error is exit 2, and so is a --since past the --until, whose
+// empty window reads as "nothing happened then".
 func (f *filterFlags) window(cmd *cobra.Command, o *app.QueryOpts) error {
 	if cmd.Flags().Changed("since") {
 		ts, err := parseDateBound(f.since, false)
@@ -286,6 +287,9 @@ func (f *filterFlags) window(cmd *cobra.Command, o *app.QueryOpts) error {
 			return err
 		}
 		o.Until = &ts
+	}
+	if o.Since != nil && o.Until != nil && o.Since.After(*o.Until) {
+		return core.Validationf("", "the range is backwards, so it holds nothing; write --since %s --until %s", core.ShellQuote(f.until), core.ShellQuote(f.since))
 	}
 	return nil
 }
