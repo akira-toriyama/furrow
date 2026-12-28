@@ -91,9 +91,11 @@ func (n *NoLineMerge) Close() {
 // outrank it. So git is asked what it answers at onto, the tree the rebase
 // replays the commits in (`git check-attr --source`), and a rule there that
 // sets `merge` for one of the files is an error: the caller would go on to a
-// rebase that merges by line. Two rules pass unseen. One that a commit being
-// replayed adds holds for the commits after it. And a git older than 2.40 has
-// no `--source` to be asked with.
+// rebase that merges by line. Three rules pass unseen. One that a commit being
+// replayed adds holds for the commits after it. One in a .gitattributes that
+// git does not track is in no commit, and the rebase reads it from the working
+// tree all the same (a sync under git 2.56.1, 2026-12-28: it merged a list by
+// line). And a git older than 2.40 has no `--source` to be asked with.
 func (r *Repo) NoLineMerge(ctx context.Context, onto string, globs ...FileGlob) (*NoLineMerge, error) {
 	if len(globs) == 0 {
 		return nil, nil
