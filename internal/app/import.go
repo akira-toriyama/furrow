@@ -82,6 +82,9 @@ func (a *App) addMany(specs []AddSpec, source string) ([]core.Task, error) {
 		idx.Add(t)
 		ids = append(ids, t.ID)
 	}
+	if b.unchosen > 0 {
+		a.noteSeveralEpics(idx, b.inherited.several, b.unchosen)
+	}
 	if err := a.makeBoard(); err != nil {
 		return nil, err
 	}
@@ -150,6 +153,15 @@ func specErr(source string, i int, s *AddSpec, err error) error {
 	return err
 }
 
+// namingIn is how a refusal of a spec from source names its fields: a bulk line
+// typed no flag.
+func namingIn(source string) naming {
+	if source == "" {
+		return byFlag
+	}
+	return byKey
+}
+
 // addBatch is the state one addMany call shares across its specs: the index
 // being written, what every spec resolves against, and the per-spec results
 // the validation pass hands the construction pass.
@@ -168,6 +180,9 @@ type addBatch struct {
 	// batch on the first spec that needs it (nil = not yet computed). Whether
 	// a spec is filed there is asked per spec, of its own repos.
 	inherited *inheritedEpic
+	// unchosen counts the specs that would have inherited an epic, had the
+	// scope one and not several (noteSeveralEpics).
+	unchosen int
 	// epics is the epic set read once for the batch, on the first --anchor
 	// (nil = not yet read).
 	epics []core.Epic
@@ -207,6 +222,7 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 	// bulk-vs-single divergence class of t-adx9/t-ek9y, in the error shape
 	// instead of the write.
 	specf := func(err error) error { return specErr(source, i, s, err) }
+	say := namingIn(source)
 	if s.Title == "" {
 		if source != "" {
 			return core.Validationf("", "%s has an empty title", specAt(source, i, s.Line))
@@ -270,7 +286,7 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 			dep = b.idx.ResolveID(dep)
 		}
 		if !b.idx.Has(dep) && !b.preminted[dep] {
-			return specf(core.Validationf("", "dependency %q does not exist", dep))
+			return specf(a.depMissErr("", dep, "does not exist"))
 		}
 		deps = append(deps, dep)
 	}
@@ -297,26 +313,29 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 			b.inherited = &inherited
 		}
 		s.Epic = b.inherited.of(s.Repos)
+		if len(b.inherited.several) > 0 {
+			b.unchosen++
+		}
 	}
 	// Mirror single Add's date binding, for the same reason the epic ref is
 	// resolved here: the bulk path must not be the one door a raw spelling —
 	// or a malformed one — reaches a shard through.
 	if s.Due != "" {
-		d, err := parseDueAt(s.Due, b.now, a.loc())
+		d, err := dueField.parseAs(say, s.Due, b.now, a.loc())
 		if err != nil {
 			return specf(err)
 		}
 		b.dates[i].due = &d
 	}
 	if s.Start != "" {
-		d, err := startField.parse(s.Start, b.now, a.loc())
+		d, err := startField.parseAs(say, s.Start, b.now, a.loc())
 		if err != nil {
 			return specf(err)
 		}
 		b.dates[i].start = &d
 	}
 	if dated := (core.Task{Start: b.dates[i].start, Due: b.dates[i].due}); dated.StartAfterDue() {
-		return specf(a.startAfterDueErr(&dated))
+		return specf(a.startAfterDueErr(say, &dated))
 	}
 	// The anchor pointer resolves against the epic set read once for the
 	// batch, and its two invariants (a date to follow with, no repeat rule)
@@ -331,13 +350,13 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 		}
 		resolved, dated, err := a.resolveAnchorRef(s.Follows, b.epics)
 		if err != nil {
-			return specf(err)
+			return specf(a.epicRefMiss(s.Follows, err))
 		}
 		if b.dates[i].start == nil && b.dates[i].due == nil {
-			return specf(core.Validationf("", "--follows needs a --due or a --start: the pointer says what the task's dates follow, and there are none"))
+			return specf(core.Validationf("", "%s needs a %s or a %s: the pointer says what the task's dates follow, and there are none", say.of("follows"), say.of("due"), say.of("start")))
 		}
 		if s.Repeat != "" {
-			return specf(core.Validationf("", "a repeating task follows its own repeat_anchor, not an epic's day; --follows and --repeat cannot ride together"))
+			return specf(core.Validationf("", "a repeating task follows its own repeat_anchor, not an epic's day; %s and %s cannot ride together", say.of("follows"), say.of("repeat")))
 		}
 		if !dated {
 			return specf(undatedBoxErr(resolved))
@@ -352,6 +371,7 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 // spec's verbatim, or the seeded "# <title>" heading). Nothing is saved.
 func (a *App) composeAddTask(b *addBatch, i int, s *AddSpec, source string) (core.Task, string, error) {
 	specf := func(err error) error { return specErr(source, i, s, err) }
+	say := namingIn(source)
 	lane := s.Lane
 	if lane == "" {
 		lane = a.Cfg.DefaultLane
@@ -393,9 +413,9 @@ func (a *App) composeAddTask(b *addBatch, i int, s *AddSpec, source string) (cor
 		// advances a series — so the rule would sit on a task that can never
 		// fire it, a series with no live occurrence and nothing to say so.
 		if lane == a.Cfg.DoneLane {
-			return core.Task{}, "", specf(core.Validationf("", "a task created in the %q lane is closed at birth, so a --repeat rule on it could never fire — create it open, or drop --repeat", lane))
+			return core.Task{}, "", specf(core.Validationf("", "a task created in the %[1]q lane is closed at birth, so a %[2]s rule on it could never fire — create it open, or drop %[2]s", lane, say.of("repeat")))
 		}
-		if err := a.bindRepeat("", &t, s.Repeat); err != nil { // no task exists yet to name
+		if err := a.bindRepeatAs(say, "", &t, s.Repeat); err != nil { // no task exists yet to name
 			return core.Task{}, "", specf(err)
 		}
 	}

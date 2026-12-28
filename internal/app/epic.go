@@ -516,7 +516,7 @@ func (a *App) epicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic,
 	}
 	if o.Successor != nil {
 		if successor, err = a.resolveEpicIn(*o.Successor, epics); err != nil {
-			return nil, nil, nil, nil, err
+			return nil, nil, nil, nil, a.epicRefMiss(*o.Successor, err)
 		}
 	}
 	// The followers' index is written BEFORE the epic (mutateEpicStamping's
@@ -795,7 +795,7 @@ func (a *App) resolveEpicDepArgs(e *core.Epic, o EpicSetOpts, epics []core.Epic)
 		dep := r
 		if !slices.Contains(e.Deps, dep) {
 			if dep, err = a.resolveEpicIn(r, epics); err != nil {
-				return nil, nil, err
+				return nil, nil, a.epicRefMiss(r, err)
 			}
 		}
 		rm = append(rm, dep)
@@ -803,7 +803,7 @@ func (a *App) resolveEpicDepArgs(e *core.Epic, o EpicSetOpts, epics []core.Epic)
 	for _, r := range o.AddDeps {
 		dep, err := a.resolveEpicIn(r, epics)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, a.epicRefMiss(r, err)
 		}
 		add = append(add, dep)
 	}
@@ -1242,7 +1242,30 @@ func (a *App) ResolveEpic(ref string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return a.resolveEpicIn(ref, epics)
+	id, err := a.resolveEpicIn(ref, epics)
+	return id, a.epicRefMiss(ref, err)
+}
+
+// epicRefMiss completes the resolver's miss on a ref that a FLAG gave to name an
+// epic (-e, --follows, --successor, an epic's --add-dep), when the ref is a
+// task's id: it says so. It names no command, unlike epicSubjectMiss, which has an
+// epic command's own operand: none does what the flag asked. Any other err comes
+// back as it is.
+func (a *App) epicRefMiss(ref string, err error) error {
+	ce := core.AsError(err)
+	if ce == nil || ce.Kind != core.KindEpicNotFound {
+		return err
+	}
+	ids, c := []string{strings.TrimSpace(ref)}, *ce
+	if len(a.otherKind(ids, false)) > 0 {
+		c.Msg += " (it is a task)"
+		return &c
+	}
+	if arch, _ := a.ArchivedContains(ids); len(arch) > 0 {
+		c.Msg += " (it is an archived task)"
+		return &c
+	}
+	return err
 }
 
 func (a *App) resolveEpicIn(ref string, epics []core.Epic) (string, error) {
