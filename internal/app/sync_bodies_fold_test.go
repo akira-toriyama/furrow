@@ -92,6 +92,118 @@ func TestARewriteWritesTheSecondCopyOfALineBothSidesWroteAfterItsOwnPullAlone(t 
 	}
 }
 
+// A note both sides wrote at one place stands in the merged body once, and
+// sharedLines names the copy git's merge may hold beside it. Two notes the
+// merged body holds each of, and a title both sides gave, are none.
+func TestSharedLinesNamesTheNoteBothSidesWroteThatTheMergedBodyHoldsOnce(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name                          string
+		base, upstream, local, merged string
+		want                          []string
+	}{
+		{"the same note at the end on both sides",
+			"# one\n\np1\n", "# one\n\np1\n\nsame\n", "# one\n\np1\n\nsame\n\nmore\n", "# one\n\np1\n\nsame\n\nmore\n", []string{"same"}},
+		{"a note of two lines that the other side's note begins with",
+			"# one\n\np1\n", "# one\n\np1\n\nsame\nline\n", "# one\n\np1\n\nsame\nline\nmore\n", "# one\n\np1\n\nsame\nline\nmore\n", []string{"same", "line"}},
+		{"two notes with no line in common",
+			"# one\n\np1\n", "# one\n\np1\n\nfrom a\n", "# one\n\np1\n\nfrom b\n", "# one\n\np1\n\nfrom a\n\nfrom b\n", nil},
+		{"two notes that begin with one line, each whole in the merged body",
+			"# one\n", "# one\n\n2026-12-28\n\nfrom a\n", "# one\n\n2026-12-28\n\nfrom b\n", "# one\n\n2026-12-28\n\nfrom a\n\n2026-12-28\n\nfrom b\n", nil},
+		{"a note that reads as a line of the body",
+			"# one\n\np1\n", "# one\n\np1\n\np1\n", "# one\n\np1\n\nfrom b\n", "# one\n\np1\n\np1\n\nfrom b\n", nil},
+		{"the title both sides gave",
+			"# one\n", "# two\n\nfrom a\n", "# two\n\nfrom b\n", "# two\n\nfrom a\n\nfrom b\n", nil},
+		{"the title one side gave, and the same note on both",
+			"# one\n\np1\n", "# two\n\np1\n\nsame\n", "# one\n\np1\n\nsame\n\nmore\n", "# two\n\np1\n\nsame\n\nmore\n", []string{"same"}},
+		{"CRLF line ends",
+			"# one\r\n\r\np1\r\n", "# one\r\n\r\np1\r\n\r\nsame\r\n", "# one\r\n\r\np1\r\n\r\nsame\r\n\r\nmore\r\n", "# one\r\n\r\np1\r\n\r\nsame\r\n\r\nmore\r\n", []string{"same\r"}},
+	} {
+		if got := sharedLines(c.base, c.upstream, c.local, c.merged); !slices.Equal(got, c.want) {
+			t.Errorf("%s: sharedLines = %q; want %q", c.name, got, c.want)
+		}
+	}
+	// rewriteOf hands it to the guard: a note at the top that ends with the
+	// body's first line, and the same note at the end on both sides.
+	const base, upstream, local = "# one\n\np1\n", "# one\n\nthree\np1\n\np1\n\nsame\n", "# one\n\np1\n\nsame\n\nmore\n"
+	const want = "# one\n\nthree\np1\n\np1\n\nsame\n\nmore\n"
+	if w, ok := rewriteOf(base, upstream, local); !ok || w.merged != want || !slices.Equal(w.shared, []string{"same"}) {
+		t.Errorf("rewriteOf = %+v, %v; want %q, and the note both sides wrote in shared", w, ok, want)
+	}
+}
+
+// The guard's second half, loosened for one kind of line: the second copy of
+// a note both sides wrote, which git's merge wrote for each side where it
+// took two places for one. The sync's own pull finds that copy and the
+// rewrite loses it. After another sync's pull the copy may be one somebody
+// has committed since, and it stays.
+func TestARewriteLosesTheSecondCopyOfANoteBothSidesWroteAfterItsOwnPullAlone(t *testing.T) {
+	t.Parallel()
+	w := rewrite{merged: "# one\n\nthree\np1\n\np1\n\nsame\n\nmore\n", twice: []string{"# one", "p1"}, shared: []string{"same"}}
+	for _, c := range []struct {
+		name, current string
+		own, others   bool // the answer for the sync's own pull, and for another sync's
+	}{
+		{"the note once for each side, in one paragraph", "# one\n\nthree\np1\n\np1\n\nsame\nsame\n\nmore\n", true, false},
+		{"the note once, and the two sides' notes in one paragraph", "# one\n\nthree\np1\n\np1\n\nsame\nmore\n", true, true},
+		{"the note three times", "# one\n\nthree\np1\n\np1\n\nsame\nsame\nsame\n\nmore\n", false, false},
+		{"a line one side alone wrote, twice", "# one\n\nthree\np1\n\np1\n\nsame\nmore\nmore\n", false, false},
+		{"the note in neither copy", "# one\n\nthree\np1\n\np1\n\nmore\n", false, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			none := func() []string { return nil }
+			if got := w.rearranges(c.current, true, none); got != c.own {
+				t.Errorf("rearranges for the sync's own pull = %v; want %v", got, c.own)
+			}
+			if got := w.rearranges(c.current, false, none); got != c.others {
+				t.Errorf("rearranges for another sync's pull = %v; want %v", got, c.others)
+			}
+		})
+	}
+}
+
+// One clone writes a note at the top that ends with the body's first line,
+// and both clones write the same note at the end. git's merge takes the top
+// and the end for one place, and writes the note once for each clone, in one
+// paragraph. The body holds it once, as it does where git's merge tells the
+// two places apart, and every note is a block of its own.
+func TestSyncWritesANoteBothClonesWroteOnceWhereGitWroteItForEach(t *testing.T) {
+	t.Parallel()
+	const want = "# one\n\nthree\np1\n\np1\n\nsame\n\nmore\n"
+	_, cloneA, cloneB := setupClones(t)
+	task, err := openBoard(t, cloneA).Add("one", AddOpts{Body: "# one\n\np1\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	syncBodies(t, cloneA)
+	syncBodies(t, cloneB)
+	write(t, cloneA, func(a *App) error {
+		if _, err := a.PrependNote(task.ID, "three\np1"); err != nil {
+			return err
+		}
+		_, err := a.AddNote(task.ID, "same")
+		return err
+	})
+	syncBodies(t, cloneA)
+	write(t, cloneB, noteOf(task.ID, "same"))
+	write(t, cloneB, noteOf(task.ID, "more"))
+	if _, said := syncBodies(t, cloneB); !strings.Contains(said, "both sides had written the body of "+task.ID) {
+		t.Errorf("the sync did not say it rewrote the body: %q", said)
+	}
+	got := bodyOf(t, cloneB, task.ID)
+	if strings.Contains(got, "same\nsame\n") {
+		t.Fatalf("body = %q; want no two notes in one paragraph", got)
+	}
+	if got != want {
+		t.Fatalf("body = %q; want %q", got, want)
+	}
+	syncBodies(t, cloneA)
+	if got := bodyOf(t, cloneA, task.ID); got != want {
+		t.Errorf("body in the other clone = %q; want %q", got, want)
+	}
+}
+
 // Two clones each write a note that begins with the same line, or ends with
 // it: a date, a heading, a signature, the fences of a code block. git's merge
 // writes what the two additions begin and end with once, so the two notes

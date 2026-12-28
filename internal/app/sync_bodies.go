@@ -447,8 +447,9 @@ func keepsEveryLine(current, merged string, spare []string) bool {
 
 // rewrite is what mergeBodies would make of a body, from the three versions
 // its pull began with: merged, the lines of text git's merge of the three may
-// hold once more than merged does (mergeBody's replaced and twice), and the
-// ones it may hold once less (once, which is bothWrote's).
+// hold once more than merged does (mergeBody's replaced and twice, and shared,
+// which is sharedLines's), and the ones it may hold once less (once, which is
+// bothWrote's).
 //
 // oneSided says that this checkout's tip adds nothing to upstream's text: it
 // holds the body as the commit the two sides share does, or as upstream does.
@@ -456,9 +457,9 @@ func keepsEveryLine(current, merged string, spare []string) bool {
 // title an earlier commit of this checkout gave and a later one took back
 // (titlesGiven).
 type rewrite struct {
-	merged, replaced string
-	twice, once      []string
-	oneSided         bool
+	merged, replaced    string
+	twice, shared, once []string
+	oneSided            bool
 }
 
 // rewriteOf is the rewrite of a body that base, upstream and local held when
@@ -475,8 +476,55 @@ func rewriteOf(base, upstream, local string) (w rewrite, ok bool) {
 	}
 	if w.merged, w.replaced, w.twice, ok = mergeBody(base, upstream, local); ok {
 		w.once = bothWrote(w.merged, upstream, local)
+		w.shared = sharedLines(base, upstream, local, w.merged)
 	}
 	return w, ok
+}
+
+// lineCounts is how often body holds each line of text. Blank lines are no
+// text.
+func lineCounts(body string) map[string]int {
+	n := map[string]int{}
+	for line := range strings.SplitSeq(body, "\n") {
+		if !blankLine(line) {
+			n[line]++
+		}
+	}
+	return n
+}
+
+// sharedLines is the lines of text that upstream and local added to base more
+// often, taken together, than merged adds: a note both sides wrote at one
+// place, which stands in merged once (mergeBody). Each line is there once for
+// every copy merged leaves out. The title line of merged is none: a title
+// both sides gave is no note.
+//
+// git's merge has such a note once as well, as it has any change the two
+// sides share. Where it takes two places for one it does not: it writes the
+// note for each side, as it writes the lines between the two places
+// (mergeBody's twice). A note at the top that holds a line of the body is
+// enough for that, with the same note at the end in both clones. The second
+// copy is git's, and the rewrite is meant to lose it (rearranges).
+func sharedLines(base, upstream, local, merged string) (lines []string) {
+	// room is how often merged and base hold a line, less the ones the two
+	// sides have been found to hold so far.
+	room := lineCounts(merged)
+	for line, n := range lineCounts(base) {
+		room[line] += n
+	}
+	_, title := core.TitleLine(merged)
+	for _, side := range []string{upstream, local} {
+		for line := range strings.SplitSeq(side, "\n") {
+			switch {
+			case blankLine(line) || line == title:
+			case room[line] > 0:
+				room[line]--
+			default:
+				lines = append(lines, line)
+			}
+		}
+	}
+	return lines
 }
 
 // bothWrote is the lines of text merged holds more often than upstream does
@@ -496,19 +544,10 @@ func rewriteOf(base, upstream, local string) (w rewrite, ok bool) {
 // most. A line the body holds less often than that was taken out by somebody:
 // that is what bothWrote leaves the guard to tell (rearranges).
 func bothWrote(merged, upstream, local string) (lines []string) {
-	held := func(body string) map[string]int {
-		n := map[string]int{}
-		for line := range strings.SplitSeq(body, "\n") {
-			if !blankLine(line) {
-				n[line]++
-			}
-		}
-		return n
-	}
 	// most is how often the side that holds a line most does, less the ones
 	// merged has been found to hold so far.
-	most := held(upstream)
-	for line, n := range held(local) {
+	most := lineCounts(upstream)
+	for line, n := range lineCounts(local) {
 		most[line] = max(most[line], n)
 	}
 	for line := range strings.SplitSeq(merged, "\n") {
@@ -546,10 +585,11 @@ func bothWrote(merged, upstream, local string) (lines []string) {
 //     copy may as well have been deleted since, and the body stays as it is;
 //   - it drops no line of text but the ones git's merge wrote and nobody did:
 //     the title line w replaces, and for the sync's own pull (own) the lines
-//     git wrote twice and the titles this checkout gave on the way (given,
-//     which is asked only where the first two do not account for current).
-//     A pull that is not the sync's own spares the replaced title alone: a
-//     line committed since may read like either of the others.
+//     git wrote twice, the second copy of a note both sides wrote (w.shared)
+//     and the titles this checkout gave on the way (given, which is asked
+//     only where the others do not account for current). A pull that is not
+//     the sync's own spares the replaced title alone: a line committed since
+//     may read like any of the others.
 //
 // Where a blank line stands is what the rewrite changes, so a commit made
 // after a killed sync that moved nothing but blank lines is not told from
@@ -577,7 +617,7 @@ func (w rewrite) rearranges(current string, own bool, given func() []string) boo
 	if !own {
 		return false
 	}
-	if spare = append(spare, w.twice...); keepsEveryLine(current, w.merged, spare) {
+	if spare = append(append(spare, w.twice...), w.shared...); keepsEveryLine(current, w.merged, spare) {
 		return true
 	}
 	_, title := core.TitleLine(w.merged)
