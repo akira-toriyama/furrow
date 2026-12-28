@@ -64,11 +64,14 @@ var gitEditorOff = []string{"GIT_EDITOR=true"}
 // strip for the same reason gitConfig pins diff flags: under an operator's
 // `commit.cleanup=verbatim` the template git hands the (no-op) editor —
 // "# Conflicts:", "# interactive rebase in progress" — would be committed as
-// the message. A failure is returned as git-failed; the caller probes
-// RebaseInProgress to tell "the next commit conflicted too" from "the rebase
-// could not go on".
-func (r *Repo) ContinueRebase(ctx context.Context) error {
-	if _, stderr, err := runGitEnv(ctx, r.git, r.top, gitEditorOff, "-c", "commit.cleanup=strip", "rebase", "--continue"); err != nil {
+// the message. rule is the one the rebase began under (RebaseUpstream): git
+// keeps none of it between two commands, and the commits still to be replayed
+// need it as the first did. A failure is returned as git-failed; the caller
+// probes RebaseInProgress to tell "the next commit conflicted too" from "the
+// rebase could not go on".
+func (r *Repo) ContinueRebase(ctx context.Context, rule *NoLineMerge) error {
+	args := append(rule.config(), "-c", "commit.cleanup=strip", "rebase", "--continue")
+	if _, stderr, err := runGitEnv(ctx, r.git, r.top, gitEditorOff, args...); err != nil {
 		return gitFailed("git rebase --continue: %s", whyFailed(stderr, err))
 	}
 	return nil
@@ -76,9 +79,11 @@ func (r *Repo) ContinueRebase(ctx context.Context) error {
 
 // SkipRebase drops the commit a stopped rebase is replaying and resumes — for
 // a commit whose every change the upstream already carries once its conflicts
-// are resolved (`--continue` refuses to record an empty commit).
-func (r *Repo) SkipRebase(ctx context.Context) error {
-	if _, stderr, err := runGitEnv(ctx, r.git, r.top, gitEditorOff, "-c", "commit.cleanup=strip", "rebase", "--skip"); err != nil {
+// are resolved (`--continue` refuses to record an empty commit). rule is
+// ContinueRebase's.
+func (r *Repo) SkipRebase(ctx context.Context, rule *NoLineMerge) error {
+	args := append(rule.config(), "-c", "commit.cleanup=strip", "rebase", "--skip")
+	if _, stderr, err := runGitEnv(ctx, r.git, r.top, gitEditorOff, args...); err != nil {
 		return gitFailed("git rebase --skip: %s", whyFailed(stderr, err))
 	}
 	return nil

@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -404,11 +403,14 @@ func killedMidRebase(t *testing.T) (git, cloneB string) {
 	if err := writePullRecord(filepath.Join(cloneB, DirName), gitrepo.PullStart{Branch: "main", Head: ends.Tip, Onto: ends.Onto}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	// The rebase as sync runs it (gitrepo.RebaseUpstream).
-	rebase := exec.Command(git, "rebase", "--autostash", "--strategy-option=no-renames", "-q", ends.Onto) //nolint:gosec // the test's own git
-	rebase.Dir = cloneB
-	if out, err := rebase.CombinedOutput(); err == nil || !strings.Contains(string(out), "could not apply") {
-		t.Fatalf("the rebase must stop on its conflict: %v\n%s", err, out)
+	// The rebase as sync runs it, under its rule (keepGitOffShards).
+	rule, err := r.NoLineMerge(ctx, ends.Onto, shardGlobs(DirName)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rule.Close()
+	if err := r.RebaseUpstream(ctx, ends.Onto, rule); err == nil || len(r.ConflictedPaths(ctx)) == 0 {
+		t.Fatalf("the rebase must stop on its conflict: %v", err)
 	}
 	return git, cloneB
 }

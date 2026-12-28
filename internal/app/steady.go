@@ -3,12 +3,13 @@
 //
 // git checks files out by removing and writing them, one after the other, and
 // a rebase that stops on a conflict leaves its markers in a shard until it is
-// settled. A read takes no lock, so one that ran while a sync pulled met a
-// task that was not there, a shard that was "not valid JSON — repair that
-// file", or a listing some rows short at exit 0 (48 of 800 `show`, 40 of 800
-// `ls`, t-0b42). And a write made while a rebase waited (one resolved by hand,
-// or left by a sync that was killed) went with the `git rebase --abort` that
-// ended it (t-7hj5).
+// settled. (The operator's own rebase does. A sync's stops under a rule of its
+// own, keepGitOffShards, with upstream's text in the shard.) A read takes no
+// lock, so one that ran while a sync pulled met a task that was not there, a
+// shard that was "not valid JSON — repair that file", or a listing some rows
+// short at exit 0 (48 of 800 `show`, 40 of 800 `ls`, t-0b42). And a write made
+// while a rebase waited (one resolved by hand, or left by a sync that was
+// killed) went with the `git rebase --abort` that ended it (t-7hj5).
 //
 // Three things here:
 //   - the pull mark, which a sync keeps while git may be rewriting the files,

@@ -375,6 +375,9 @@ type syncRun struct {
 	// ends share, "" when upstream has nothing new.
 	start *gitrepo.PullStart
 	fork  string
+	// shardRule is the rule the pull's rebase runs under (keepGitOffShards),
+	// nil outside pullOnce.
+	shardRule *gitrepo.NoLineMerge
 	// stashBefore is the autostash entries the stash held when the pull
 	// began (autostashCommits): none of them is this sync's (recordStranded).
 	stashBefore map[string]bool
@@ -1396,14 +1399,17 @@ func (s *syncRun) newerLayout(rev, path string) *core.Error {
 
 // pullOnce is the second half of a pull --rebase, after the fetch
 // (syncRun.fetch): the series-fork check (refuseSeriesFork: sync-conflict
-// before anything is rebased), the look at this checkout's uncommitted files
+// before anything is rebased), the rule that has the rebase stop on every
+// shard both sides wrote (keepGitOffShards: made here, and closed when the
+// rebase is over), the look at this checkout's uncommitted files
 // (sync_dirty.go: a second such sync-conflict, and the commit a pull-only sync
-// holds for the rebase), rebase. All of them read one upstream, the commit
-// pull pinned (syncRun.upstream). A stop inside the rebase is settled
-// definitively by resolveRebaseStop (merged and finished, or aborted with
-// sync-conflict). Sync settles or aborts only a rebase its own RebaseUpstream
-// call started — settling another writer's aborts their half-resolved
-// conflict (t-z704). So a rebase or am already midway just before
+// holds for the rebase), rebase. The checks and the rebase read one upstream,
+// the commit pull pinned (syncRun.upstream). A stop inside the rebase is
+// settled definitively by resolveRebaseStop (merged and finished, or aborted
+// with sync-conflict). Sync settles or aborts only a rebase its own
+// RebaseUpstream call started — settling another writer's aborts their
+// half-resolved conflict (t-z704).
+// So a rebase or am already midway just before
 // RebaseUpstream — RebaseInProgress, probed first, since sync cannot have
 // started it yet — is preflight's sync-busy without calling git. (A failed
 // fetch never comes this far: turn returns it before the pull.)
@@ -1441,6 +1447,15 @@ func (s *syncRun) pullOnce() error {
 	if r.RebaseInProgress(ctx) {
 		return rebaseBusy(r.Toplevel())
 	}
+	rule, err := s.keepGitOffShards()
+	if err != nil {
+		return err
+	}
+	s.shardRule = rule
+	defer func() {
+		rule.Close()
+		s.shardRule = nil
+	}()
 	machine, removed, err := s.dirtyMeetsUpstream()
 	if err != nil {
 		return err
@@ -1516,7 +1531,7 @@ func (s *syncRun) rebase(before map[string]bool) error {
 // rebaseFrom is the rebase itself, from mine: the ends it begins with.
 func (s *syncRun) rebaseFrom(before map[string]bool, mine gitrepo.RebaseEnds) error {
 	ctx, r := s.ctx, s.r
-	if err := s.plainSyncFirst(r.RebaseUpstream(ctx, s.upstream)); err != nil {
+	if err := s.plainSyncFirst(r.RebaseUpstream(ctx, s.upstream, s.shardRule)); err != nil {
 		if errors.Is(err, gitrepo.ErrRebaseAlreadyInProgress) {
 			return rebaseBusy(r.Toplevel())
 		}
@@ -1687,7 +1702,7 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 	var unresolved []shardConflict
 	var merr error
 	if a.Writable() == nil {
-		merged, unresolved, merr = a.resolveShardConflicts(ctx, r, s.spec, stop)
+		merged, unresolved, merr = a.resolveShardConflicts(ctx, r, s.spec, s.shardRule, stop)
 	}
 	if merr == nil && len(unresolved) == 0 && ctx.Err() == nil && !r.RebaseInProgress(ctx) {
 		p.MergedShards = appendUnique(p.MergedShards, merged...)
