@@ -39,6 +39,11 @@ type UpgradeStore struct {
 	// reader will see again, so the preview says where they land before --yes
 	// writes it. The same numbers in preview and apply; always present.
 	EpicsByLane []UpgradeLaneCount `json:"epics_by_lane"`
+	// Leftover is the ids of the shards to convert in a store that already
+	// declares this layout (From == To), sorted, for the text report to name:
+	// `furrow lint` does not name them all, since a task shard that lacks only
+	// its empty `meta` reads as it should. JSON has the two counts.
+	Leftover []string `json:"-"`
 }
 
 // UpgradeLaneCount is one lane and how many of a store's epics the conversion
@@ -140,6 +145,8 @@ type pendingUpgrade struct {
 	dropped UpgradeDropped
 	// placed is lane -> how many epics the conversion put there.
 	placed map[string]int
+	// leftover is UpgradeStore.Leftover.
+	leftover []string
 	// The epics/ shards to re-save. Listed before any write so a shard that
 	// does not parse refuses the upgrade before the first one.
 	staleEpics []string
@@ -249,7 +256,8 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 		// leftover: the store declares this layout, so only a record still in
 		// the older shape is converted, and with none of them the store is
 		// current and is not listed.
-		leftover bool
+		leftover      bool
+		leftoverTasks []string
 	}
 	var loaded []loadedStore
 	for _, t := range stores {
@@ -260,12 +268,12 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 		}
 		l.idx, l.tasks = idx, len(idx.Tasks)
 		if l.leftover {
-			l.tasks = 0
 			for i := range idx.Tasks {
 				if len(idx.Tasks[i].V13Keys()) > 0 || lacksMeta(&idx.Tasks[i]) {
-					l.tasks++
+					l.leftoverTasks = append(l.leftoverTasks, idx.Tasks[i].ID)
 				}
 			}
+			l.tasks = len(l.leftoverTasks)
 		}
 		l.claims = convertV14(idx)
 		// Save's own refusal, asked here: it would otherwise come after this
@@ -334,8 +342,15 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 		}
 		conv.dropped.Claims = l.claims
 		placedAny = placedAny || len(conv.placed) > 0
+		left := l.leftoverTasks
+		if l.leftover {
+			for i := range conv.changed {
+				left = append(left, conv.changed[i].ID)
+			}
+			slices.Sort(left)
+		}
 		pend = append(pend, pendingUpgrade{sv: l.sv, view: l.view, idx: l.idx, tasks: l.tasks, epics: conv.changed,
-			dropped: conv.dropped, placed: conv.placed, staleEpics: l.staleEpics})
+			dropped: conv.dropped, placed: conv.placed, leftover: left, staleEpics: l.staleEpics})
 	}
 	// The lanes just assigned are furrow's defaults when the board's own table
 	// could not be read, and --yes would write them into every epic. Refused in
@@ -368,7 +383,7 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 			Path: p.sv.Path, From: p.sv.Version, To: core.SchemaVersion,
 			Tasks:          p.tasks,
 			EpicsRewritten: p.epicsRewritten(), Dropped: p.dropped,
-			EpicsByLane: a.laneCounts(p.placed),
+			EpicsByLane: a.laneCounts(p.placed), Leftover: p.leftover,
 		}
 		rep.Stores = append(rep.Stores, st)
 		if !apply {
