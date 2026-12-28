@@ -247,7 +247,7 @@ func (a *App) ShowArchived(id string, withBody bool) (ShowItem, error) {
 		e := core.NotFound(id)
 		e.Msg = fmt.Sprintf("%s is not in the archive", id)
 		if idx, lerr := a.load(); lerr == nil && idx.Has(id) {
-			e.Msg += fmt.Sprintf(" (it is a live task — read it with `furrow show %s`)", id)
+			e.Msg += fmt.Sprintf(" (it is on the board — read it with `furrow show %s`)", id)
 		}
 		return ShowItem{}, e
 	}
@@ -514,14 +514,21 @@ func (a *App) batchMissErr(missing []string, total int, verb string, named, epic
 		ids := strings.Join(arch, " ")
 		msg += fmt.Sprintf(" (%d archived%s)", len(arch), archivedWay(unread, fmt.Sprintf(" — restore with `furrow unarchive %s`, or read with `furrow show %s --archived`", ids, ids)))
 	}
-	if len(named) > 0 {
-		is := "is an epic"
-		if len(named) > 1 {
-			is = "are epics"
-		}
-		msg += fmt.Sprintf(" (%s %s%s)", strings.Join(named, ", "), is, a.epicRemedy(epicIDs, u))
-	}
+	msg += a.epicsClause(named, epicIDs, u)
 	return &core.Error{Code: core.CodeNotFound, Kind: core.KindNotFound, Msg: msg, Details: details}
+}
+
+// epicsClause ends a batch miss with the ids of it that are epics (batchMissErr's
+// named and epicIDs), "" when none is.
+func (a *App) epicsClause(named, epicIDs []string, u epicUse) string {
+	if len(named) == 0 {
+		return ""
+	}
+	is := "is an epic"
+	if len(named) > 1 {
+		is = "are epics"
+	}
+	return fmt.Sprintf(" (%s %s%s)", strings.Join(named, ", "), is, a.epicRemedy(epicIDs, u))
 }
 
 // otherKind returns the ids that exist as the OTHER entity than the one a

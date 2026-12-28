@@ -253,8 +253,12 @@ func TestStartAfterDueIsRefused(t *testing.T) {
 			return err
 		},
 	} {
-		if fe := core.AsError(f()); fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "--start") {
-			t.Errorf("%s = %v, want exit 2 naming --start", name, fe)
+		field := "`--start` has to be"
+		if name == "add --batch" { // a line has keys, not flags
+			field = "`start` has to be"
+		}
+		if fe := core.AsError(f()); fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, field) {
+			t.Errorf("%s = %v, want exit 2 saying %q", name, fe, field)
 		}
 	}
 	if all, err := a.List(QueryOpts{}); err != nil || len(all) != 1 {

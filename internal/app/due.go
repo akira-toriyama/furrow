@@ -145,7 +145,23 @@ type dateField struct {
 var (
 	dueField   = dateField{"due", dayEnd, recur.DayEnds, "promises this very second"}
 	startField = dateField{"start", dayStart, recur.DayStarts, "holds nothing back"}
+	// untilField reads the date of a rule's `until`: a day is its end, as a
+	// due's is. No task holds one. It carries the name of the field the rule was
+	// given in, which is what a refusal has to send the operator back to.
+	untilField = dateField{"repeat", dayEnd, recur.DayEnds, "ends the series at this very second"}
 )
+
+// naming is how a refusal spells the field a value was given in: by its flag, or
+// by its key on a line of `add --batch`, where no flag was typed. The key is the
+// flag's own name, so it also fits a value a flag beside --batch gave.
+type naming string
+
+const (
+	byFlag naming = "--"
+	byKey  naming = ""
+)
+
+func (n naming) of(field string) string { return string(n) + field }
 
 func (f dateField) flag() string { return "--" + f.name }
 
@@ -287,11 +303,16 @@ func dayEnd(y int, mo time.Month, d int, loc *time.Location) time.Time {
 //
 // It refuses an instant the shard cannot hold (storable).
 func (f dateField) parse(s string, now time.Time, loc *time.Location) (time.Time, error) {
-	t, err := f.parseInstant(s, now, loc)
+	return f.parseAs(byFlag, s, now, loc)
+}
+
+// parseAs is parse with its refusals naming the field as say does.
+func (f dateField) parseAs(say naming, s string, now time.Time, loc *time.Location) (time.Time, error) {
+	t, err := f.parseInstant(say, s, now, loc)
 	if err != nil {
 		return t, err
 	}
-	if err := f.storable(t, "", f.flag()+" "+strconv.Quote(s)); err != nil {
+	if err := f.storable(t, "", say.of(f.name)+" "+strconv.Quote(s)); err != nil {
 		return time.Time{}, err
 	}
 	return t, nil
@@ -316,23 +337,23 @@ func (f dateField) farErr(what string) error {
 	return core.Validationf("", "%s lands in a year far outside the 1..9999 a %s can hold", what, f.name)
 }
 
-func (f dateField) parseInstant(s string, now time.Time, loc *time.Location) (time.Time, error) {
+func (f dateField) parseInstant(say naming, s string, now time.Time, loc *time.Location) (time.Time, error) {
 	if loc == nil {
 		loc = time.UTC
 	}
 	s = strings.TrimSpace(s)
 	if s == "" {
-		return time.Time{}, core.Validationf("", "%s needs a date (2026-08-04, 2026-08-04T10:30, an RFC3339 instant, or an offset like +1d); to remove one use --clear-%s", f.flag(), f.name)
+		return time.Time{}, core.Validationf("", "%s needs a date (2026-08-04, 2026-08-04T10:30, an RFC3339 instant, or an offset like +1d); to remove one use --clear-%s", say.of(f.name), f.name)
 	}
 	if off, ok := parseOffset(s); ok {
 		if off.secs == 0 {
 			// `+0d` is "now" — a deadline already overdue as it is written, a
 			// start already past: the degenerate case of "an offset always lands
 			// ahead" (t-qps2).
-			return time.Time{}, core.Validationf("", "%s %s is a zero offset, which %s; spell today as its date (%s) or push it ahead (+1d)", f.flag(), strconv.Quote(s), f.zero, now.In(loc).Format(dueDateLayout))
+			return time.Time{}, core.Validationf("", "%s %s is a zero offset, which %s; spell today as its date (%s) or push it ahead (+1d)", say.of(f.name), strconv.Quote(s), f.zero, now.In(loc).Format(dueDateLayout))
 		}
 		if off.tooFar() {
-			return time.Time{}, f.farErr(f.flag() + " " + strconv.Quote(s))
+			return time.Time{}, f.farErr(say.of(f.name) + " " + strconv.Quote(s))
 		}
 		return off.from(now), nil
 	}
@@ -360,9 +381,9 @@ func (f dateField) parseInstant(s string, now time.Time, loc *time.Location) (ti
 		return recur.Wall(y, mo, d, h, m, sec, t.Nanosecond(), loc), nil
 	}
 	if why := calendarComplaint(s); why != "" {
-		return time.Time{}, core.Validationf("", "%s %s: %s", f.flag(), strconv.Quote(s), why)
+		return time.Time{}, core.Validationf("", "%s %s: %s", say.of(f.name), strconv.Quote(s), why)
 	}
-	return time.Time{}, core.Validationf("", "%s %s is not a date: use YYYY-MM-DD (the whole day), YYYY-MM-DDTHH:MM, an RFC3339 instant, or a signed offset like +1d/+2h", f.flag(), strconv.Quote(s))
+	return time.Time{}, core.Validationf("", "%s %s is not a date: use YYYY-MM-DD (the whole day), YYYY-MM-DDTHH:MM, an RFC3339 instant, or a signed offset like +1d/+2h", say.of(f.name), strconv.Quote(s))
 }
 
 var dueDayPrefix = regexp.MustCompile(`^(\d{4})-(\d{2})-(\d{2})(?:[T ].*)?$`)
@@ -392,7 +413,7 @@ func calendarComplaint(s string) string {
 	return ""
 }
 
-// parseDueAt is dueField.parse, for the paths that bind a due and nothing else.
+// parseDueAt is dueField.parse, for the path that binds a due given by its flag.
 func parseDueAt(s string, now time.Time, loc *time.Location) (time.Time, error) {
 	return dueField.parse(s, now, loc)
 }
@@ -504,7 +525,7 @@ func (a *App) resolveDates(o SetOpts) (setDates, error) {
 		d.start = &t
 	}
 	if !o.ClearDue && o.Due != nil {
-		t, err := dueField.parse(*o.Due, now, a.loc())
+		t, err := parseDueAt(*o.Due, now, a.loc())
 		if err != nil {
 			return d, err
 		}
@@ -514,14 +535,15 @@ func (a *App) resolveDates(o SetOpts) (setDates, error) {
 }
 
 // startAfterDueErr refuses a write that would leave t to begin only after its
-// deadline. A task no id names yet is an add's, which carries both dates itself;
-// a set may have met one it did not write, so its remedy is the write of both.
+// deadline. A task no id names yet is an add's, which carries both dates itself,
+// under the names say gives them; a set may have met one it did not write, so its
+// remedy is the write of both.
 //
 // The two dates are printed to the minute, as everywhere, unless either has
 // seconds: then both are printed to the second, or a start a second after its
 // due read as the same minute twice (t-ha50).
-func (a *App) startAfterDueErr(t *core.Task) *core.Error {
-	remedy := "`--start` has to be the earlier of the two, or the same instant"
+func (a *App) startAfterDueErr(say naming, t *core.Task) *core.Error {
+	remedy := fmt.Sprintf("`%s` has to be the earlier of the two, or the same instant", say.of(startField.name))
 	if t.ID != "" {
 		remedy = fmt.Sprintf("write the two dates at once: `furrow set %s --start <date> --due <date>`", t.ID)
 	}

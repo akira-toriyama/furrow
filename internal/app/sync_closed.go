@@ -630,9 +630,9 @@ func closeRemedy(top string, ds []closeDispute, read, pullOnly bool) string {
 		case len(d.Carriers) == 0:
 			redo[i] = fmt.Sprintf("upstream links no occurrence to %s that still repeats, so there is no task to redo the work on", d.ID)
 		case len(d.Carriers) == 1:
-			redo[i] = fmt.Sprintf("redo the work on %s, the live task that carries %s's series upstream", d.Carriers[0], d.ID)
+			redo[i] = fmt.Sprintf("redo the work on %s, the open task that carries %s's series upstream", d.Carriers[0], d.ID)
 		default:
-			redo[i] = fmt.Sprintf("redo the work on %s, the live tasks that carry %s's series upstream", strings.Join(d.Carriers, ", "), d.ID)
+			redo[i] = fmt.Sprintf("redo the work on %s, the open tasks that carry %s's series upstream", strings.Join(d.Carriers, ", "), d.ID)
 		}
 	}
 	steps = append(steps, strings.Join(redo, ", and "))

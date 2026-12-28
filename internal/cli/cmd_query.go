@@ -113,8 +113,9 @@ func newLsCmd() *cobra.Command {
 			"or id.\n" +
 			"\n" +
 			"A query furrow cannot read is exit 2 (the query-… kinds), never an empty list,\n" +
-			"and so is a value that names no lane, repo, epic or task. A label: or an id:\n" +
-			"that matches nothing is an empty list.\n" +
+			"and so is a value that names no lane, repo, epic or task, and a qualifier\n" +
+			"without its colon (lane=ready, value>=3). A label: or an id: that matches\n" +
+			"nothing is an empty list.\n" +
 			"\n" +
 			"--archived lists the archive INSTEAD of the board. A graph term reads the deps\n" +
 			"of the store that is read, so a chain ends at a dep in the other store. An id\n" +
@@ -167,7 +168,7 @@ func newLsCmd() *cobra.Command {
 					return err
 				}
 				hintUnmatchedIDs(a, o)
-				hintLsHidden(o, a.List)
+				hintLsHidden(cmd, o, a.List)
 				hintCapped(len(groups), f.limit, "groups", func() (int, error) {
 					u := o
 					u.Limit = 0
@@ -184,7 +185,7 @@ func newLsCmd() *cobra.Command {
 				return err
 			}
 			hintUnmatchedIDs(a, o)
-			hintLsHidden(o, a.List)
+			hintLsHidden(cmd, o, a.List)
 			hintCapped(len(items), f.limit, "", func() (int, error) {
 				u := o
 				u.Limit = 0
@@ -290,8 +291,9 @@ func newShowCmd() *cobra.Command {
 			"\n" +
 			"Deps: `deps: N/M` counts the deps in the done lane, and `[?]` marks an id that\n" +
 			"the store does not hold. `blocks:` lists the tasks that wait on this one, each\n" +
-			"with what this task's close does to it: `← unblocks on this close`, or `← N\n" +
-			"other open deps`. A parked or closed one has no note.\n" +
+			"with what this task's close does to it: `← unblocks on this close`, `← N other\n" +
+			"open deps` or, once this one is done, `← unblocked`. A parked or closed one\n" +
+			"has no note.\n" +
 			"\n" +
 			"--json is the task's `ls` row plus `blocks`, `body` and `handed_on_to`; `furrow\n" +
 			"schema show` has the keys. `deps` and `blocks` hold ids, and `furrow ls\n" +
@@ -375,7 +377,8 @@ func showManyHint(ids []string) string {
 // showOneID is `show`'s arity check. cobra.ExactArgs would say "accepts 1
 // arg(s), received 3" and the usage line; a caller who passed several ids wanted a
 // batch read, so the refusal names the read that takes several, with the
-// caller's own ids in it.
+// caller's own ids in it. No `ls` lists an epic, so an epic among them is named
+// with `epic show`. With no board to ask, every id counts as a task's.
 func showOneID(cmd *cobra.Command, args []string) error {
 	switch len(args) {
 	case 1:
@@ -383,8 +386,24 @@ func showOneID(cmd *cobra.Command, args []string) error {
 	case 0:
 		return core.Validationf("", "show takes one id — `furrow show <id>`")
 	}
-	return core.Validationf("", "show takes one id, got %d — read several tasks with `%s` (rows, no body), or run show once per id",
-		len(args), showManyHint(args))
+	var tasks, epics, reads []string
+	a, err := openApp()
+	for _, ref := range args {
+		if err == nil {
+			if epic, rerr := a.RefTargetsEpic(ref); rerr == nil && epic {
+				epics = append(epics, "`furrow epic show "+core.ShellQuote(ref)+"`")
+				continue
+			}
+		}
+		tasks = append(tasks, ref)
+	}
+	if len(tasks) > 0 {
+		reads = append(reads, "several tasks with `"+showManyHint(tasks)+"` (rows, no body)")
+	}
+	if len(epics) > 0 {
+		reads = append(reads, "an epic with "+strings.Join(epics, ", "))
+	}
+	return core.Validationf("", "show takes one id, got %d — read %s, or run show once per id", len(args), strings.Join(reads, ", and "))
 }
 
 func newNextCmd() *cobra.Command {
@@ -468,12 +487,7 @@ func newNextCmd() *cobra.Command {
 			if o.Epic != "" {
 				hintHiddenByRepo(cmd, a, o)
 			} else {
-				// A draft handed to this read's repo (an assignee repo and no
-				// repos) is in the read, not hidden by its scope.
-				hintHiddenDrafts(o, func(d app.QueryOpts) ([]core.Task, error) {
-					drafts, err := a.Next(d)
-					return slices.DeleteFunc(drafts, func(t core.Task) bool { return o.AssignedHere(&t) }), err
-				}, lsDraftsRemedy)
+				hintNextDrafts(cmd, a, o)
 			}
 			hintCapped(len(tasks), f.limit, "", func() (int, error) {
 				u := o
@@ -534,9 +548,22 @@ func terminalNextLanes(a *app.App, lanes []string) error {
 
 // addStaleDaysFlag registers --stale-days, the per-call override of
 // [revisit].stale_days that brief and revisit share — one registrar, so the
-// two usages and the fallback rule (staleDaysOr) cannot drift apart.
+// two usages, the fallback rule (staleDaysOr) and the refusal of a negative
+// window, which was read as 0, cannot drift apart.
 func addStaleDaysFlag(cmd *cobra.Command, p *int) {
 	cmd.Flags().IntVar(p, "stale-days", 0, "days without an update before a task is stale (default: [revisit].stale_days; 0 = never)")
+	prev := cmd.PreRunE
+	cmd.PreRunE = func(c *cobra.Command, args []string) error {
+		if prev != nil {
+			if err := prev(c, args); err != nil {
+				return err
+			}
+		}
+		if *p < 0 {
+			return core.Validationf("", "--stale-days %d: a number of days cannot be negative (0 = never)", *p)
+		}
+		return nil
+	}
 }
 
 // staleDaysOr is the window --stale-days asked for, else the board's
@@ -590,7 +617,8 @@ func newBriefCmd() *cobra.Command {
 			"  lint          the errors `furrow lint` finds, when there are any.\n" +
 			"\n" +
 			"Under -e every section holds that epic alone, but for `drafts` and `lint`.\n" +
-			"Stderr counts what next left out, as on `furrow next`.",
+			"Stderr counts what next left out, as on `furrow next`, but what the active-epic\n" +
+			"scope hid only when next is empty.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
@@ -622,7 +650,7 @@ func newBriefCmd() *cobra.Command {
 			}
 			printBrief(a, b, scope)
 			// next's own notes, in its order, for what no section says.
-			noteHiddenByRepo(cmd, o, b.HiddenByRepo)
+			noteHiddenByRepo(cmd, a, o, b.HiddenByRepo)
 			noteHiddenByFocus(cmd, focusHidden(b.NextHiddenByFocus))
 			noteOutsideNextLanes(cmd, a, b.NextOutside, b.NextOutsideStartAhead)
 			noteHeldByStart(cmd, b.NextHeldByStart)
@@ -767,7 +795,7 @@ func newStatsCmd() *cobra.Command {
 			"\n" +
 			"  furrow stats\n" +
 			"  furrow stats --all-repos --json   # every label and repo in use\n" +
-			"  furrow stats -q is:stale          # where the stale work sits\n" +
+			"  furrow stats -q 'is:stale is:open'   # where the stale work sits\n" +
 			"  furrow stats --all-repos --since 2026-08-02 --json   # what was closed since\n" +
 			"\n" +
 			readScope + "\n" +

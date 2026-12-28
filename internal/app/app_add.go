@@ -4,6 +4,9 @@
 package app
 
 import (
+	"fmt"
+	"strings"
+
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
@@ -192,8 +195,8 @@ func (a *App) uniqueIDExcluding(idx *core.Index, reserved map[string]bool) (stri
 // focus, disclosed by the CLI and reversed with `set --clear-epic`).
 // Exactly-one is the rule: zero actives means no focus to inherit, and two or
 // more would make furrow GUESS which focus the capture belongs to, which it
-// never does. Errors resolve to none (capture must not fail on a broken epic
-// shard; the task just lands unfiled).
+// never does (noteSeveralEpics says so). Errors resolve to none (capture must
+// not fail on a broken epic shard; the task just lands unfiled).
 //
 // With a scope repo the epic is the one USING it — the slot
 // (core.EpicRepos.Slot), next's own scope, so a task filed by this rule is in
@@ -237,6 +240,7 @@ func (a *App) inheritableEpic(idx *core.Index) inheritedEpic {
 	case len(using) == 0 && len(active) == 1 && len(repos[active[0]].Slot) == 0:
 		in.id = active[0]
 	default:
+		in.several = using
 		return in // none, or several — never guess between focuses
 	}
 	if r := repos[in.id]; len(r.Slot) == 0 {
@@ -246,10 +250,12 @@ func (a *App) inheritableEpic(idx *core.Index) inheritedEpic {
 }
 
 // inheritedEpic is the epic a plain add files under ("" = none), and the repos
-// a task must name one of to be filed there (empty = any task is).
+// a task must name one of to be filed there (empty = any task is). several is the
+// epics that kept it from being one: more than one is active and uses the scope.
 type inheritedEpic struct {
-	id   string
-	only []string
+	id      string
+	only    []string
+	several []string
 }
 
 // of is the epic a task of repos inherits, "" when it inherits none.
@@ -258,6 +264,19 @@ func (in inheritedEpic) of(repos []string) string {
 		return ""
 	}
 	return in.id
+}
+
+// noteSeveralEpics says, once for a write, that n of its tasks are in no epic
+// because several active ones use the scope repo. With one such epic the add
+// files there and says so, so a missing note was the only sign that this one had
+// not, and the board's default limit lets two epics use one repo.
+func (a *App) noteSeveralEpics(idx *core.Index, several []string, n int) {
+	which := fmt.Sprintf("%d epics are active", len(several))
+	if a.AutoFilter && a.DefaultRepo != "" {
+		which = fmt.Sprintf("%d active epics use %s", len(several), a.DefaultRepo)
+	}
+	a.noteWrite(idx, "%d task(s) in no epic: %s (%s), and furrow does not choose — name one with -e <epic>, or none with --unfiled; `furrow set <id> -e <epic>` files a task now",
+		n, which, strings.Join(several, ", "))
 }
 
 // placeAdd decides where a new task belongs and who works it, from the repos

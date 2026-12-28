@@ -385,8 +385,8 @@ func TestMissOnTheOtherEntitysIdNamesItsCommands(t *testing.T) {
 	}
 	task = addTask(t, "another", "-e", boxOne)
 
-	// A plain miss on either side, and a `-e` that names a task (the task
-	// commands are no remedy for filing under an epic), keep their message.
+	// A plain miss on either side keeps its message. A `-e` that names a task
+	// says so and names no command: none of the task's files under an epic.
 	for _, c := range []struct {
 		args []string
 		want string
@@ -394,10 +394,10 @@ func TestMissOnTheOtherEntitysIdNamesItsCommands(t *testing.T) {
 		{[]string{"set", "t-nope0", "--add-label", "q"}, "task not found: t-nope0"},
 		{[]string{"set", "e-nope0", "--add-label", "q"}, "task not found: e-nope0"},
 		{[]string{"epic", "show", "t-nope0"}, "unknown epic \"t-nope0\""},
-		{[]string{"add", "x", "-e", task}, "unknown epic \"" + task + "\""},
+		{[]string{"add", "x", "-e", task}, "unknown epic \"" + task + "\" (it is a task)"},
 	} {
 		if fe, _ := runErr(t, c.args...); fe == nil || fe.Msg != c.want {
-			t.Errorf("%q = %+v; want the plain miss %q", c.args, fe, c.want)
+			t.Errorf("%q = %+v; want the miss %q", c.args, fe, c.want)
 		}
 	}
 }

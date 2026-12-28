@@ -31,15 +31,17 @@ const DirectiveKeyword = "SetLane-task"
 // the first token verbatim (a body-file URL or a bare id); ID is the task id
 // pulled out of it; Lane is the optional merge-target lane (empty = annotate
 // only, the GTD "just referenced" case). Unreadable marks a line that has a
-// directive's shape and is not one (directiveShape); it carries Raw alone. So
-// does a line in a code block or a comment, whose In says which: it is not a
-// directive whatever it says.
+// directive's shape and is not one (directiveShape); it carries Raw alone, and
+// Words when its fault is more words than a task and a lane. So does a line in a
+// code block or a comment, whose In says which: it is not a directive whatever it
+// says.
 type directive struct {
 	Link       string
 	ID         string
 	Lane       string
 	Raw        string
 	Unreadable bool
+	Words      []string    // what follows the colon, when it is too much
 	Line       int         // 1-based
 	In         core.Region // "" outside code and comments
 	OpenedAt   int         // the line that opens In when nothing closes it, else 0
@@ -50,8 +52,10 @@ var (
 	// first word that starts with `Set` and contains `-task`, then a colon
 	// (tolerant of leading markdown list/quote markers, case-insensitive). It
 	// captures the word, the blanks before the colon and the rest. Only the
-	// word DirectiveKeyword with the colon directly after it and a task named
-	// IS a directive; every other match is reported, not skipped. A misspelt
+	// word DirectiveKeyword with the colon directly after it, a task named and
+	// at most a lane after that IS a directive; every other match is reported,
+	// not skipped. The words after the lane used to be dropped, so
+	// `SetLane-task: <id> done but not yet` closed the task. A misspelt
 	// keyword used to match nothing at all, so the apply said "no directives
 	// found", exited 0, and the PR merged with its task left where it was.
 	directiveShape = regexp.MustCompile(`(?i)^[ \t>*-]*(Set[^\s:]*-task[^\s:]*)([ \t]*):[ \t]*(.*?)[ \t]*$`)
@@ -83,8 +87,13 @@ func parseDirectives(text string) []directive {
 			out = append(out, d)
 			continue
 		}
+		if len(fields) > 2 {
+			d.Unreadable, d.Words = true, fields
+			out = append(out, d)
+			continue
+		}
 		d.Link = fields[0]
-		if len(fields) >= 2 {
+		if len(fields) == 2 {
 			d.Lane = fields[1]
 		}
 		if sm := idFromLink.FindStringSubmatch(fields[0]); sm != nil {
@@ -288,6 +297,8 @@ func (a *App) applyDirectives(text, ref string, mode ApplyMode, openLane string)
 				region, closer = "HTML comment", "`-->`"
 			}
 			fail(&out, core.Validationf("", "line %d, %q, was not read and moved no task: it is inside the %s that starts on line %d and never ends — add the %s, or move the footer above line %d", d.Line, d.Raw, region, d.OpenedAt, closer, d.OpenedAt))
+		case len(d.Words) > 0:
+			fail(&out, a.extraWordsErr(d))
 		case d.Unreadable:
 			fail(&out, core.Validationf("", "%q is not a directive and moved no task: a directive is `%s: <body URL or id> [<lane>]`", d.Raw, DirectiveKeyword))
 		case i < 0:
@@ -308,6 +319,19 @@ func (a *App) applyDirectives(text, ref string, mode ApplyMode, openLane string)
 		res.Outcomes = append(res.Outcomes, out)
 	}
 	return res, nil
+}
+
+// extraWordsErr refuses a directive line that goes on after its lane, or whose
+// lane is several words. Where the first of them is a lane, the line it would be
+// without the rest is spelled out. Elsewhere the first word may name no task.
+func (a *App) extraWordsErr(d directive) *core.Error {
+	task, lane, rest := d.Words[0], d.Words[1], d.Words[2:]
+	if a.Cfg.IsLane(lane) {
+		return core.Validationf("", "%q is not a directive and moved no task: %q comes after the lane — write `%s: %s %s`, and the rest on a line of its own",
+			d.Raw, strings.Join(rest, " "), DirectiveKeyword, task, lane)
+	}
+	return core.Validationf("", "%q is not a directive and moved no task: %q is not one word, as the lane has to be — a directive is `%s: <body URL or id> [<lane>]`, and the rest goes on a line of its own",
+		d.Raw, strings.Join(d.Words[1:], " "), DirectiveKeyword)
 }
 
 // applyOne performs the lane move (if any) and body annotation for a single

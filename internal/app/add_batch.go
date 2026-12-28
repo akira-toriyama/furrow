@@ -95,7 +95,7 @@ func (a *App) AddBatch(specs []BatchSpec) ([]core.Task, []string, error) {
 			default:
 				id, ok := idOfKey(d)
 				if !ok {
-					return nil, nil, specErr(batchSource, i, &s.AddSpec, core.Validationf("", "dependency %q is neither an existing task id nor a key in this batch", d))
+					return nil, nil, specErr(batchSource, i, &s.AddSpec, a.depMissErr("", d, "is neither an existing task id nor a key in this batch"))
 				}
 				if id == ids[i] {
 					return nil, nil, specErr(batchSource, i, &s.AddSpec, core.Validationf("", "a task cannot depend on itself (key %q)", d))

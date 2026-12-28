@@ -148,6 +148,18 @@ func readBefores(a *app.App, ids []string) map[string]*core.Task {
 	return befores
 }
 
+// laneVerb is the word of a lane write's line: verb, or `noted` for a task that
+// was in the lane already and got the --note alone. The line said "moved" there
+// too, so two sessions that start one task with a note both read it.
+func laneVerb(a *app.App, verb string) func(*core.Task) string {
+	return func(t *core.Task) string {
+		if a.OnlyNoted(t) {
+			return "noted"
+		}
+		return verb
+	}
+}
+
 // emitMutationManyTagged is emitMutationManyWith with a per-task row tag on the
 // HUMAN line: what the write just made of a field the reader asked to change,
 // so a `set --due`/`--due-shift` echoes the instant it bound (in the board's
@@ -158,6 +170,12 @@ func readBefores(a *app.App, ids []string) map[string]*core.Task {
 // already made (readBefores) for its own use; nil reads one here when the
 // envelope needs it.
 func emitMutationManyTagged(a *app.App, verb string, ids []string, befores map[string]*core.Task, mutate func() ([]*core.Task, error), annotate func(after *core.Task) map[string]any, tag func(*core.Task) string) error {
+	return emitMutationMany(a, func(*core.Task) string { return verb }, ids, befores, mutate, annotate, tag)
+}
+
+// emitMutationMany is the one implementation of the batch report. verb words the
+// human line of a task the write changed.
+func emitMutationMany(a *app.App, verb func(*core.Task) string, ids []string, befores map[string]*core.Task, mutate func() ([]*core.Task, error), annotate func(after *core.Task) map[string]any, tag func(*core.Task) string) error {
 	if befores == nil {
 		befores = map[string]*core.Task{}
 		if jsonMode() {
@@ -194,7 +212,7 @@ func emitMutationManyTagged(a *app.App, verb string, ids []string, befores map[s
 		return nil
 	}
 	for _, t := range after {
-		did := verb
+		did := verb(t)
 		if a.Unchanged(t) {
 			// JSON says it with an empty `changed`. The line has to as well: two
 			// sessions that start one task both read "moved" (t-x193).
@@ -276,6 +294,34 @@ func noteFlagText(cmd *cobra.Command, raw string) (string, error) {
 	return *p, nil
 }
 
+// emitLanePreview is emitSelectionPreview for a write to lane. When the write
+// carries a note, the count line says which of the tasks get that alone: the ones
+// --yes reports as `noted` (laneVerb).
+func emitLanePreview(a *app.App, action, lane string, tasks []core.Task, w app.Write, note bool) error {
+	there := 0
+	for i := range tasks {
+		if tasks[i].Lane == lane {
+			there++
+		}
+	}
+	if !note || there == 0 {
+		return emitSelectionPreview(a, action, tasks, w)
+	}
+	pv, err := a.PreviewWrite(w, taskIDs(tasks))
+	if err != nil {
+		return err
+	}
+	switch {
+	case len(pv.Refusals) > 0: // nothing is written, a note included
+	case there == len(tasks):
+		action = "note"
+	default:
+		action += fmt.Sprintf(", and only note the %d in %s already:", there, lane)
+	}
+	emitWritePreview(a, action, tasks, pv)
+	return nil
+}
+
 func newDoneCmd() *cobra.Command {
 	var note string
 	var sel writeSelector
@@ -290,8 +336,9 @@ func newDoneCmd() *cobra.Command {
 			"  furrow done -q 'label:spike lane:waiting'        # a preview\n" +
 			"  furrow done -q 'label:spike lane:waiting' --yes  # closes them\n\n" +
 			"The write is all-or-nothing: an unknown id closes nothing (exit 1,\n" +
-			"details.missing). A task that was closed already reads `unchanged <id>`.\n" +
-			"`furrow move <id> <lane>` reopens a task, which clears `closed`.\n\n" +
+			"details.missing). A task that was closed already reads `unchanged <id>`, or\n" +
+			"`noted <id>` with --note. `furrow move <id> <lane>` reopens a task, which clears\n" +
+			"`closed`.\n\n" +
 			"furrow does not judge whether the work is done: an unticked checklist item\n" +
 			"neither blocks nor warns. Read the completion condition in the body first\n" +
 			"(`furrow show <id>`). Work that was called off closes the same way, so say so\n" +
@@ -299,16 +346,18 @@ func newDoneCmd() *cobra.Command {
 			"[epic].dropped_task_lanes (bin) to take it out of its epic's N/M.\n\n" +
 			"The tasks that this leaves with no open dep are listed under `unblocked: <n>`,\n" +
 			"with the `furrow move` that queues the ones `furrow next` does not read yet.\n" +
-			"furrow moves none of them itself.\n\n" +
+			"furrow moves none of them itself. A task in a terminal lane is not listed: one\n" +
+			"in `waiting` is in `furrow revisit`, as dep-done.\n\n" +
 			"--json is an array of {before, after, changed}, one per task, also for one id.\n" +
 			"Beside those keys, each only when there is one: `appended` (the note),\n" +
 			"`unblocked` [{id, title, lane}] and `repeat_report`.\n\n" +
 			selectionHelp + "\n\n" +
 			"A refused preview adds `refused` [id] and `refusals` [{ids, kind, message}].\n" +
 			"Any other may have `moves` [{id, title, lane, start_move, due_move}], the\n" +
-			"dates the write would change as {from, to} or null. It may also have `series`,\n" +
-			"one {id, will_repeat: true} or {id, will_complete: true} for each repeating\n" +
-			"task it would close, as the tag on its row says.\n\n" +
+			"dates the write would change as {from, to} or null, but none that it sets anew\n" +
+			"or clears. It may also have `series`, one {id, will_repeat: true} or\n" +
+			"{id, will_complete: true} for each repeating task it would close, as the tag on\n" +
+			"its row says.\n\n" +
 			"A repeating task: its close writes the next occurrence in the same write and\n" +
 			"hands the rule on to it, so closing the old task again creates nothing. The\n" +
 			"occurrence starts in the default lane with a copy of the body, the checklist\n" +
@@ -359,7 +408,7 @@ func newDoneCmd() *cobra.Command {
 					return err
 				}
 				if !sel.yes {
-					return emitSelectionPreview(a, "close", tasks, app.DoneWrite(notePtr))
+					return emitLanePreview(a, "close", a.Cfg.DoneLane, tasks, app.DoneWrite(notePtr), notePtr != nil)
 				}
 				if len(tasks) == 0 {
 					emitEmptySelection()
@@ -367,12 +416,12 @@ func newDoneCmd() *cobra.Command {
 				}
 				args = taskIDs(tasks)
 			}
-			if err := emitMutationManyWith(a, "done", args, func() ([]*core.Task, error) {
+			if err := emitMutationMany(a, laneVerb(a, "done"), args, nil, func() ([]*core.Task, error) {
 				res, err := a.Do(app.DoneWrite(notePtr), args)
 				rs.collect(res)
 				after = res.Tasks
 				return res.Tasks, err
-			}, annotate); err != nil {
+			}, annotate, nil); err != nil {
 				return err
 			}
 			rs.print(a, after)
@@ -398,8 +447,8 @@ func newMoveCmd() *cobra.Command {
 			"  furrow move -q 'lane:inbox no:value' icebox --yes  # moves them\n\n" +
 			"The write is all-or-nothing: an unknown id moves nothing (exit 1,\n" +
 			"details.missing), and an unknown lane is exit 2, the lanes in candidates. A\n" +
-			"task that is in <lane> already reads `unchanged <id>`: when you meant to start\n" +
-			"it, another session may have.\n\n" +
+			"task that is in <lane> already reads `unchanged <id>`, or `noted <id>` with\n" +
+			"--note: when you meant to start it, another session may have.\n\n" +
 			"Into the done lane a move is a close: `furrow done --help` says what that\n" +
 			"does. Out of it, a reopen, it clears `closed`.\n\n" +
 			"A task that waits on an open dep does not go to a lane `furrow next` reads\n" +
@@ -461,7 +510,7 @@ func newMoveCmd() *cobra.Command {
 					return err
 				}
 				if !sel.yes {
-					return emitSelectionPreview(a, "move to "+lane, tasks, app.MoveWrite(lane, notePtr))
+					return emitLanePreview(a, "move to "+lane, lane, tasks, app.MoveWrite(lane, notePtr), notePtr != nil)
 				}
 				if len(tasks) == 0 {
 					emitEmptySelection()
@@ -469,12 +518,12 @@ func newMoveCmd() *cobra.Command {
 				}
 				ids = taskIDs(tasks)
 			}
-			if err := emitMutationManyWith(a, "moved", ids, func() ([]*core.Task, error) {
+			if err := emitMutationMany(a, laneVerb(a, "moved"), ids, nil, func() ([]*core.Task, error) {
 				res, err := a.Do(app.MoveWrite(lane, notePtr), ids)
 				rs.collect(res)
 				after = res.Tasks
 				return res.Tasks, err
-			}, annotate); err != nil {
+			}, annotate, nil); err != nil {
 				return err
 			}
 			rs.print(a, after)
