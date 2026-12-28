@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2/unstable"
@@ -60,19 +61,39 @@ func keyLines(data []byte) map[string]int {
 // the nearest table above it that it does — the one an unset key belongs in,
 // or the inline table that holds the key. With neither, the warning goes as it
 // is.
+//
+// The key is the longest name of the document that w opens with, not w up to its
+// first space: a [meta."my key"] has one in its name.
 func located(path string, lines map[string]int, w string) string {
-	key, _, _ := strings.Cut(w, " ")
-	for name := key; name != ""; {
-		if n, ok := lines[name]; ok {
-			return fmt.Sprintf("%s:%d: %s", path, n, w)
-		}
-		i := strings.LastIndexByte(name, '.')
-		if i < 0 {
-			break
-		}
-		name = name[:i]
+	key := w
+	if name, ok := undefinableMetaKey(w); ok {
+		key = "meta." + name
 	}
-	return w
+	found := ""
+	for name := range lines {
+		if rest, ok := strings.CutPrefix(key, name); ok && len(name) > len(found) && (rest == "" || rest[0] == ' ' || rest[0] == '.') {
+			found = name
+		}
+	}
+	if found == "" {
+		return w
+	}
+	return fmt.Sprintf("%s:%d: %s", path, lines[found], w)
+}
+
+// undefinableMetaKey is the name in a warning of metaKeys that opens with no
+// dotted key, `meta key "a.b" …`.
+func undefinableMetaKey(w string) (string, bool) {
+	rest, ok := strings.CutPrefix(w, "meta key ")
+	if !ok {
+		return "", false
+	}
+	quoted, err := strconv.QuotedPrefix(rest)
+	if err != nil {
+		return "", false
+	}
+	name, err := strconv.Unquote(quoted)
+	return name, err == nil
 }
 
 // Located is w as Load words its own warnings, with the line in data, the file
@@ -80,4 +101,18 @@ func located(path string, lines map[string]int, w string) string {
 // value Load keeps as written (default_repo).
 func Located(data []byte, path, w string) string {
 	return located(path, keyLines(data), w)
+}
+
+// EmptyLine is what to write by hand for `config set <key> ""`, which writes no
+// empty value: the line that leaves the key empty, and the header of the table it
+// belongs in, "" for the top of the document. k and name are ResolveKey's.
+func EmptyLine(k Key, name string) (line, header string) {
+	var empty any = ""
+	if k.Kind == KindStringSlice {
+		empty = []string{}
+	}
+	if k.Section != "" {
+		header = "[" + renderHeader(k.Section) + "]"
+	}
+	return renderKey(name) + " = " + RenderTOMLValue(empty), header
 }

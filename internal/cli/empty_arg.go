@@ -39,18 +39,12 @@ func refuseEmptyArgs(cmd *cobra.Command) {
 	}
 }
 
-// emptyArgValues are the arguments, by command path and name, where an empty
-// string is a value: `config set <key> ""` writes it (a string key left
-// empty).
-var emptyArgValues = map[string]string{"config set": "value"}
-
 // emptyArg refuses the first argument that is empty or white space alone, as
 // givenValue does a flag's.
 func emptyArg(c *cobra.Command, args []string) error {
 	names := argNames(c.Use, len(args))
-	_, path := topLevel(c)
 	for i, arg := range args {
-		if strings.TrimFunc(arg, unicode.IsSpace) != "" || names[i] != "" && emptyArgValues[path] == names[i] {
+		if !blank(arg) {
 			continue
 		}
 		which := "argument " + strconv.Itoa(i+1)
@@ -61,6 +55,9 @@ func emptyArg(c *cobra.Command, args []string) error {
 	}
 	return nil
 }
+
+// blank reports whether arg is empty or white space alone.
+func blank(arg string) bool { return strings.TrimFunc(arg, unicode.IsSpace) == "" }
 
 // argToken is one argument of a usage line: <id>, [text], [<id>...], <lane>.
 var argToken = regexp.MustCompile(`^\[?<?([a-z][a-z-]*)>?(\.\.\.)?\]?$`)

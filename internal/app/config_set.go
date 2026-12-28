@@ -52,6 +52,10 @@ type ConfigEdit struct {
 // instead (symlink-escape) with nothing read or written. The user-level config
 // is written through its link (ConfigSetUser).
 //
+// An empty value is refused for every key, also where a read honors one: it is
+// what an unset variable leaves, and for most keys it silently put the default
+// back. The refusal has the line to write by hand (emptyConfigValueErr).
+//
 // It writes config.toml and never a shard. A due.timezone change therefore
 // re-reads every stored date in another calendar, and the edit lists the series
 // whose bare dates that moves (ConfigEdit.RepeatWarnings) instead of rewriting
@@ -95,12 +99,16 @@ func (a *App) ConfigSetBoard(dotted, value string) (*ConfigEdit, error) {
 	if err := guardConfigRegression(path, data, []byte(baseline), []byte(res.Doc), boardWarnings); err != nil {
 		return nil, err
 	}
+	if value == "" {
+		line, table := config.EmptyLine(k, name)
+		return nil, emptyConfigValueErr(dotted, line, table, path)
+	}
 	// Read before the write, while this App still holds the calendar the board
 	// was read under.
-	var warns, limit []string
+	var warns, notes []string
 	if next, _, err := config.LoadBytes([]byte(res.Doc), path); err == nil {
 		warns = a.calendarChangeWarnings(next)
-		limit = a.limitChangeNotes(next.EpicMaxActivePerRepo)
+		notes = append(a.limitChangeNotes(next.EpicMaxActivePerRepo), a.droppedLaneNotes(next)...)
 	}
 	edit, err := finishConfigEdit(path, dotted, typed, res, func(doc []byte) error {
 		return fsstore.WriteFileIn(a.Dir, boardConfigFile, doc)
@@ -109,10 +117,22 @@ func (a *App) ConfigSetBoard(dotted, value string) (*ConfigEdit, error) {
 		return nil, err
 	}
 	edit.RepeatWarnings = warns
-	for _, n := range limit {
+	for _, n := range notes {
 		a.note("%s", n)
 	}
 	return edit, nil
+}
+
+// emptyConfigValueErr is the answer to `config set <key> ""` where the file may
+// say it: line is what to write, table the header it goes under ("" for the top
+// of the file). Where a read would ignore the empty value, guardConfigRegression
+// or ParseCLIValue has refused it before.
+func emptyConfigValueErr(dotted, line, table, path string) error {
+	where := "at the top of " + path
+	if table != "" {
+		where = "under " + table + " in " + path
+	}
+	return core.Validationf("config", "%s: the value is empty, and nothing was written; pass a value — to leave the key empty, make its line `%s`, %s", dotted, line, where)
 }
 
 // limitChangeNotes is what a config write that changes
@@ -198,6 +218,10 @@ func ConfigSetUser(boardRef, dotted, value string) (*ConfigEdit, error) {
 	baseline := config.UnsetInArrayTable(string(data), "board", idx)(name)
 	if err := guardConfigRegression(path, data, []byte(baseline), []byte(res.Doc), userWarnings); err != nil {
 		return nil, err
+	}
+	if value == "" { // refused for every key, as ConfigSetBoard does
+		line, _ := config.EmptyLine(k, name)
+		return nil, emptyConfigValueErr(dotted, line, "the [[board]] of its entry", path)
 	}
 	// Through the link a dotfiles setup keeps it as (WriteFileAtomic).
 	return finishConfigEdit(path, dotted, typed, res, func(doc []byte) error {

@@ -297,7 +297,7 @@ func TestCLIRevisitReadsWatchLanesFromConfig(t *testing.T) {
 		return listed, briefLine
 	}
 
-	mustRun(t, "config", "set", "revisit.watch_lanes", "")
+	leaveKeyEmpty(t, "revisit.watch_lanes")
 	if listed, line := surfaces(); listed || !strings.HasPrefix(line, "revisit: 0 stale") {
 		t.Errorf("with no lane watched the waiting task must stay out: listed=%v, brief %q", listed, line)
 	}
