@@ -9,7 +9,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
@@ -63,10 +62,11 @@ func hasStashed(ctx context.Context, r *gitrepo.Repo, commit string) bool {
 	if len(left) == 0 {
 		return true
 	}
-	unmerged := r.ConflictedPaths(ctx)
+	// The index's own list: a diff's (ConflictedPaths) quotes some names.
+	unmerged := r.UnmergedSides(ctx)
 	paths := make([]string, len(left))
 	for i, f := range left {
-		if f.Stashed == nil || slices.Contains(unmerged, f.Path) {
+		if _, open := unmerged[f.Path]; open || f.Stashed == nil {
 			return false
 		}
 		paths[i] = f.Path

@@ -226,8 +226,9 @@ type StashedFile struct {
 }
 
 // StashUnmatched lists the files of the stash entry commit whose content there
-// this checkout has nowhere as it is: not in the working tree, nor in a commit
-// HEAD has got since. A version that was staged alone is asked of the index and
+// this checkout has nowhere as it is: not in the working tree, nor from a
+// commit HEAD has got since that made the entry's change to the file
+// (madeChange). A version that was staged alone is asked of the index and
 // those commits. Such a change may be here all the same, merged with another,
 // which the caller can tell from Base and Stashed; a removal that is not here,
 // or a changed mode, comes with Stashed nil. Sorted by path.
@@ -268,7 +269,10 @@ func (r *Repo) StashUnmatched(ctx context.Context, commit string) ([]StashedFile
 			ch := look.changes[p]
 			if ch.Mode {
 				ch.New = ""
-			} else if ch.New != "" && r.gotBlob(ctx, base+"..HEAD", p, ch.New) {
+			} else if ch.New != "" && r.madeChange(ctx, base+"..HEAD", p, ch) && !r.madeChange(ctx, "HEAD.."+base, p, ch) {
+				// Unless a commit the entry was stashed on, one HEAD lacks, made
+				// it too: a rebase has made that commit again, and the entry
+				// does over what a later commit of the branch took back.
 				continue
 			}
 			left, blobs = append(left, StashedFile{Path: p}), append(blobs, side{ch.Old, ch.New})
@@ -286,21 +290,27 @@ func (r *Repo) StashUnmatched(ctx context.Context, commit string) ([]StashedFile
 	return left, nil
 }
 
-// gotBlob reports whether one of the commits revs names put blob at path. A
+// madeChange reports whether one of the commits revs names made the change ch
+// to the file at path: took it from the blob ch.Old to the blob ch.New. A
 // failure to tell is a no.
 //
-// --find-object alone also names a commit that took blob away. Where a stash
-// entry reverts a local commit that was rebased since, upstream's edit of the
-// file is such a commit, and the revert is in none.
-func (r *Repo) gotBlob(ctx context.Context, revs, path, blob string) bool {
+// --find-object alone also names a commit that took the blob away, and one
+// that put it there in place of another. Where a stash entry takes back a
+// local commit that was rebased since, upstream's edit of the file is the
+// first. The second is an older commit that had written the same text: one of
+// the branch's, rebased with it, or one of upstream's that put the text back.
+// The entry's change is in none of them.
+func (r *Repo) madeChange(ctx context.Context, revs, path string, ch treeChange) bool {
 	out, _, err := runGit(ctx, r.git, r.top, "--literal-pathspecs", "log", "--format=", "--raw", "--no-abbrev", "--no-renames",
-		"--find-object="+blob, revs, "--", path)
+		"--find-object="+ch.New, revs, "--", path)
 	if err != nil {
 		return false
 	}
-	// ":<mode> <mode> <blob before> <blob after> <status>", TAB, "<path>".
+	// ":<mode> <mode> <blob before> <blob after> <status>", TAB, "<path>", and
+	// zeros for the blob of no file.
 	for line := range strings.Lines(out) {
-		if f := strings.Fields(line); len(f) > 4 && f[3] == blob {
+		f := strings.Fields(line)
+		if len(f) > 4 && f[3] == ch.New && (f[2] == ch.Old || ch.Old == "" && strings.Trim(f[2], "0") == "") {
 			return true
 		}
 	}
