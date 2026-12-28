@@ -7,6 +7,12 @@ import (
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
+// lintErrorsOf is the lint half of what the App's writes did.
+func lintErrorsOf(a *App) ([]core.Problem, error) {
+	f, err := a.WriteFindings()
+	return f.LintErrors, err
+}
+
 // plantDeps writes deps straight to the store, the way a merge of two
 // half-edges lands a cycle the write path would refuse — and without going
 // through saveIndex, so the App's "before" is still unset.
@@ -30,7 +36,7 @@ func plantDeps(t *testing.T, a *App, deps map[string][]string) {
 // every task in it. Cutting one edge of the knot A↔B↔C leaves B↔C — a region
 // now filed under B, which was in the cycle all along: not a new error. A task
 // newly drawn into a cycle is.
-func TestNewLintErrorsReadsACycleAsItsWholeRegion(t *testing.T) {
+func TestWriteFindingsReadsACycleAsItsWholeRegion(t *testing.T) {
 	a := newApp()
 	ids := addSorted(t, a, 3)
 	// ids[0] is the smallest, so cutting it out moves the region's filing id —
@@ -41,7 +47,7 @@ func TestNewLintErrorsReadsACycleAsItsWholeRegion(t *testing.T) {
 	if _, err := a.RemoveDep(ids[0], ids[1]); err != nil {
 		t.Fatal(err)
 	}
-	ps, err := a.NewLintErrors()
+	ps, err := lintErrorsOf(a)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +73,7 @@ func TestNewLintErrorsReadsACycleAsItsWholeRegion(t *testing.T) {
 	if err := b.saveIndex(idx); err != nil {
 		t.Fatal(err)
 	}
-	if ps, _ = b.NewLintErrors(); len(ps) != 1 || ps[0].Code != "dep-cycle" {
+	if ps, _ = lintErrorsOf(b); len(ps) != 1 || ps[0].Code != "dep-cycle" {
 		t.Errorf("a task drawn into a cycle is a new error, got %v", ps)
 	}
 }
@@ -75,7 +81,7 @@ func TestNewLintErrorsReadsACycleAsItsWholeRegion(t *testing.T) {
 // A priority tie is the same kind of region: with priority-duplicate promoted
 // to an error, moving the tie's smallest id out leaves the other two tied —
 // filed under a new smallest id, but no new error.
-func TestNewLintErrorsReadsATieAsItsWholeGroup(t *testing.T) {
+func TestWriteFindingsReadsATieAsItsWholeGroup(t *testing.T) {
 	a := newApp()
 	a.Cfg.LintSeverity = map[string]string{"priority-duplicate": core.SevError}
 	ids := addSorted(t, a, 3) // ids[0], the smallest, is the tie's filing id
@@ -97,7 +103,7 @@ func TestNewLintErrorsReadsATieAsItsWholeGroup(t *testing.T) {
 	if err := a.saveIndex(idx); err != nil {
 		t.Fatal(err)
 	}
-	ps, err := a.NewLintErrors()
+	ps, err := lintErrorsOf(a)
 	if err != nil {
 		t.Fatal(err)
 	}

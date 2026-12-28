@@ -71,7 +71,7 @@ func TestRevisitWatchLanes(t *testing.T) {
 		{"a parked lane", "[revisit]\nwatch_lanes = [\"waiting\"]\n", []string{"waiting"}, ""},
 		{"two parked lanes", "[revisit]\nwatch_lanes = [\"waiting\", \"icebox\"]\n", []string{"waiting", "icebox"}, ""},
 		{"explicit empty list is off", "[revisit]\nwatch_lanes = []\n", nil, ""},
-		{"an unknown lane is dropped", "[revisit]\nwatch_lanes = [\"waiting\", \"nope\"]\n", []string{"waiting"}, `revisit.watch_lanes entry "nope" is not a lane`},
+		{"an unknown lane is dropped", "[revisit]\nwatch_lanes = [\"waiting\", \"nope\"]\n", []string{"waiting"}, `revisit.watch_lanes entry "nope" is not in lanes.order`},
 		{"the done lane is dropped", "[revisit]\nwatch_lanes = [\"done\"]\n", nil, `revisit.watch_lanes entry "done" is the done lane`},
 		{"an open lane is dropped", "[revisit]\nwatch_lanes = [\"backlog\"]\n", nil, `revisit.watch_lanes entry "backlog" is not a terminal lane`},
 		{"a custom scheme names its own lanes", custom + "[revisit]\nwatch_lanes = [\"hold\"]\n", []string{"hold"}, ""},

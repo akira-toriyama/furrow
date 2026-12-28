@@ -2,13 +2,9 @@
   "id": "e-k3m9",
   "title": "旅行の準備",
   "goal": "旅行前の準備をして <b>パンフレット</b> を作る",
-  "active": true,
   "labels": [
     "aug",
     "travel"
-  ],
-  "repos": [
-    "akira-toriyama/furrow"
   ],
   "meta": {
     "場所": "北海道",
@@ -21,8 +17,7 @@
     "e-aa01",
     "e-zz10"
   ],
-  "standing": false,
-  "pinned": true,
   "anchor": "2026-08-10",
-  "successor": "e-nx01"
+  "successor": "e-nx01",
+  "lane": "active"
 }

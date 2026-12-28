@@ -98,18 +98,22 @@ func TestAWriteHasNoLOrR(t *testing.T) {
 			if w[0] != "set" {
 				wants = wants[:1] // done and move write no label and no repo
 			}
-			for _, args := range [][]string{
-				append(slices.Clone(w), flag, "bug"),                      // as a selection
-				append(append([]string{w[0], id}, w[1:]...), flag, "bug"), // beside an id
+			besideID := wants
+			if flag == "-r" || flag == "--repo" { // an id needs no selection by repo
+				besideID = append([]string{dropRepoFlag}, wants[1:]...)
+			}
+			for _, c := range []struct{ args, wants []string }{
+				{append(slices.Clone(w), flag, "bug"), wants}, // as a selection
+				{append(append([]string{w[0], id}, w[1:]...), flag, "bug"), besideID},
 			} {
-				fe, _ := runErr(t, args...)
+				fe, _ := runErr(t, c.args...)
 				if fe == nil || exitOf(fe) != 2 || !strings.Contains(fe.Msg, "unknown") {
-					t.Errorf("%v: want exit 2 for an unknown flag, got %+v", args, fe)
+					t.Errorf("%v: want exit 2 for an unknown flag, got %+v", c.args, fe)
 					continue
 				}
-				for _, want := range wants {
+				for _, want := range c.wants {
 					if !strings.Contains(fe.Msg, want) {
-						t.Errorf("%v: the refusal must name %q, got %q", args, want, fe.Msg)
+						t.Errorf("%v: the refusal must name %q, got %q", c.args, want, fe.Msg)
 					}
 				}
 			}
@@ -160,16 +164,17 @@ func TestAllReposOnAWriteNeedsASelection(t *testing.T) {
 			{append(slices.Clone(withID), "--all-repos"), "drop --all-repos"},
 			{append(slices.Clone(withID), "-q", "otter"), "ids and -q name the targets two different ways"},
 			{append(slices.Clone(withID), "--yes"), "--yes confirms a -q selection"},
+			{append(slices.Clone(withID), "--yes=false"), "--yes=false asks for a preview, and explicit ids have none"},
 		} {
 			fe, _ := runErr(t, c.args...)
 			if fe == nil || exitOf(fe) != 2 || !strings.Contains(fe.Msg, c.want) {
 				t.Errorf("%v: want exit 2 naming %q, got %+v", c.args, c.want, fe)
 			}
 		}
-		// The whole board is still one flag away: an empty query matches
-		// every task, and --all-repos lifts the scope it would read under.
-		if got, want := previewIDs(t, append(slices.Clone(w), "-q", "", "--all-repos")...), listedIDs(t, "--all-repos"); !slices.Equal(got, want) {
-			t.Errorf("%s -q '' --all-repos previews %v, want the whole board %v", w[0], got, want)
+		// The query the refusals offer for "every task" leaves none out, a
+		// closed one included, and --all-repos lifts the scope it reads under.
+		if got, want := previewIDs(t, append(slices.Clone(w), "-q", everyTaskQuery, "--all-repos")...), listedIDs(t, "--all", "--all-repos"); !slices.Equal(got, want) {
+			t.Errorf("%s -q %s --all-repos previews %v, want the whole board %v", w[0], everyTaskQuery, got, want)
 		}
 	}
 	if got := listedIDs(t, "--all-repos", "-q", "lane:done,icebox"); len(got) != 0 {

@@ -36,6 +36,65 @@ func holdBoard(t *testing.T, a *App) *dirlock.Lock {
 	return l
 }
 
+// What a refused command read on stdin is kept once per text, out of git's
+// sight, whether the wait ran out or was interrupted. Where it cannot be kept
+// the message says so and names no file.
+func TestLockBoardAfterStdinKeepsStdin(t *testing.T) {
+	shortBoardLockWait(t)
+	a := newFSApp(t)
+	holdBoard(t, a)
+	local := filepath.Join(a.Dir, localDir)
+	interrupted, cancel := context.WithCancel(context.Background())
+	cancel()
+	refuse := func(ctx context.Context, stdin string) *core.Error {
+		t.Helper()
+		_, err := a.LockBoardAfterStdin(ctx, []byte(stdin), func(path string) string { return "rerun < " + path })
+		fe := core.AsError(err)
+		if fe == nil || fe.Kind != core.KindBoardBusy || !fe.Retryable || fe.Code != core.CodeInternal {
+			t.Fatalf("LockBoardAfterStdin behind a holder = %+v, want retryable board-busy (exit 3)", err)
+		}
+		return fe
+	}
+
+	if fe := refuse(context.Background(), ""); len(fe.Candidates) != 0 || !strings.Contains(fe.Msg, "read and wrote nothing") {
+		t.Errorf("with no stdin there is nothing to keep: %+v", fe)
+	}
+	for _, c := range []struct {
+		ctx   context.Context
+		stdin string
+		files int
+	}{
+		{context.Background(), "one", 1},
+		{context.Background(), "one", 1},
+		{interrupted, "two", 2},
+	} {
+		fe := refuse(c.ctx, c.stdin)
+		if len(fe.Candidates) != 1 || !strings.Contains(fe.Msg, "`"+fe.Candidates[0]+"`") {
+			t.Fatalf("the re-run must be in the message and in candidates: %+v", fe)
+		}
+		path := strings.TrimPrefix(fe.Candidates[0], "rerun < ")
+		if got, err := os.ReadFile(path); err != nil || string(got) != c.stdin {
+			t.Errorf("%s holds %q (%v), want %q", path, got, err, c.stdin)
+		}
+		if kept, _ := filepath.Glob(filepath.Join(local, "stdin-*")); len(kept) != c.files {
+			t.Errorf("after %q: %v, want %d file(s)", c.stdin, kept, c.files)
+		}
+	}
+	if ignore, err := os.ReadFile(filepath.Join(local, ".gitignore")); err != nil || string(ignore) != localIgnore {
+		t.Errorf("git must not see the kept files: .gitignore = %q, %v", ignore, err)
+	}
+
+	if err := os.RemoveAll(local); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(local, nil, 0o600); err != nil { // no directory can be made here
+		t.Fatal(err)
+	}
+	if fe := refuse(context.Background(), "three"); len(fe.Candidates) != 0 || !strings.Contains(fe.Msg, "could not be kept") {
+		t.Errorf("the message must say that stdin is lost: %+v", fe)
+	}
+}
+
 func TestLockBoardIsBoardBusyBehindAnotherHolder(t *testing.T) {
 	shortBoardLockWait(t)
 	a := newFSApp(t)
@@ -85,14 +144,18 @@ func TestLockBoardIsANoOpWithoutADirectory(t *testing.T) {
 
 // The loss the lock exists for (t-fvk0): writers that each load, change and
 // save the same task. Unlocked, the later Save undid the earlier one at exit
-// 0; under the lock every paragraph and every label lands.
+// 0; under the lock every paragraph, every replacement and every label lands.
 func TestBoardLockSerializesWritersOfOneTask(t *testing.T) {
 	a := newFSApp(t)
-	x, err := a.Add("x", AddOpts{})
+	const writers = 24
+	rows := ""
+	for i := range writers {
+		rows += fmt.Sprintf("| row %02d | open |\n", i)
+	}
+	x, err := a.Add("x", AddOpts{Body: rows})
 	if err != nil {
 		t.Fatal(err)
 	}
-	const writers = 24
 	var wg sync.WaitGroup
 	start := make(chan struct{})
 	errs := make(chan error, writers)
@@ -113,10 +176,13 @@ func TestBoardLockSerializesWritersOfOneTask(t *testing.T) {
 				return
 			}
 			defer unlock()
-			if i%2 == 0 {
+			switch i % 3 {
+			case 0:
 				_, err = w.AddNote(x.ID, fmt.Sprintf("NOTE-%02d", i))
-			} else {
+			case 1:
 				_, err = edit(w, x.ID, SetOpts{AddLabels: []string{fmt.Sprintf("l%02d", i)}})
+			case 2:
+				_, _, err = w.ReplaceInBody(x.ID, []core.Replacement{{Old: fmt.Sprintf("row %02d | open", i), New: fmt.Sprintf("row %02d | shut", i)}}, nil)
 			}
 			if err != nil {
 				errs <- err
@@ -133,12 +199,15 @@ func TestBoardLockSerializesWritersOfOneTask(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Labels) != writers/2 {
-		t.Errorf("%d of %d labels survived: %v", len(got.Labels), writers/2, got.Labels)
+	if len(got.Labels) != writers/3 {
+		t.Errorf("%d of %d labels survived: %v", len(got.Labels), writers/3, got.Labels)
 	}
-	for i := 0; i < writers; i += 2 {
+	for i := 0; i < writers; i += 3 {
 		if !strings.Contains(body, fmt.Sprintf("NOTE-%02d", i)) {
 			t.Errorf("NOTE-%02d is gone from the body", i)
+		}
+		if !strings.Contains(body, fmt.Sprintf("| row %02d | shut |\n", i+2)) {
+			t.Errorf("the replacement in row %02d is gone from the body", i+2)
 		}
 	}
 }

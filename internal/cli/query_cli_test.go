@@ -119,7 +119,7 @@ func TestLsQueryErrors(t *testing.T) {
 	// A ref that resolves to nothing is the sibling flag's fault (t-5mcm): an
 	// epic ref misses with the epic ids as candidates (as -e does), a task ref
 	// with the misses in details.missing (as dep refuses an unknown <dep>).
-	box := addEpic(t, "an epic", "-r", "o/r")
+	box := addEpic(t, "an epic")
 	fe, _ = runErr(t, "ls", "-q", "epic:e-nope0")
 	if fe == nil || fe.Code != core.CodeValidation || !slices.Contains(fe.Candidates, box) {
 		t.Errorf("epic:e-nope0 should carry the epic ids as candidates, got %+v", fe)

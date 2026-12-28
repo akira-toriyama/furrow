@@ -172,17 +172,17 @@ func TestNextOutsideLanes(t *testing.T) {
 	mk("inbox two", AddOpts{})
 	mk("parked", AddOpts{Lane: "waiting"})
 
-	got, err := a.NextOutsideLanes(QueryOpts{})
+	got, _, err := a.NextOutsideLanes(QueryOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 2 || got[0] != (LaneCount{"inbox", 2}) || got[1] != (LaneCount{"backlog", 1}) {
 		t.Errorf("want inbox 2 then backlog 1 (the blocked and the parked task left out), got %v", got)
 	}
-	if got, _ := a.NextOutsideLanes(QueryOpts{Label: "bug"}); len(got) != 1 || got[0] != (LaneCount{"backlog", 1}) {
+	if got, _, _ := a.NextOutsideLanes(QueryOpts{Label: "bug"}); len(got) != 1 || got[0] != (LaneCount{"backlog", 1}) {
 		t.Errorf("the read's filters ride along: %v", got)
 	}
-	if got, _ := a.NextOutsideLanes(QueryOpts{Lanes: []string{"ready"}}); got != nil {
+	if got, _, _ := a.NextOutsideLanes(QueryOpts{Lanes: []string{"ready"}}); got != nil {
 		t.Errorf("a read that named its lanes is not counted: %v", got)
 	}
 	if !a.Cfg.IsNextLane("ready") || a.Cfg.IsNextLane("inbox") {

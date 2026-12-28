@@ -1,17 +1,24 @@
 #!/bin/sh
-# pre-push board hook: gate — refuse to publish a board with lint ERRORS.
+# pre-push board hook: gate — refuse to publish a board with lint ERRORS, or one
+# furrow cannot read.
 #
-# `furrow lint` exit codes ARE the policy:
+# `furrow lint`'s exit code, and the kind of its error, ARE the policy:
+#   0   -> clean, or warnings only: allow (warnings are surfaced non-blockingly
+#          by the post-merge / post-rewrite hooks, not here).
 #   1   -> lint ran and the board has ERRORS (kind lint-errors: missing body,
 #          duplicate/misnamed shard, dep cycle, ...):
 #          BLOCK the push.
-#   0   -> clean, or warnings only: allow (warnings are surfaced non-blockingly
-#          by the post-merge / post-rewrite hooks, not here).
-#   2+  -> furrow could NOT evaluate the board (2: its layout is older than
-#          this binary and wants `furrow upgrade`; 3+: its layout is newer, or
-#          an IO error): a version or environment problem, not broken board
-#          content — surface it but DO NOT block. Blocking here would wedge every
-#          push (even branches that never touch .furrow/) over a version skew.
+#   2, 3 -> lint could not read the board: BLOCK the push too. A meta.json that
+#          does not parse or is gone, a shard that does not decode: every clone
+#          that pulled the board would be refused by every read, as this
+#          machine's is. The one exception is a board on another schema than
+#          this furrow's (kind schema-upgrade-required, schema-too-old or
+#          schema-too-new): a version skew, not broken content. It is surfaced
+#          and NOT blocked — blocking there would wedge every push (even
+#          branches that never touch .furrow/) over a version skew.
+#   4+  -> not furrow's own exit code: the furrow on PATH could not start (126,
+#          127) or was killed. That says nothing about the board: surface it,
+#          and allow, as when there is no furrow at all.
 #
 # git passes "<remote> <url>" as $1 $2 and feeds ref-update lines on stdin; a
 # whole-board lint needs neither, so they are ignored. Bypass in a genuine
@@ -26,26 +33,33 @@
 command -v furrow >/dev/null 2>&1 || exit 0
 [ -d .furrow ] || exit 0
 
-# due-overdue is excluded from the GATE, and only from the gate. It ships as a
-# warning, which never blocks; the exclusion is for the board that raised it to
-# an error ([lint.severity]) so a scheduled lint goes red. There it is the one
-# error that appears on its own — nobody edits the board, a promised instant
+# due-overdue and start-passed are excluded from the GATE, and only from the gate.
+# They ship as warnings, which never block; the exclusion is for the board that
+# raised one to an error ([lint.severity]) so a scheduled lint goes red. There it
+# is an error that appears on its own — nobody edits the board, a date
 # passes, and a push that has nothing to do with that task would be refused
 # (including the push inside `furrow sync`, so the board stops publishing). A
 # gate must fail on what THIS push did; a date is state, not an integrity breach.
 # It keeps its level everywhere it is REPORTED — `furrow brief` leads with it,
 # `furrow lint` by hand names it, and a scheduled board-lint goes red on the day.
 #
-# `report=$(...)` sets $? to furrow lint's exit status (POSIX); capture both.
-report="$(furrow lint --exclude-code due-overdue 2>&1)"
+# `report=$(...)` sets $? to furrow lint's exit status (POSIX); capture both. A
+# refusal's last line on stderr is its JSON envelope, whose "kind" the skew test
+# reads (one line when stderr is not a terminal, as here).
+report="$(furrow lint --exclude-code due-overdue,start-passed 2>&1)"
 rc=$?
+[ "$rc" -eq 0 ] && exit 0
+printf '%s\n' "$report" >&2
 if [ "$rc" -eq 1 ]; then
-	printf '%s\n' "$report" >&2
 	echo "pre-push: furrow lint found errors — refusing to publish a broken board." >&2
-	echo "          fix them, or bypass in an emergency with: git push --no-verify" >&2
-	exit 1
-elif [ "$rc" -ne 0 ]; then
-	printf '%s\n' "$report" >&2
-	echo "pre-push: furrow lint could not evaluate the board (exit $rc) — not blocking; check your furrow version." >&2
+elif [ "$rc" -gt 3 ]; then
+	echo "pre-push: furrow did not run (exit $rc) — not blocking; the board was not checked." >&2
+	exit 0
+elif printf '%s\n' "$report" | grep -Eq '"kind": *"schema-(upgrade-required|too-old|too-new)"'; then
+	echo "pre-push: the board is on another schema than this furrow's (exit $rc) — not blocking; check your furrow version." >&2
+	exit 0
+else
+	echo "pre-push: furrow cannot read the board (exit $rc) — refusing to publish it; the error above names the file." >&2
 fi
-exit 0
+echo "          fix it, or bypass in an emergency with: git push --no-verify" >&2
+exit 1

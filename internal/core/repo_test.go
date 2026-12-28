@@ -74,6 +74,24 @@ func TestRepoMatches(t *testing.T) {
 			uni:  []string{"akira-toriyama/chord", "akira-toriyama/chord"},
 			want: []string{"akira-toriyama/chord"},
 		},
+		{
+			name: "two spellings of one repo: the one q spells",
+			q:    "o/A",
+			uni:  []string{"O/A", "o/A", "o/a"},
+			want: []string{"o/A"},
+		},
+		{
+			name: "two spellings of one repo: a short name takes the smallest",
+			q:    "a",
+			uni:  []string{"o/a", "O/A"},
+			want: []string{"O/A"},
+		},
+		{
+			name: "two spellings do not hide a second repo",
+			q:    "a",
+			uni:  []string{"o/a", "O/A", "p/a"},
+			want: []string{"O/A", "p/a"},
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

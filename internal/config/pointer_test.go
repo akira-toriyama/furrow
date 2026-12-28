@@ -56,15 +56,29 @@ func TestLoadPointer_BoardOnly(t *testing.T) {
 	}
 }
 
-func TestLoadPointer_MissingBoardErrors(t *testing.T) {
-	if _, _, err := LoadPointer(writePointer(t, "default_repo = \"me/chord\"\n")); err == nil {
-		t.Fatal("expected error for missing board, got nil")
-	}
-}
-
-func TestLoadPointer_MalformedErrors(t *testing.T) {
-	if _, _, err := LoadPointer(writePointer(t, "board = \"x\" this = is = broken\n")); err == nil {
-		t.Fatal("expected error for malformed TOML, got nil")
+// A pointer that cannot be followed says where the mistake is and what a
+// pointer holds. The error had no line, and for a wrong type it named the Go
+// struct (t-v66x).
+func TestLoadPointer_ErrorSaysWhereAndWhatToWrite(t *testing.T) {
+	for name, c := range map[string]struct{ doc, want string }{
+		"no board":           {"default_repo = \"me/chord\"\n", ": pointer is missing required key `board`"},
+		"a misspelled board": {"\nBoard = \"x\"\n", ":2: unknown key \"Board\"; ignored (keys are case-sensitive: write board)"},
+		"a syntax error":     {"board = \"x\"\ndefault_repo = = \"y\"\n", ":2: toml: "},
+		"a wrong type":       {"# central\nboard = 3\n", ":2: key \"board\" has the wrong type (board = 3); write a string"},
+		"an array in one":    {"# central\nboard = [[\"x\"]]\n", ":2: key \"board\" has the wrong type (board = [[\"x\"]]); write a string"},
+		"a table":            {"\n[board]\npath = \"x\"\n", ":2: [board] is a table header, but board takes a string; write board = \"...\" above the first table header"},
+		"a key twice":        {"board = \"x\"\nboard = \"y\"\n", ":2: toml: key board is already defined on line 1; keep one of the two"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := writePointer(t, c.doc)
+			_, _, err := LoadPointer(path)
+			if err == nil {
+				t.Fatal("want an error")
+			}
+			if got := err.Error(); !strings.HasPrefix(got, path+":") || !strings.Contains(got, path+c.want) || !strings.Contains(got, pointerHolds) || strings.Contains(got, "struct") {
+				t.Errorf("error = %q\nwant it to name the file first, to say %q and %q", got, c.want, pointerHolds)
+			}
+		})
 	}
 }
 

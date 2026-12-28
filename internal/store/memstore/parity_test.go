@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -282,6 +283,60 @@ func TestFourDriftsCloseLikeFsstore(t *testing.T) {
 			}
 			if err := s.SaveAssetRaw("t-00001-x.png", []byte("x")); err == nil {
 				t.Errorf("SaveAssetRaw on a stale board must be refused")
+			}
+		})
+	}
+}
+
+// A record with no id is refused by both stores, and nothing is stored:
+// fsstore would file it as tasks/.json or epics/.json, the double under the
+// key "" (t-ayx8).
+func TestARecordWithNoIDIsRefusedLikeFsstore(t *testing.T) {
+	for _, sc := range storeCases() {
+		t.Run(sc.name, func(t *testing.T) {
+			s := sc.make(t)
+			refused := func(what string, err error) {
+				t.Helper()
+				if fe := core.AsError(err); fe == nil || fe.Kind != core.KindValidation || !strings.Contains(fe.Msg, "nothing was written") {
+					t.Errorf("%s = %v, want a validation refusal that says nothing was written", what, err)
+				}
+			}
+			refused("Save", s.Save(&core.Index{Tasks: []core.Task{parityTask("t-0001", "has one"), parityTask("", "has none")}}))
+			refused("SaveEpic", s.SaveEpic(&core.Epic{Title: "has none"}))
+			idx, err := s.Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			epics, err := s.LoadEpics()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(idx.Tasks) != 0 || len(epics) != 0 {
+				t.Errorf("the refused writes stored %d task(s) and %d epic(s)", len(idx.Tasks), len(epics))
+			}
+		})
+	}
+}
+
+// A board can hold a name in upper case from before `attach` wrote lower case.
+// A name that differs from it only in case is taken, on the double and on a
+// disk of either kind (t-57yh).
+func TestSaveAssetTakesNamesThatDifferInCaseForOne(t *testing.T) {
+	for _, sc := range storeCases() {
+		t.Run(sc.name, func(t *testing.T) {
+			s := sc.make(t)
+			if err := s.SaveAssetRaw("t-1-Shot.png", []byte("before")); err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range []struct{ src, want string }{{"shot.png", "t-1-shot-2.png"}, {"SHOT.PNG", "t-1-shot-3.png"}} {
+				if got, err := s.SaveAsset("t-1", c.src, []byte(c.src)); err != nil || got != c.want {
+					t.Errorf("SaveAsset(%s) = %q, %v; want %q", c.src, got, err, c.want)
+				}
+			}
+			for name, want := range map[string]string{"t-1-Shot.png": "before", "t-1-shot-2.png": "shot.png", "t-1-shot-3.png": "SHOT.PNG"} {
+				if got, err := s.LoadAsset(name); err != nil || string(got) != want {
+					t.Errorf("%s = %q, %v; want %q", name, got, err, want)
+				}
 			}
 		})
 	}

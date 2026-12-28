@@ -194,7 +194,7 @@ func TestSetBodyIdenticalWritesNothing(t *testing.T) {
 			if body, _ := a.Store.LoadBody(tk.ID); body != "# same\n" {
 				t.Fatalf("seed body = %q, want %q", body, "# same\n")
 			}
-			a.bodiesTouched, st.bodyCalls = nil, 0
+			a.bodiesTouched, st.batchCalls = nil, 0
 			was := updatedOf(t, a, tk.ID)
 			advance(t, a, 48*time.Hour)
 
@@ -211,8 +211,8 @@ func TestSetBodyIdenticalWritesNothing(t *testing.T) {
 			if got := updatedOf(t, a, tk.ID); !got.Equal(was) {
 				t.Errorf("stored updated moved on an identical body: %s -> %s", was, got)
 			}
-			if st.bodyCalls != 0 {
-				t.Errorf("an identical body must not be written; SaveBody ran %d time(s)", st.bodyCalls)
+			if st.batchCalls != 0 {
+				t.Errorf("an identical body must not be written; SaveBodies ran %d time(s)", st.batchCalls)
 			}
 			if a.bodiesTouched[tk.ID] {
 				t.Error("an identical body must not enter the body journal")
@@ -225,8 +225,8 @@ func TestSetBodyIdenticalWritesNothing(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !replaced || st.bodyCalls != 1 || !a.bodiesTouched[tk.ID] {
-				t.Errorf("a real change must write and journal: replaced=%t writes=%d journaled=%t", replaced, st.bodyCalls, a.bodiesTouched[tk.ID])
+			if !replaced || st.batchCalls != 1 || !a.bodiesTouched[tk.ID] {
+				t.Errorf("a real change must write and journal: replaced=%t writes=%d journaled=%t", replaced, st.batchCalls, a.bodiesTouched[tk.ID])
 			}
 			if !after.Updated.Equal(a.Clock.Now()) {
 				t.Errorf("a real change must stamp updated: got %s want %s", after.Updated, a.Clock.Now())

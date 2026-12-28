@@ -13,6 +13,7 @@ import (
 	"github.com/akira-toriyama/furrow/v11/internal/config"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
+	"github.com/akira-toriyama/furrow/v11/internal/store/fsstore"
 )
 
 // SevInfo is the doctor-only third severity: a fact worth SEEING that is not a
@@ -51,6 +52,7 @@ var doctorCodes = map[string]bool{
 	"schema-too-new":           true,
 	"scope-missing":            true,
 	"scope-shadowed":           true,
+	"symlink-escape":           true,
 }
 
 // doctorCodeList returns the known doctor finding codes, sorted — the machine
@@ -65,9 +67,10 @@ func doctorCodeList() []string {
 }
 
 // DoctorReport is what `furrow doctor` prints: the machine-wide board-setup
-// health check. Boards mirrors `furrow boards` (same probe) plus a git
-// freshness column; Resolutions simulates discovery at cwd and at every
-// asserted dir; Problems is the finding list that drives the exit code.
+// health check. Boards lists the configured boards (resolveBoardEntry's
+// probe) plus a git freshness column; Resolutions simulates discovery at cwd
+// and at every asserted dir; Problems is the finding list that drives the exit
+// code.
 // Healthy == no error- or warn-severity finding (info never reddens a machine).
 type DoctorReport struct {
 	Config      string             `json:"config"`           // the user-level config path furrow reads
@@ -79,8 +82,8 @@ type DoctorReport struct {
 	Healthy     bool               `json:"healthy"`
 }
 
-// DoctorBoard is one board as doctor sees it: the same probe `furrow boards`
-// runs (store/scopes/repo/exists + vocabulary + schema triple) plus the
+// DoctorBoard is one board as doctor sees it: the BoardEntry probe
+// (store/scopes/repo/exists + vocabulary + schema triple) plus the
 // git-freshness answer sync would care about. Repo is the [[board]] entry's
 // declared one; for a board no entry names, it is the board's own default_repo.
 type DoctorBoard struct {
@@ -115,7 +118,9 @@ const (
 // (env|local|pointer|user-config) wins at Dir, or that none does. The cwd
 // probe is informational (Asserted=false — cwd may legitimately be outside
 // every scope); a dir passed as an argument is an assertion (Asserted=true),
-// so its failure to resolve IS a problem (dir-unresolved).
+// so its failure to resolve IS a problem (dir-unresolved). So is a pointer that
+// leads to no board, asserted or not: the directory is not outside, it is
+// broken.
 type DoctorResolution struct {
 	Dir       string `json:"dir"`
 	Asserted  bool   `json:"asserted"`
@@ -216,10 +221,10 @@ func doctorBoards(ctx context.Context, r *DoctorReport, cfgPath string, global *
 	var ps []core.Problem
 	if err != nil {
 		return append(ps, core.Problem{Severity: core.SevError, Code: "global-config-unreadable", ID: "config",
-			Msg: fmt.Sprintf("cannot parse %s: %v — no central board resolves anywhere until it parses", cfgPath, err)})
+			Msg: fmt.Sprintf("cannot read the user config: %v — no central board resolves anywhere until it parses", err)})
 	}
 	entries := global.Boards
-	for _, w := range warn {
+	for _, w := range append(warn, userRepoWarnings(global, cfgPath)...) {
 		ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "global-config-clamp", ID: "config", Msg: w})
 	}
 
@@ -238,9 +243,9 @@ func doctorBoards(ctx context.Context, r *DoctorReport, cfgPath string, global *
 	// Two entries declaring one store: the first wins at discovery and
 	// `config set --board <path>` cannot tell them apart — say so once.
 	seenPath := map[string][]int{}
-	for i, b := range entries {
+	for _, b := range entries {
 		if p, err := resolvePathRelTo(cfgDir, b.Path); err == nil {
-			seenPath[canonicalPath(p)] = append(seenPath[canonicalPath(p)], i+1)
+			seenPath[canonicalPath(p)] = append(seenPath[canonicalPath(p)], b.Entry)
 		}
 	}
 	for _, store := range slices.Sorted(maps.Keys(seenPath)) {
@@ -251,10 +256,9 @@ func doctorBoards(ctx context.Context, r *DoctorReport, cfgPath string, global *
 	}
 	var configured []DoctorBoard
 	for _, b := range entries {
-		// Same resolution and the same wording `furrow boards` uses (one helper),
-		// rendered into doctor's sink. These are already surfaced by
-		// LoadGlobal's clamp warnings via discovery; naming them here too
-		// keeps each finding self-contained.
+		// resolveBoardEntry's warnings, rendered into doctor's sink. These are
+		// already surfaced by LoadGlobal's clamp warnings via discovery;
+		// naming them here too keeps each finding self-contained.
 		entry, w, ok := resolveBoardEntry(cfgDir, b, present)
 		for _, msg := range w {
 			ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "global-config-clamp", ID: "config", Msg: msg})
@@ -270,16 +274,16 @@ func doctorBoards(ctx context.Context, r *DoctorReport, cfgPath string, global *
 
 	// The 2026-07-16 hole itself: a machine with furrow installed but no usable
 	// [[board]] — every checkout without its own .furrow/pointer is bare exit 2,
-	// and nothing on the machine says why. FURROW_BOARD substitutes for it; a
-	// FURROW_DIR board (now probed above) does NOT — it is a per-invocation
-	// redirect, and the config is still empty — and while FURROW_DIR is set
-	// FURROW_BOARD substitutes for nothing (it has no effect at all).
+	// and nothing on the machine says why. FURROW_BOARD substitutes for it, but
+	// for nothing while FURROW_DIR is set (it has no effect at all).
 	//
-	// It is a warn only where it can be the cause of something: a cwd that its
-	// own .furrow or a pointer resolves needs no [[board]], so there the same
-	// fact is INFO (t-nkeh). The README's Quickstart board used to be reported
-	// unhealthy, exit 1, with a fix that — followed inside that repo — turned
-	// its board into the central board of every sibling checkout.
+	// It is a warn only where it can be the cause of something. Under a
+	// FURROW_DIR that names a board every invocation resolves, and a cwd that
+	// its own .furrow or a pointer resolves needs no [[board]] either: there the
+	// same fact is INFO. As a warn it failed doctor in CI, where FURROW_DIR is
+	// all the setup there is (t-ayjw), and on the README's Quickstart board, with
+	// a fix that — followed inside that repo — turned its board into the central
+	// board of every sibling checkout (t-nkeh).
 	if len(configured) == 0 && (r.EnvBoard == "" || r.EnvDir != "") {
 		detail := ""
 		if _, err := os.Stat(cfgPath); err != nil {
@@ -287,7 +291,10 @@ func doctorBoards(ctx context.Context, r *DoctorReport, cfgPath string, global *
 		}
 		p := core.Problem{Severity: core.SevWarn, Code: "no-boards", ID: "config",
 			Msg: fmt.Sprintf("no usable [[board]] is configured%s — checkouts without a local .furrow/pointer resolve to no board (bare exit 2); run `furrow config init`, then add a [[board]] with path (the central .furrow), repo = \"auto\", and scopes covering your checkouts", detail)}
-		if res, ok := cwdResolvedNearby(r); ok {
+		if envDirAnswers(r) {
+			p.Severity = SevInfo
+			p.Msg = fmt.Sprintf("no [[board]] is configured%s, and none is needed while %s is set. Without it, a checkout with no .furrow or pointer of its own needs one — a central board, declared as a [[board]] entry in %s", detail, EnvDir, cfgPath)
+		} else if res, ok := cwdResolvedNearby(r); ok {
 			p.Severity = SevInfo
 			p.Msg = fmt.Sprintf("no [[board]] is configured%s, and this directory needs none: it resolves to %s (%s). Only a checkout with no .furrow or pointer of its own needs one — a central board, declared as a [[board]] entry in %s", detail, res.Store, res.Source, cfgPath)
 		}
@@ -296,11 +303,17 @@ func doctorBoards(ctx context.Context, r *DoctorReport, cfgPath string, global *
 	return ps
 }
 
+// envDirAnswers reports whether FURROW_DIR is set and names a board, which
+// every invocation then resolves to: envOverrideProblems' own finding, so the
+// two cannot disagree about the value.
+func envDirAnswers(r *DoctorReport) bool {
+	return slices.ContainsFunc(r.Problems, func(p core.Problem) bool { return p.Code == "env-override" && p.ID == EnvDir })
+}
+
 // cwdResolvedNearby returns the cwd's resolution when the walk answered it — a
-// local .furrow or a pointer, the two arms that need no user config. An env
-// override is not one: it answers for one invocation, not for the directory.
-// And not while a dir the caller asserted resolves to nothing: there the
-// missing [[board]] is the cause of the error beside it.
+// local .furrow or a pointer, the two arms that need no user config. Not while a
+// dir the caller asserted resolves to nothing: there the missing [[board]] is
+// the cause of the error beside it.
 func cwdResolvedNearby(r *DoctorReport) (DoctorResolution, bool) {
 	var cwd DoctorResolution
 	ok := false
@@ -399,8 +412,8 @@ func doctorHasBoard(r *DoctorReport, store string) bool {
 }
 
 // doctorBoardProblems checks one probed board: on-disk existence, schema
-// state, scope existence, git freshness, and scope shadowing. It also fills
-// db.Git as a side effect of the probe.
+// state, shards that load, scope existence, git freshness, and scope shadowing.
+// It also fills db.Git as a side effect of the probe.
 func doctorBoardProblems(ctx context.Context, db *DoctorBoard, cfgPath string) []core.Problem {
 	var ps []core.Problem
 	if !db.Exists {
@@ -415,21 +428,8 @@ func doctorBoardProblems(ctx context.Context, db *DoctorBoard, cfgPath string) [
 		}
 		return append(ps, core.Problem{Severity: core.SevError, Code: "board-missing", ID: db.Store, Msg: msg})
 	}
-	// The version pair comes through board.go's schemaVersions — the one
-	// allowlisted introspection site — so this file never names the version
-	// fields (see check-schema-write-guard.sh, whose grep is deliberately blunt).
-	boardV, binaryV := schemaVersions(db.SchemaTriple)
-	switch db.SchemaState {
-	case SchemaUnreadable:
-		ps = append(ps, core.Problem{Severity: core.SevError, Code: "board-unreadable", ID: db.Store,
-			Msg: fmt.Sprintf("board %q exists but cannot be read (config.toml or meta.json unparseable) — restore it from the board repo's git history", db.Store)})
-	case SchemaOutdated:
-		ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "schema-outdated", ID: db.Store,
-			Msg: fmt.Sprintf("board is schema v%d; this furrow reads and writes only v%d — every other command refuses it until `furrow upgrade` runs (a flag day: bump every pinned caller FIRST)", boardV, binaryV)})
-	case SchemaTooNew:
-		ps = append(ps, core.Problem{Severity: core.SevError, Code: "schema-too-new", ID: db.Store,
-			Msg: fmt.Sprintf("board is schema v%d; this furrow writes v%d — update furrow (or bump the pinned release)", boardV, binaryV)})
-	}
+	ps = append(ps, schemaProblems(db)...)
+	ps = append(ps, shardProblems(db)...)
 	for _, s := range db.Scopes {
 		if fi, err := os.Stat(s); err != nil || !fi.IsDir() {
 			ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "scope-missing", ID: s,
@@ -444,6 +444,72 @@ func doctorBoardProblems(ctx context.Context, db *DoctorBoard, cfgPath string) [
 		ps = append(ps, gitPs...)
 	}
 	ps = append(ps, scanShadows(db.Store, db.Scopes)...)
+	return ps
+}
+
+// schemaProblems says why the board's layout, or its archive's, is refused: the
+// sentence every refused command ends with (SchemaErr), then what still works
+// meanwhile — for a board, the commands `furrow upgrade --help` lists.
+func schemaProblems(db *DoctorBoard) []core.Problem {
+	var p core.Problem
+	switch db.SchemaState {
+	case SchemaUnreadable:
+		p = core.Problem{Severity: core.SevError, Code: "board-unreadable", ID: db.Store,
+			Msg: fmt.Sprintf("board %q exists but cannot be read — %v", db.Store, db.SchemaErr)}
+	case SchemaOutdated:
+		p = core.Problem{Severity: core.SevWarn, Code: "schema-outdated", ID: db.Store,
+			Msg: fmt.Sprintf("%v. Until then only `furrow board`, `furrow doctor`, `furrow sync` and `furrow config set` answer on it (a flag day: bump every pinned caller FIRST)", db.SchemaErr)}
+	case SchemaTooNew:
+		p = core.Problem{Severity: core.SevError, Code: "schema-too-new", ID: db.Store,
+			Msg: fmt.Sprintf("%v (or bump the pinned release)", db.SchemaErr)}
+	default:
+		return nil
+	}
+	if db.ArchiveOnly {
+		p.Msg = fmt.Sprintf("%v. Until then what opens archive/ (`furrow ls --archived`, `furrow lint`, `furrow archive`, `furrow rm`) is refused; the board itself reads and writes", db.SchemaErr)
+	}
+	return []core.Problem{p}
+}
+
+// shardProblems loads what the board's reads load — the task shards and the
+// epic shards, of the board and of its archive/ — and names the first file of
+// each that stops them. The layout says nothing about it: one shard with a
+// conflict marker in it fails every read, and doctor called that board healthy
+// (t-mh2d). A store whose layout is refused is schemaProblems' to report.
+//
+// Before the loads it names every link that leads out of the store. A load stops
+// at the first, and none of them opens a body or .local/, so doctor called a
+// board healthy that refused every write (t-ayjw).
+func shardProblems(db *DoctorBoard) []core.Problem {
+	if db.app == nil || (db.SchemaState != SchemaCurrent && !db.ArchiveOnly) {
+		return nil
+	}
+	var ps []core.Problem
+	for _, s := range db.app.boardStores() {
+		if s.Archive && db.ArchiveOnly {
+			continue
+		}
+		links := db.app.linksOut(s)
+		for _, link := range links {
+			ps = append(ps, core.Problem{Severity: core.SevError, Code: "symlink-escape", ID: db.Store,
+				Msg: fmt.Sprintf("board %q holds a link that leads out of it, and every command that meets the link is refused — %v", db.Store, link)})
+		}
+		_, taskErr := s.Store.Load()
+		_, epicErr := s.Store.LoadEpics()
+		for _, err := range []error{taskErr, epicErr} {
+			if err == nil {
+				continue
+			}
+			if ce := core.AsError(err); len(links) > 0 && ce != nil && ce.Kind == core.KindSymlinkEscape {
+				continue // named above, with every other link
+			}
+			if s.Archive {
+				err = inArchive(err)
+			}
+			ps = append(ps, core.Problem{Severity: core.SevError, Code: "board-unreadable", ID: db.Store,
+				Msg: fmt.Sprintf("board %q holds a shard that cannot be read, and every command that loads it fails — %v", db.Store, err)})
+		}
+	}
 	return ps
 }
 
@@ -464,8 +530,12 @@ func doctorGitProblems(ctx context.Context, db *DoctorBoard) []core.Problem {
 	}
 	var ps []core.Problem
 	if op, mid := repo.MidOperation(ctx); mid {
-		ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "board-mid-operation", ID: db.Store,
-			Msg: fmt.Sprintf("the board's repo has a %s in progress — finish or abort it (`furrow sync` refuses to start on top of one)", op)})
+		msg := fmt.Sprintf("the board's repo has a %s in progress — finish or abort it (`furrow sync` refuses to start on top of one)", op)
+		if _, dead := repo.RebaseLeftover(ctx); dead {
+			msg = "the board's repo has a rebase that is just starting, or that died before it began and can be neither finished " +
+				"nor aborted — run `furrow sync`: it clears a dead one, or says why it cannot tell"
+		}
+		ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "board-mid-operation", ID: db.Store, Msg: msg})
 	}
 	ps = append(ps, unionAttrProblems(db.Store)...)
 	ahead, behind, hasUpstream, err := repo.AheadBehind(ctx)
@@ -498,9 +568,7 @@ func doctorGitProblems(ctx context.Context, db *DoctorBoard) []core.Problem {
 // bodies stop being appended to); a git-less board never reaches this (the
 // caller returns before it for a non-repo).
 func unionAttrProblems(store string) []core.Problem {
-	// #nosec G304 -- store is the operator's own [[board]] path from the
-	// user-level config; doctor reads the board's .gitattributes there.
-	if b, err := os.ReadFile(filepath.Join(store, ".gitattributes")); err == nil {
+	if b, err := fsstore.ReadFileIn(store, ".gitattributes"); err == nil {
 		for _, line := range strings.Split(string(b), "\n") {
 			line = strings.TrimSpace(line)
 			if strings.HasPrefix(line, "#") {
@@ -550,7 +618,10 @@ func scanShadows(store string, scopes []string) []core.Problem {
 // user-config board: a local .furrow (reported — the board's own checkout gets
 // the scope-less-reads phrasing, any other store the opt-out phrasing) or a
 // pointer (reported only when it redirects AWAY from this board; a pointer TO
-// the board reproduces the scope, so there is nothing to know).
+// the board reproduces the scope, so there is nothing to know). A pointer that
+// leads to no board redirects nowhere: every command there fails, which is the
+// same finding cwd gets (dirUnresolved) — but not while FURROW_DIR answers for
+// every directory.
 func shadowProblem(d, store, canonStore string) (core.Problem, bool) {
 	local := filepath.Join(d, DirName)
 	if holdsBoard(d) {
@@ -571,10 +642,12 @@ func shadowProblem(d, store, canonStore string) (core.Problem, bool) {
 	if fi, err := os.Stat(ptr); err != nil || fi.IsDir() {
 		return core.Problem{}, false
 	}
-	if p, _, err := config.LoadPointer(ptr); err == nil {
-		if board, err := resolvePathRelTo(d, p.Board); err == nil && canonicalPath(board) == canonStore {
-			return core.Problem{}, false // a pointer TO this board reproduces the scope
-		}
+	res, err := resolvePointer(d, ptr)
+	if err != nil {
+		return dirUnresolved(d, err), os.Getenv(EnvDir) == ""
+	}
+	if canonicalPath(res.Dir) == canonStore {
+		return core.Problem{}, false // a pointer TO this board reproduces the scope
 	}
 	return core.Problem{Severity: SevInfo, Code: "scope-shadowed", ID: d,
 		Msg: fmt.Sprintf("%s holds a %s redirecting elsewhere, which wins over the configured board there (nearest wins)", d, PointerName)}, true
@@ -589,6 +662,13 @@ func worktreeCopyProblem(d, board string) core.Problem {
 		Msg: fmt.Sprintf("%s is a git worktree holding a copy of the board %s, which wins over the board there (nearest wins) — reads show the copy, writes and sync are refused (kind worktree-copy); set FURROW_DIR=%s there to reach the board", d, board, board)}
 }
 
+// dirUnresolved is the finding for a directory whose discovery fails with err.
+// One builder, for the reason worktreeCopyProblem is one.
+func dirUnresolved(dir string, err error) core.Problem {
+	return core.Problem{Severity: core.SevError, Code: "dir-unresolved", ID: dir,
+		Msg: fmt.Sprintf("no board resolves at %q: %v", dir, err)}
+}
+
 // boardOwnScope is the usable `default_repo` the board at store declares in its
 // own config.toml, "" when it declares none. When there is one, reaching that
 // board by local discovery keeps the repo scope, so the shadow finding has
@@ -597,7 +677,7 @@ func worktreeCopyProblem(d, board string) core.Problem {
 // never disagree about what "usable" means (a bad shape, or "auto", scopes
 // nothing).
 func boardOwnScope(store string) string {
-	cfg, _, err := config.Load(filepath.Join(store, "config.toml"))
+	cfg, _, err := loadBoardConfig(store)
 	if err != nil {
 		return ""
 	}
@@ -607,9 +687,10 @@ func boardOwnScope(store string) string {
 }
 
 // doctorResolutions simulates discovery at cwd (informational — cwd may
-// legitimately be outside every scope) and at each asserted dir (an argument
-// is an assertion: failing to resolve IS the problem). An asserted dir that
-// does not exist was validated away by the CLI before this runs.
+// legitimately be outside every scope, though not behind a pointer that leads
+// nowhere) and at each asserted dir (an argument is an assertion: failing to
+// resolve IS the problem). An asserted dir that does not exist was validated
+// away by the CLI before this runs.
 func doctorResolutions(r *DoctorReport, cwd string, assertDirs []string) []core.Problem {
 	var ps []core.Problem
 	probe := func(dir string, asserted bool) {
@@ -620,7 +701,7 @@ func doctorResolutions(r *DoctorReport, cwd string, assertDirs []string) []core.
 			// it declares — otherwise doctor reports a scope the real commands
 			// do not use. A config that fails to parse simply supplies nothing
 			// (openAt is where a broken config is an error, not this probe).
-			if cfg, _, cerr := config.Load(filepath.Join(res.Dir, "config.toml")); cerr == nil {
+			if cfg, _, cerr := loadBoardConfig(res.Dir); cerr == nil {
 				applyBoardScope(&res, cfg)
 			}
 			dr.Resolved = true
@@ -636,14 +717,20 @@ func doctorResolutions(r *DoctorReport, cwd string, assertDirs []string) []core.
 			// does enclose the dir (its board missing or no store) names itself in
 			// discover's error; under FURROW_BOARD it is the give-up, minus "cd
 			// into that scope" — an asserted dir does not move.
-			msg := fmt.Sprintf("no board resolves at %q (no local .furrow, no pointer, no [[board]] scope encloses it) — add it to a board's scopes in %s", dir, r.Config)
+			p := dirUnresolved(dir, err)
 			switch {
 			case r.EnvDir != "" || walkFindsBoard(dir) || (r.EnvBoard == "" && configScopeEncloses(dir)):
-				msg = fmt.Sprintf("no board resolves at %q: %v", dir, err)
 			case r.EnvBoard != "":
-				msg = fmt.Sprintf("no board resolves at %q: %v", dir, envBoardGiveUp(dir, false))
+				p = dirUnresolved(dir, envBoardGiveUp(dir, false))
+			default:
+				p.Msg = fmt.Sprintf("no board resolves at %q (no local .furrow, no pointer, no [[board]] scope encloses it) — add it to a board's scopes in %s", dir, r.Config)
 			}
-			ps = append(ps, core.Problem{Severity: core.SevError, Code: "dir-unresolved", ID: dir, Msg: msg})
+			ps = append(ps, p)
+		} else if r.EnvDir == "" && walkFindsBoard(dir) {
+			// The walk met a pointer that leads to no board. The other ways a
+			// board can be named and not be there (an override, a [[board]]) are
+			// findings of their own already.
+			ps = append(ps, dirUnresolved(dir, err))
 		}
 		r.Resolutions = append(r.Resolutions, dr)
 	}

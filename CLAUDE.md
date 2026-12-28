@@ -9,7 +9,7 @@ furrow 自身の task は、**共有の central board**（private な `akira-tor
 user-level の設定を通してその board に解決される。
 
 - 正規のコマンド:
-  `furrow add|ls|show|next|brief|revisit|search|stats|board|boards|doctor|claim|release|edit|note|reconcile|attach|done|move|set|check|epic|sync|apply|archive|unarchive|rm|tidy|upgrade|lint|config|init|schema|version|vocab`。
+  `furrow add|ls|show|next|brief|revisit|search|stats|board|doctor|edit|note|reconcile|attach|done|move|set|check|epic|sync|apply|archive|unarchive|rm|tidy|upgrade|lint|config|init|schema|version|vocab`。
   **`furrow brief [--json]`** は、セッションの開始時に読むもの（`next -r` → `show <id>` を 1 つのプロセスで行う。
   git には決して触らない）。共有の board では `furrow sync && furrow brief` で状況をつかみ、読む前と書いた後に
   `furrow sync` を実行する。
@@ -29,16 +29,16 @@ store は、それが仕える repo の**中**に置くか（**repo-local board*
 **mode** で、git の remote があり、ほかの書き手がいる board は **shared board**（既定。何も書かないことで宣言する）、
 remote の無い 1 台の機械の上の board は `mode = "standalone"` を設定する。構造化されたメタデータは、
 task ごとに 1 つの JSON の shard `.furrow/tasks/<id>.json` にあり（`epics/` も同じ。決定的で、機械が書く）、
-board 全体の layout の版は `.furrow/meta.json`（`{"schema_version": 13}`）にある。長い文章は
+board 全体の schema の版は `.furrow/meta.json`（`{"schema_version": 14}`）にある。長い文章は
 `.furrow/bodies/<id>.md` にあり（手でも agent でも編集できる）、人間の設定は `.furrow/config.toml` にある。
 cobra の CLI がこれを動かす。Go 製で、クロスプラットフォーム、brew/nix でパッケージしている。
 
 ## build と実行
 
 ```sh
-go build ./...                          # compile (use GOTOOLCHAIN=local on Go 1.26+)
+go build ./...                          # compile (use GOTOOLCHAIN=local on Go 1.27+)
 go test ./...                           # all packages
-sh scripts/repin-vendorhash.sh            # after go.mod/go.sum change: re-derive flake.nix vendorHash (needs nix)
+sh scripts/repin-vendorhash.sh            # after go.mod/go.sum/import change: re-derive flake.nix vendorHash (needs nix)
 ./run.sh ls --json                      # build + run a subcommand
 ```
 
@@ -50,7 +50,7 @@ sh scripts/check.sh   # the one command; its header says what it runs and
                       # Run it before finishing.
 ```
 
-- **CLI**: headless でそのまま実行できる。
+- 書き込みの順を変えたら、`scripts/kill-writes.sh` も打つ。
 - **決定性と drift** は、約束ではなくガードで守る。ガードの一覧は、docs/architecture.md の
   "How the invariant is guarded" にある（golden の round-trip、`TestShardFieldsGolden`、
   `TestFrozenBoardRoundTripsByteIdentical` — テスト対象のコードが書いていない唯一の fixture — と、single-path と
@@ -88,20 +88,22 @@ store の port には決して直接触らない。TUI/GUI の front-end は rep
 ### 凍結され、衝突しない id と、疎な priority
 id（`t-k3m9p`）は**凍結**されている: 決して再利用せず、決して番号を振り直さない。id は**ランダム**で
 （prefix + ランダムな Crockford-base32 の suffix、`[ids].width` 文字）、共有のカウンタ無しに手元で生成する。そのため、
-別々の worktree から同時に `furrow add` しても衝突しない（使用中の id か archive 済みの id とまれにぶつかったときは、
+別々の worktree から同時に `furrow add` しても衝突しない。使用中の id か archive 済みの id とまれにぶつかったときは、
 アプリがやり直す。`lint` は、board と `archive/` をまたいで、重複をすべて指摘する。store の 2 つの実装はどちらも、
-重複を含む index の Save を**拒否する**）。古い数字の id（`t-0042`）は有効なままである。lane の中の順序は、
-疎な整数の `priority`（10 刻み）で決まる。lane の間隔を振り直すのは隙間が尽きたときだけで、それは envelope の
-`renumbered` で報告し、隣の task の `updated` は進めない。
+重複した id、空の id、path を名指す id を含む index の Save を**拒否する**。古い数字の id（`t-0042`）は
+有効なままである。lane の中の順序は、
+疎な整数の `priority`（10 刻み）で決まる。lane の間隔を振り直すのは、置く所に空いた数が無いときだけで、envelope の
+`renumbered`（`set --before|--after`）か note で報告し、隣の task の `updated` は進めない。
 
 ### 設定
 `.furrow/config.toml` の読み取りは **clamp-don't-reject** である: 未知のキーと範囲外の値は既定値に戻り、
 `furrow lint` が出す警告になる。読むときは `internal/config` を通す。**唯一の書き手は `furrow config set`** で、
 必要な箇所だけを書き換え、読み取りが寛容なのに対して**厳格**である（`furrow config set --help`）。ほかの
 コマンドは読むだけで、例外は、新しいテンプレートを書く `init` と `config init` である。
-出荷している section は `[lanes]`、`[next]`、`[priority]`、`[ids]`、`[archive]`、`[lint]`、`[due]`、`[revisit]` と、
+出荷している section は `[lanes]`、`[epic]`、`[epic.lanes]`、`[next]`、`[priority]`、`[ids]`、`[archive]`、`[lint]`、`[due]`、`[start]`、`[revisit]`、key ごとの `[meta.<key>]` と、
 トップレベルの `mode` と `default_repo` である。
-注釈付きの正本の写しは、repo の root の `config.toml`（`furrow init` が書き、check.sh が 1 byte ずつ照合する）である。
+注釈付きの正本の写しは、repo の root の `config.toml` である。`furrow init` は、これに PC の `[due].timezone` の
+1 行だけを足して書き、check.sh が残りを 1 byte ずつ照合する。
 ここの文章の一覧を信じず、それを読む。USER-LEVEL の設定は、機械ごとの `[[board]]` の項目を持つ（repo の root の
 `config.global.toml` が、その注釈付きの写しである）。
 **board 自身の `default_repo` は FALLBACK の scope である**（docs/architecture.md の "Scope vs store"）。checkout から
@@ -112,6 +114,8 @@ JSON Schema の源は `internal/schema.TaskV2` / `MetaV2` / `EpicV2` である�
 `docs/schema/` と diff する）。struct を変えたら、schema の const、コミットしたファイル、golden を一緒に変える。
 トップレベルの object は `additionalProperties: true` を宣言する（passthrough が未知のキーを書くため）。
 `$defs.checklistItem` は `false` のままにする。
+command の `--json` の schema（`furrow schema <command>`）は、view の struct から導く。view を変えたら、
+`go test ./internal/cli -run TestReadSchemas -update-schemas` で `docs/schema/read/` を作り直す。
 
 **shard の field を足すなら、既定の答えは BUMP である。** passthrough によって、古い binary は知らない field を
 **保持する**が、それに**従う**わけではない（将来の `"blocked": true` は忠実に運ばれ、それでも task は `next` に
@@ -124,7 +128,7 @@ JSON Schema の源は `internal/schema.TaskV2` / `MetaV2` / `EpicV2` である�
 **版の関門は両側にあり、`core.SchemaVersion` は、この binary が書く版である — board が宣言する版ではない**。
 より**新しい** board は `schema-too-new`（`core.CheckSchemaVersion`）、より**古い** board は、読み取り
 （`core.CheckReadable`）でも書き込み（`core.CheckWritable`）でも `schema-upgrade-required` になる。この binary が
-書かない layout を読むコードは無い — docs/architecture.md の "two-sided version gate"。そのため、**普通の書き込みは
+書かない schema を読むコードは無い — docs/architecture.md の "two-sided version gate"。そのため、**普通の書き込みは
 `meta.json` の `schema_version` に決して触らない**（`fsstore.Save` が版を書き込むのは、新しい空の store だけ）。
 `scripts/check-schema-write-guard.sh` が、これが崩れていないことを grep で確かめる（このガードのきっかけになった
 2026-07-13 の障害は、docs/non-goals.md に記録がある）。**版を上げるのは `furrow upgrade` だけ**で、それは
@@ -148,11 +152,11 @@ JSON Schema の源は `internal/schema.TaskV2` / `MetaV2` / `EpicV2` である�
   ときに要ることと、どの `--help` も単独では言わないことを持つ。だから、コマンドの振る舞いは README ではなく、その
   `--help` に書く。ユーザーに見える変更では、README と docs/ の層（architecture/glossary/non-goals）をコードと一致
   させ、**同じ変更の中で docs/ の層を見渡して直す**: drift は、ちょうどガードの見ていないところに溜まる。見ている
-  ガードは 3 つあり、何を守るかはそれぞれの header にある。
+  ガードは 4 つあり、何を守るかはそれぞれの header にある。
   [`scripts/check-readme-parity.sh`](scripts/check-readme-parity.sh) は、README の workflow の pin、literal と文章の
-  両方の layout の版、Go の path の module major を見る。[`scripts/check-docs-vocab.sh`](scripts/check-docs-vocab.sh) も
-  その 1 つである。[`scripts/check-docs-budget.sh`](scripts/check-docs-budget.sh) は、README を除く文書ごとの分量の上限を
-  見る。
+  両方の schema の版、Go の path の module major を見る。[`scripts/check-docs-vocab.sh`](scripts/check-docs-vocab.sh) も
+  その 1 つである。`scripts/check-docs-budget.sh` は README を除く文書ごとの、`scripts/check-help-budget.sh` は
+  `--help` ごとの分量の上限を見る。
   **閉じた語彙（コマンド、`[section]`、revisit の signal、`-q` の qualifier）に要素を足したら、
   `check-docs-vocab.sh` の claims の表が名指す文書の範囲にも列挙しなければならない。しなければ CI が失敗する。**
 - README のコマンドの表は、`scripts/gen-command-table.sh` が**生成する**（手順はその header にある）: `internal/cli` の

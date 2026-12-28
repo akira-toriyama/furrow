@@ -8,10 +8,10 @@
 #
 #   core.Problem's doc — which calls ITSELF "The closed vocabulary" — was three
 #   lint codes behind the registry it duplicated; docs/non-goals.md's "Built and
-#   real today" list omitted brief/boards/doctor/ref; architecture.md's config
-#   table omitted [types]/[review]/[lint]; README's annotated config example
-#   omitted four more; and the revisit-signal list had lost the two schema-v5
-#   container codes in three separate files.
+#   real today" list omitted four commands; architecture.md's config table
+#   omitted three sections; README's annotated config example omitted four
+#   more; and the revisit-signal list had lost two codes in three separate
+#   files.
 #
 # The pre-existing guard (check-docs-commands.sh) reads ONE section of ONE file,
 # which is precisely why non-goals.md was free to lose the same four commands
@@ -52,8 +52,8 @@
 # config.toml instead of copying subkeys, and the init-template byte-diff in
 # check-live.sh guards that file.
 # Most cobra help strings (Use/Short/Long) are NOT guarded: review sees them
-# move with the command, and the two rots found anyway (schema epic, brief's
-# due/pinned) were fixed by hand rather than by growing a help-scanning guard.
+# move with the command, and the two rots found anyway (schema epic, the bands
+# of brief) were fixed by hand rather than by growing a help-scanning guard.
 # The exceptions are claims on a source file below: a help text that is the one
 # home of a vocabulary whose registry sits in another package.
 #
@@ -219,6 +219,12 @@ check_claim() {
     echo "  (register it in internal/app/vocab.go, or fix the claim's spelling)" >&2
     return 1
   }
+  # The docs list the config's sections and leave the keys below them to
+  # config.toml, so what a config-keys claim asks for is the part before the
+  # first dot, once each.
+  if [ "$cc_vocab" = config-keys ]; then
+    cc_members="$(printf '%s\n' "$cc_members" | cut -d. -f1 | sort -u)"
+  fi
   if [ -z "$cc_members" ]; then
     echo "✖ vocabulary '$cc_vocab' is empty — this claim would pass on any text" >&2
     return 1
@@ -344,7 +350,7 @@ check_claim() {
 # metacharacters that broke the sed-based first version, so that failure cannot
 # come back quietly either.
 self_test() {
-  st_dir="$(mktemp -d)"
+  st_dir="$(mktemp -d "${TMPDIR:-/tmp}/check-docs-vocab.XXXXXX")"
   st_start='^`internal/config` region begins'
   st_end='^region ends `a/b`'
 
@@ -488,15 +494,16 @@ self_test
 # CLAUDE.md is claimed for what it still enumerates (commands, config keys,
 # modes, layouts): it is the canon an agent reads INSTEAD of the code, so a
 # vocabulary that drifts there misinforms every session. The command-contract
-# vocabularies (revisit codes, incoming kinds, the -q terms) are claimed in the
-# source, in the help text or the comment that enumerates them. A claim
-# may also name a SOURCE file — a doc comment that enumerates a vocabulary is the
-# same defect with a shorter blast radius, and it is where the audit's worst
-# instance lived: core.Problem's comment called itself "the closed vocabulary"
-# while sitting three lint codes behind the registry one screen below it. Source
-# files take `complete` only: doc comments carry no backticks, so there is no
-# candidate token to check, and the guard refuses such a claim outright rather
-# than passing on nothing.
+# vocabularies (revisit codes, the sync progress keys, the -q terms) are
+# claimed in the source, in the help text or the comment that enumerates them.
+# The incoming kinds have no claim: `sync --help` names their registry and lists
+# none. A claim may also name a SOURCE file — a doc comment that enumerates a
+# vocabulary is the same defect with a shorter blast radius, and it is where the
+# audit's worst instance lived: core.Problem's comment called itself "the closed
+# vocabulary" while sitting three lint codes behind the registry one screen
+# below it. Source files take `complete` only: doc comments carry no backticks,
+# so there is no candidate token to check, and the guard refuses such a claim
+# outright rather than passing on nothing.
 status=0
 checked=0
 while IFS='|' read -r dir vocab shape file start end; do
@@ -518,8 +525,7 @@ complete|revisit-summary-keys||internal/app/revisit.go|^// RevisitSummary tallie
 complete|query-qualifiers||internal/cli/cmd_query.go|^.*"  lane: label: repo: |^.*"  has:<field> no:<field>
 complete|query-presence||internal/cli/cmd_query.go|^.*"  has:<field> no:<field>|^.*"  is:<state>
 complete|query-is||internal/cli/cmd_query.go|^.*"  is:<state>|^.*"  a word, or
-complete|incoming-kinds||internal/cli/cmd_sync.go|^.*progress object \{committed, pulled|^.*What rides along: after a successful sync
-complete|sync-progress-keys||internal/cli/cmd_sync.go|^.*progress object \{committed, pulled|^.*What rides along: after a successful sync
+complete|sync-progress-keys||internal/cli/cmd_sync.go|^.*"--json prints one object on stdout|^.*"Exit 0 is not yet
 subset|error-kinds|^[a-z]+(-[a-z]+)+$|README.md|^. `kind` . Cause|^`furrow vocab error-kinds`
 # doctor-codes is registered in `furrow vocab` but deliberately UNCLAIMED: every
 # doc region that names doctor codes also names `doctor-unhealthy` — an ERROR

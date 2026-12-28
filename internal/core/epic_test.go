@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 )
@@ -16,38 +17,24 @@ func sampleEpic() *Epic {
 		ID:     "e-k3m9",
 		Title:  "旅行の準備",
 		Goal:   "旅行前の準備をして <b>パンフレット</b> を作る",
-		Active: true,
 		Labels: []string{"travel", "aug", "travel"}, // unsorted + duplicated
-		Repos:  []string{"akira-toriyama/furrow"},
-		Meta: map[string]string{
+		Meta: strMeta(map[string]string{
 			"場所": "北海道",
 			"期間": "2026/08/10 ~ 2026/08/15", // inserted before 場所? map order is random either way
-		},
+		}),
 		Created:   created,
 		Updated:   created,
 		Closed:    nil,
 		Deps:      []string{"e-zz10", "e-aa01", "e-zz10"}, // unsorted + duplicated, like Labels
-		Pinned:    true,
-		Anchor:    "2026-08-10", // the v11 anchor day
-		Successor: "e-nx01",     // the v12 declared successor
+		Anchor:    "2026-08-10",                           // the v11 anchor day
+		Successor: "e-nx01",                               // the v12 declared successor
+		Lane:      "active",                               // the v14 lane
 	}
 }
 
 func TestEpicPath(t *testing.T) {
 	if got := EpicPath("e-k3m9"); got != "epics/e-k3m9.json" {
 		t.Errorf("EpicPath = %q, want %q", got, "epics/e-k3m9.json")
-	}
-}
-
-func TestEpicIsOpen(t *testing.T) {
-	e := sampleEpic()
-	if !e.IsOpen() {
-		t.Error("a nil Closed must read as open")
-	}
-	now := time.Now()
-	e.Closed = &now
-	if e.IsOpen() {
-		t.Error("a set Closed must read as closed")
 	}
 }
 
@@ -125,7 +112,7 @@ func TestMarshalEpicDetails(t *testing.T) {
 		`"場所": "北海道"`,
 		`"created": "2026-07-28T01:02:03Z"`, // sub-second truncated
 		`"closed": null`,
-		`"active": true`,
+		`"lane": "active"`,
 	} {
 		if !bytes.Contains(b, []byte(want)) {
 			t.Errorf("marshalled epic missing %s:\n%s", want, b)
@@ -142,7 +129,7 @@ func TestMarshalEpicDetails(t *testing.T) {
 	}
 }
 
-// TestMarshalEpicEmptyCollections: nil Labels/Repos/Meta serialize as empty
+// TestMarshalEpicEmptyCollections: nil Labels/Meta serialize as empty
 // containers, never null — the []-not-null rule, extended to the meta map. A
 // null would make "no labels" and "labels absent" two different on-disk shapes.
 func TestMarshalEpicEmptyCollections(t *testing.T) {
@@ -150,7 +137,7 @@ func TestMarshalEpicEmptyCollections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"labels": []`, `"repos": []`, `"meta": {}`, `"goal": ""`} {
+	for _, want := range []string{`"labels": []`, `"meta": {}`, `"goal": ""`} {
 		if !bytes.Contains(b, []byte(want)) {
 			t.Errorf("bare epic missing %s:\n%s", want, b)
 		}
@@ -166,13 +153,12 @@ func TestEpicRoundTripPreservesUnknownKeys(t *testing.T) {
   "id": "e-k3m9",
   "title": "旅行の準備",
   "goal": "",
-  "active": false,
   "labels": [],
-  "repos": [],
   "meta": {},
   "created": "2026-07-28T00:00:00Z",
   "updated": "2026-07-28T00:00:00Z",
   "closed": null,
+  "lane": "someday",
   "budget": 1200,
   "owner_hint": "tommy"
 }
@@ -207,5 +193,30 @@ func TestEpicRoundTripPreservesUnknownKeys(t *testing.T) {
 func TestUnmarshalEpicRejectsGarbage(t *testing.T) {
 	if _, err := UnmarshalEpic([]byte("{ not json")); err == nil {
 		t.Error("expected a validation error on malformed epic shard")
+	}
+}
+
+// `activated` is written like every other instant in a shard — whole seconds,
+// UTC, RFC3339 — and an epic never activated has no key at all, so its bytes
+// are the ones a v12 furrow wrote.
+func TestMarshalEpicActivated(t *testing.T) {
+	never, err := MarshalEpic(&Epic{ID: "e-0001", Title: "epic"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(never), "activated") {
+		t.Errorf("an epic never activated must carry no `activated` key:\n%s", never)
+	}
+	when := time.Date(2026, 12, 14, 22, 50, 7, 999, time.FixedZone("JST", 9*3600))
+	data, err := MarshalEpic(&Epic{ID: "e-0001", Title: "epic", Activated: &when})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"activated": "2026-12-14T13:50:07Z"`) {
+		t.Errorf("activated must be whole-second UTC RFC3339:\n%s", data)
+	}
+	back, err := UnmarshalEpic(data)
+	if err != nil || back.Activated == nil || !back.Activated.Equal(when.Truncate(time.Second)) || len(back.ExtraKeys()) != 0 {
+		t.Errorf("round trip: activated = %v, parked = %v (%v)", back.Activated, back.ExtraKeys(), err)
 	}
 }

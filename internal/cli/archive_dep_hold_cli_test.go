@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -27,7 +28,7 @@ func TestCLIArchiveByIDRefusesALiveDep(t *testing.T) {
 		t.Fatalf("archiving a live dep should be exit 2 kind referenced, got %+v", fe)
 	}
 	refs, _ := json.Marshal(fe.Details)
-	if want := `"deps":[{"from":"` + waiter + `","to":"` + dep + `"}]`; !strings.Contains(string(refs), want) {
+	if want := `"deps":[{"from":"` + waiter + `","to":"` + dep + `","in_archive":false}]`; !strings.Contains(string(refs), want) {
 		t.Errorf("details.references should carry the edge %s:\n%s", want, refs)
 	}
 	if out, code := run(t, "show", dep); code != 0 {
@@ -117,7 +118,7 @@ func TestCLIArchiveSweepHoldsLiveDeps(t *testing.T) {
 	}
 
 	out, _ := run(t, "archive", "--all-repos")
-	if !strings.Contains(out, "would be held in the hot store: t-mid0  t-mid0 — still a dep of t-open") {
+	if !strings.Contains(out, "would be held on the board: t-mid0  t-mid0 — still a dep of t-open") {
 		t.Errorf("the preview should name the held task and its dependent:\n%s", out)
 	}
 
@@ -129,5 +130,35 @@ func TestCLIArchiveSweepHoldsLiveDeps(t *testing.T) {
 	r = sweep()
 	if got := ids(r); got != "t-root,t-mid0,t-open" || len(r.Held) != 0 {
 		t.Errorf("second sweep moved %q held %v, want the whole chain and none held", got, r.Held)
+	}
+}
+
+// `archive <id>...` names every id that is not on the board, as `done` and `rm`
+// do: it stopped at the first one, so two typos took two runs to find (t-yp8r).
+func TestArchiveNamesEveryMissingID(t *testing.T) {
+	initStore(t)
+	done := addTask(t, "finished")
+	retired := addTask(t, "retired")
+	mustRun(t, "done", done, retired)
+	mustRun(t, "archive", retired, "--yes")
+
+	for _, yes := range [][]string{nil, {"--yes"}} {
+		fe, _ := runErr(t, append([]string{"archive", "t-nope1", done, retired, "t-nope2", "t-nope1"}, yes...)...)
+		if fe == nil || fe.Code != core.CodeNotFound || fe.Kind != core.KindNotFound {
+			t.Fatalf("archive with ids that name no task = %+v, want exit 1 not-found", fe)
+		}
+		details, _ := fe.Details.(map[string]any)
+		if got, _ := details["missing"].([]string); !slices.Equal(got, []string{"t-nope1", retired, "t-nope2"}) {
+			t.Errorf("details.missing = %v, want every miss once, in the order typed", details["missing"])
+		}
+		if got, _ := details["archived"].([]string); !slices.Equal(got, []string{retired}) {
+			t.Errorf("details.archived = %v, want %s", details["archived"], retired)
+		}
+		if !strings.HasPrefix(fe.Msg, "3 of 4 ids not found — nothing was archived (1 archived — ") {
+			t.Errorf("message = %q", fe.Msg)
+		}
+	}
+	if !strings.Contains(mustRun(t, "ls", "--all"), done) {
+		t.Error("a refused archive moved the task it could name")
 	}
 }

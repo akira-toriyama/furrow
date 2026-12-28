@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/akira-toriyama/furrow/v11/internal/app"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
@@ -23,79 +22,12 @@ type syncOutput struct {
 }
 
 // boardScopeRepo is the board's auto scope repo (owner/repo) when auto-filtering
-// is on, else "" (whole board). Shared by the sync summary's scope and its label.
+// is on, else "" (whole board): the scope of the JSON's revisit summary.
 func boardScopeRepo(a *app.App) string {
 	if a.DefaultRepo != "" && a.AutoFilter {
 		return a.DefaultRepo
 	}
 	return ""
-}
-
-// revisitScopeLabel is the tag shown after the counts: the auto repo's short
-// name (segment after the last "/"), or "board" when the sync ran board-wide.
-func revisitScopeLabel(a *app.App) string {
-	repo := boardScopeRepo(a)
-	if repo == "" {
-		return "board"
-	}
-	if i := strings.LastIndex(repo, "/"); i >= 0 && i+1 < len(repo) {
-		return repo[i+1:]
-	}
-	return repo
-}
-
-// revisitLine is the human nudge appended after the sync summary: one line per
-// entity, each ending with the command that answers it — the task signals
-// point at the read `furrow revisit`, the epic signals at the read `furrow
-// revisit --epics`. A line prints only when its own counts are non-zero (a nudge
-// whose read would come back empty teaches the reader to skip it: the epic
-// counts once rode the task line and pointed at a read that never listed an
-// epic, t-3f5t). Empty summary -> "" (the caller prints nothing, so a clean
-// board stays quiet).
-func revisitLine(sum app.RevisitSummary, scope string) string {
-	if sum.Empty() {
-		return ""
-	}
-	var lines []string
-	// dep-done is not in the summary: it stays on a task until the task closes,
-	// however often the task was re-judged, so its count never fell to zero and
-	// the line never went quiet (app.RevisitSummary).
-	if len(sum.Stale) > 0 {
-		lines = append(lines, fmt.Sprintf("revisit: %d stale (%s%s) — furrow revisit", len(sum.Stale), scope, staleWaitingNote("; ", sum)))
-	}
-	if b := epicCountsLine(sum); b != "" {
-		lines = append(lines, fmt.Sprintf("%s (%s) — furrow revisit --epics", b, scope))
-	}
-	return strings.Join(lines, "\n")
-}
-
-// staleWaitingNote says how many stale tasks the nudge's count leaves out, led
-// by sep; "" when it leaves out none. The line points at `furrow revisit`,
-// which lists those tasks too: without the note the two counts cannot be
-// reconciled (measured: `36 stale` on the line, 89 in the read).
-func staleWaitingNote(sep string, sum app.RevisitSummary) string {
-	if sum.StaleWaiting == 0 {
-		return ""
-	}
-	return fmt.Sprintf("%s%d more in epics waiting their turn", sep, sum.StaleWaiting)
-}
-
-// epicCountsLine is the `epics: N epic-all-done, M epic-stuck` counts, in the
-// summary's key order and only the non-zero keys; "" when no epic signal fired.
-// EVERY epic key the summary counts must be in epicRevisitCounts: Empty() gates
-// the nudges, so a key counted but not rendered would print a nudge that names
-// nothing (measured once, with a key since removed).
-func epicCountsLine(sum app.RevisitSummary) string {
-	var parts []string
-	for _, c := range epicRevisitCounts(sum) {
-		if len(c.ids) > 0 {
-			parts = append(parts, fmt.Sprintf("%d %s", len(c.ids), c.label))
-		}
-	}
-	if len(parts) == 0 {
-		return ""
-	}
-	return "epics: " + strings.Join(parts, ", ")
 }
 
 // pendingBodiesNote is the stderr nudge when a sync deliberately left modified
@@ -108,23 +40,35 @@ func pendingBodiesNote(ids []string) string {
 		len(ids), strings.Join(ids, ", "))
 }
 
-// unpublishedNote is the remedy line for what a --pull-only sync left in the
-// checkout (progress key `unpublished`): the JSON carries the two counts, and
-// this says what they are counts of and the one command that publishes them.
-func unpublishedNote(u app.Unpublished) string {
-	var parts []string
+// unpublishedNotes are the remedy lines for what a --pull-only sync left in the
+// checkout (progress key `unpublished`), one for each command that publishes a
+// part of it: the plain sync for the commits and the files furrow wrote, and
+// the line a plain sync prints itself for the hand-edited bodies it leaves
+// (pendingBodiesNote). A part that is empty has no line. On a board with no
+// remote (local_only) there are only files, and the plain sync commits them.
+func unpublishedNotes(u app.Unpublished, local bool) []string {
+	var parts, notes []string
 	if u.Commits > 0 {
 		parts = append(parts, fmt.Sprintf("%d commit(s)", u.Commits))
 	}
-	if u.Files > 0 {
-		parts = append(parts, fmt.Sprintf("%d changed board file(s)", u.Files))
+	if files := u.Files - len(u.PendingBodies); files > 0 {
+		parts = append(parts, fmt.Sprintf("%d changed board file(s)", files))
 	}
-	return fmt.Sprintf("--pull-only published nothing, and this checkout holds %s the remote lacks — a plain `furrow sync` publishes them",
-		strings.Join(parts, " and "))
+	if held := strings.Join(parts, " and "); held != "" {
+		if local {
+			notes = append(notes, fmt.Sprintf("--pull-only committed nothing, and this checkout holds %s — a plain `furrow sync` commits them", held))
+		} else {
+			notes = append(notes, fmt.Sprintf("--pull-only published nothing, and this checkout holds %s the remote lacks — a plain `furrow sync` publishes them", held))
+		}
+	}
+	if len(u.PendingBodies) > 0 {
+		notes = append(notes, pendingBodiesNote(u.PendingBodies))
+	}
+	return notes
 }
 
-// syncScope builds the strict repo scope for the post-sync summary: the board's
-// auto repo when auto-filtering, else the whole board.
+// syncScope builds the strict repo scope for the JSON's revisit summary: the
+// board's auto repo when auto-filtering, else the whole board.
 func syncScope(a *app.App) app.QueryOpts {
 	return app.QueryOpts{ScopeRepo: boardScopeRepo(a)}
 }
@@ -134,6 +78,18 @@ func syncScope(a *app.App) app.QueryOpts {
 func pushRetryBounds() string {
 	retries, wait := app.PushRetryBounds()
 	return fmt.Sprintf("up to %d more times, with waits of %s in all", retries, wait)
+}
+
+// syncWaits is the help's paragraph on what a sync says while it waits and
+// where it stops waiting, read from the values themselves so that the two
+// cannot drift.
+func syncWaits() string {
+	return fmt.Sprintf("A wait that lasts %s says so on stderr, in one line:\n"+
+		"`sync has waited %s for …`. The fetch is stopped after %s and the push after\n"+
+		"%s, its pre-push hook included: git-failed with `retryable` true, and what\n"+
+		"sync committed intact.",
+		core.SpokenDuration(app.WaitNoteAfter), core.SpokenDuration(app.WaitNoteAfter),
+		core.SpokenDuration(app.FetchLimit), core.SpokenDuration(app.PushLimit))
 }
 
 // newSyncCmd wires `furrow sync` — the multi-machine ritual (commit the board,
@@ -147,263 +103,172 @@ func newSyncCmd() *cobra.Command {
 	var pullOnly bool
 	c := &cobra.Command{
 		Use:   "sync",
-		Short: "Commit the board, pull --rebase, push (thin git wrapper)",
-		Long: "sync runs the shared-board ritual as one command, against the git repository\n" +
-			"enclosing the board:\n" +
+		Short: "Commit the board, pull --rebase, push",
+		Long: "sync runs the shared-board ritual as one command, in the git repository that\n" +
+			"holds the board: commit .furrow/, fetch and rebase, push.\n" +
 			"\n" +
-			"  furrow sync                        # commit the board, pull --rebase, push\n" +
-			"  furrow sync --include-body <id>    # also commit that hand-edited body\n" +
-			"  furrow sync --pull-only            # step 2 alone: no commit, no push\n" +
+			"  furrow sync                          # commit the board, pull --rebase, push\n" +
+			"  furrow sync -m \"triage inbox\"        # with this commit message\n" +
+			"  furrow sync --include-body t-k3m9p   # also commit that hand-edited body\n" +
+			"  furrow sync --all-bodies             # every dirty body: your own checkout\n" +
+			"  furrow sync --pull-only              # fetch and rebase only: publish nothing\n" +
+			"  furrow sync --json                   # one JSON object\n" +
 			"\n" +
-			"  1. auto-commit, scoped to the .furrow/ directory (other dirty files in the\n" +
-			"     repo are never swept in)\n" +
-			"  2. git fetch, then git rebase --autostash @{u} (onto the tracking ref, not\n" +
-			"     FETCH_HEAD, so a co-writer's concurrent fetch can't race it)\n" +
-			"  3. git push, when the branch has a commit the remote lacks, whoever made it\n" +
-			"     (tried again when a co-writer got it refused, as below)\n" +
+			"Run it before you read a shared board and after you write to it: furrow has no\n" +
+			"daemon.\n" +
 			"\n" +
-			"With nothing to send, step 3 is left out: no push, no pre-push hook, and no\n" +
-			"need of a key that may push. One case pushes all the same: git push goes\n" +
-			"somewhere else than the branch pulls from (a pushRemote, a push URL of its\n" +
-			"own), as that place can be behind.\n" +
+			"The commit takes .furrow/ alone, never another dirty file of the repository.\n" +
+			"There, the shards, meta.json, config.toml, attached files and the archive are\n" +
+			"always committed. A bodies/<id>.md is committed when it is new, when furrow\n" +
+			"wrote it since its last commit (note, edit, --note, apply), or when\n" +
+			"--include-body names it. Any other edited body is left for its author:\n" +
+			"`pending_bodies` and a stderr note list it. furrow knows what it wrote by a\n" +
+			"record in .furrow/.local/, which git ignores. A file furrow does not own is\n" +
+			"never committed: `foreign_files` and a stderr note name it.\n" +
 			"\n" +
-			"--pull-only runs step 2 alone, behind the same pre-flights: nothing is\n" +
-			"committed and git push is never run, so it reads the board from a checkout\n" +
-			"whose own writes are not to go out yet. Dirty files are autostashed around the\n" +
-			"rebase and local commits replayed onto upstream, as in a plain sync; what the\n" +
-			"checkout then holds that the remote lacks is counted in `unpublished` and\n" +
-			"keeps `complete` false — a plain `furrow sync` publishes it.\n" +
-			"--message, --include-body and --all-bodies shape the commit, so each is exit 2\n" +
-			"beside --pull-only.\n" +
+			"Each commit carries a `Furrow-sync:` trailer that says which run wrote it\n" +
+			"(host, pid, via, as, dir): as = the environment variable FURROW_AS, a name of\n" +
+			"your choice for the session, left out unless it is one word.\n" +
 			"\n" +
-			"The paragraphs go in the order a session meets them: what the commit takes,\n" +
-			"what sync prints, a push that is refused, the failures a re-run settles, the\n" +
-			"refusals before anything is committed, your own dirty files — then what a pull\n" +
-			"that meets another writer's work does: the merge, a claim, a sync-conflict and\n" +
-			"the way out of it, and a repeating task closed on both sides.\n" +
+			"--json prints one object on stdout, on failure too: {committed, pulled,\n" +
+			"pushed, conflict, complete, local_only, committed_bodies, pending_bodies,\n" +
+			"pending_stash, cleared_rebase, foreign_files, switches, incoming,\n" +
+			"merged_shards, unpublished}, with `revisit` and `lint` when they hold\n" +
+			"something. `furrow schema sync` says when each key is there.\n" +
 			"\n" +
-			"What the commit takes: within .furrow/, machine-written files (the tasks/ and\n" +
-			"epics/ *.json shards, meta.json, config.toml, the board's .gitattributes /\n" +
-			".gitignore, attach's bodies/assets/, and the same under archive/, archived\n" +
-			"bodies included) are always committed; a hand-edited bodies/<id>.md (a task's\n" +
-			"or an epic's) is committed only when it is new or named with --include-body —\n" +
-			"a merely modified body is left for its author (listed in pending_bodies) so a\n" +
-			"co-located checkout never commits another operator's WIP — except a body\n" +
-			"furrow ITSELF wrote (note / edit --body / a --note / apply): the writing\n" +
-			"command records the id for this checkout and a plain sync publishes it as if\n" +
-			"named with --include-body. The record is .furrow/.local/touched-bodies, in a\n" +
-			"directory git ignores and no sync commits; a command that cannot write it says\n" +
-			"so on stderr and names the --include-body that publishes the body.\n" +
-			"--all-bodies restores the old sweep for a checkout you know is yours alone. A\n" +
-			"file furrow does not own (an editor swap, a backup ~, a stray .tmp-*) is never\n" +
-			"committed and is disclosed in foreign_files + a stderr note. The commit carries\n" +
-			"a \"Furrow-sync: host=… pid=… via=… as=… dir=…\" trailer (via = the\n" +
-			"parent-process chain; as = FURROW_AS, present when it names a writer), so a\n" +
-			"shared board's history says which execution wrote it.\n" +
+			"Exit 0 is not yet \"published\". `complete` is true only for a sync that\n" +
+			"succeeded and left no body or stash pending and nothing unpublished. `pushed`\n" +
+			"says only that the remote has the branch's commits, also when no push had to\n" +
+			"run.\n" +
 			"\n" +
-			"What sync prints: under --json, the progress object {committed, pulled,\n" +
-			"pushed, conflict, complete, committed_bodies, pending_bodies, pending_stash,\n" +
-			"foreign_files, switches, incoming, merged_shards, claims_lost, unpublished} on\n" +
-			"stdout, on failure too. `pushed` is true when the remote has every commit sync\n" +
-			"found on the branch, also when it had them all before and no push was run.\n" +
-			"`complete` is true only for a sync that succeeded with no body or stash left\n" +
-			"pending and nothing unpublished, so neither a pushed-but-incomplete sync nor a\n" +
-			"failed one reads as fully published. Without --json, stdout is one summary\n" +
-			"line in its place, `sync: committed=… pulled=… pushed=… conflict=…`. It has no\n" +
-			"`complete`: `pending_bodies=N`, `pending_stash=N`, `unpublished_commits=N` and\n" +
-			"`unpublished_files=N` end the line when the sync left any, so after exit 0 a\n" +
-			"line with none of them is the complete one (`foreign_files=N` is appended the\n" +
-			"same way and does not make a sync incomplete).\n" +
-			"`unpublished` is --pull-only's alone ({commits, files}, absent when both are\n" +
-			"0): the branch's commits upstream lacks after the rebase, and the changed\n" +
-			"board files a plain sync would commit or list in pending_bodies.\n" +
-			"`foreign_files` names the non-furrow files left uncommitted and `switches` the\n" +
-			"epics this sync publishes an activation of ({epic, title, at}, at = the epic's\n" +
-			"`activated` in RFC3339; the human line shows it in local time with the\n" +
-			"offset). `claims_lost` lists the claim writes of this checkout that did not\n" +
-			"survive the pull ({id, claim, lost}: `claim` {by, until} is the one the task\n" +
-			"keeps, `lost` the claim this checkout had written — absent when what it wrote\n" +
-			"was a release). `incoming` classifies the task changes the pull brought IN —\n" +
-			"the other machines' and CI's writes, from the pre-pull vs post-pull shard\n" +
-			"diff: created / closed / reopened / moved / refiled / archived / unarchived /\n" +
-			"removed / updated, with the old and new lane or epic on the moves — and prints\n" +
-			"as one \"incoming:\" line, so the CI that closed your in-progress task surfaces\n" +
-			"in the sync that pulled it, not on a later re-read.\n" +
+			"Without --json, stdout starts with one line:\n" +
+			"`sync: committed=… pulled=… pushed=… conflict=…`. It names what the sync left\n" +
+			"as `pending_bodies=N`, `pending_stash=N`, `unpublished_commits=N` and\n" +
+			"`unpublished_files=N`: after exit 0, a line with none of them is the complete\n" +
+			"one. `local_only=true` and `foreign_files=N` do not make a sync incomplete. A\n" +
+			"failed sync ends the line with `failed=<kind>`.\n" +
 			"\n" +
-			"What rides along: after a successful sync it also reports a revisit summary\n" +
-			"(repo-scoped counts of the tasks gone stale, the members of an epic waiting\n" +
-			"its turn left out and counted beside it, `N more in epics waiting their turn`\n" +
-			"— `furrow revisit` lists them all; of epics with a signal, on an `epics:` line\n" +
-			"— `furrow revisit --epics` lists them) so freshly-pulled staleness surfaces in\n" +
-			"the loop; the JSON gains a \"revisit\" key when non-empty. Two more ride-alongs\n" +
-			"share that contract: a lint ERROR count by code (a \"lint\" key / one terse\n" +
-			"line; detail via `furrow lint` — lint never changes sync's exit code), and the\n" +
-			"epic activations this sync publishes — each epic whose `activated` the pushed\n" +
-			"commits moved (a \"switches\" key / one \"epic: activated …\" line each; none in\n" +
-			"the sync that publishes a `furrow upgrade`, whose conversion fills the field)\n" +
-			"— so a focus switch surfaces in the same session that made it.\n" +
+			"The lines that can follow it, each with its key in JSON:\n" +
 			"\n" +
-			"A push that is refused: two refusals are a co-writer's doing, and sync works\n" +
-			"through them. The remote moved (the push race), or a pre-push hook refused\n" +
-			"while the board in this checkout changed — such a hook judges the working\n" +
-			"tree, and finds a shard another writer has not committed yet. Sync is done\n" +
-			"when the remote has its commits all the same: writers in one checkout push the\n" +
-			"same branch, so the push that won often carried them, and `pushed` is true for\n" +
-			"that too (what a co-writer committed since is for that writer's own sync).\n" +
-			"Otherwise it commits what was written meanwhile, pulls and pushes again:\n" +
-			pushRetryBounds() + ". `incoming` and\n" +
-			"`switches` count what those rounds took in. It gives up sooner on a remote that\n" +
-			"keeps refusing while nobody else pushes to it.\n" +
+			"  merged:            shards the pull merged             merged_shards\n" +
+			"  incoming:          task changes the pull brought in   incoming\n" +
+			"  lint:              the board's lint errors, by code   lint\n" +
+			"  epic: activated …  an activation this sync publishes  switches\n" +
 			"\n" +
-			"Any other refusal is git-failed at once, not retryable, with your commits\n" +
-			"intact in this checkout and the refuser's words in details.stderr. A pre-push\n" +
-			"hook that refuses a board nobody is changing means what it says. So does the\n" +
-			"remote when it refuses by a rule of its own (a server hook, branch\n" +
-			"protection), whatever the board does meanwhile; the message quotes it.\n" +
+			"`incoming` holds other writers' changes alone: `furrow vocab incoming-kinds`\n" +
+			"lists its kinds. lint never changes the exit code or the kind, and its line\n" +
+			"follows a refused push too. `revisit`, the stale tasks and the epics with a\n" +
+			"signal, is in the JSON alone.\n" +
 			"\n" +
-			"Failures a re-run settles: a push still refused after those rounds is\n" +
-			"retryable, with your commits intact in this checkout — \"sync-push-rejected\"\n" +
-			"for the race, git-failed with `retryable` true for the hook — and a Ctrl-C /\n" +
-			"SIGTERM mid-run is the retryable \"sync-interrupted\" (exit 130 / 143; the\n" +
-			"pre-flight of the re-run waits out or reports what it left). A furrow write in\n" +
-			"this checkout and a sync take turns: sync holds the board lock from its\n" +
-			"pre-flight until its pull has rebased (not while it pushes), so a write never\n" +
-			"lands under the rebase, and a sync that cannot get its turn in 30s is the\n" +
-			"retryable \"board-busy\" with nothing committed in that turn. When that is the\n" +
-			"turn after a refused push, what sync committed before it is intact in this\n" +
-			"checkout, and the re-run sends it. A co-writer's fetch racing a ref/index lock\n" +
-			"during the pull is waited out with a bounded backoff; a live race clears in\n" +
-			"under a second, so a lock that persists is a likely-stale .git/*.lock and sync\n" +
-			"fails terminally naming it (kind \"sync-lock-stale\"; a pre-flight foreign\n" +
-			"rebase or git am that stays stuck instead exits with the retryable kind\n" +
-			"\"sync-busy\", as does one that begins while sync pulls: sync settles or aborts\n" +
-			"only a rebase it started, and leaves another as it stopped).\n" +
+			"--pull-only runs the fetch and the rebase alone: nothing is committed, and\n" +
+			"nothing is pushed. It reads a shared board from a checkout whose own writes\n" +
+			"are not to go out yet. What the checkout then holds that the remote lacks is\n" +
+			"in `unpublished` {commits, files, pending_bodies}, which keeps `complete`\n" +
+			"false. pending_bodies names the bodies among them that a plain sync leaves.\n" +
+			"--message, --include-body and --all-bodies are exit 2 beside it.\n" +
 			"\n" +
-			"Pre-flights refuse BEFORE anything is committed, each with its own kind:\n" +
+			"The push sends every commit of the branch that the remote lacks, whoever made\n" +
+			"it. With nothing to send (and no separate push target), no push is run: a\n" +
+			"clone that only reads needs no key that may push, and no pre-push hook runs.\n" +
 			"\n" +
-			"  git-missing (exit 3)          git is not on PATH\n" +
-			"  no-git-repo (exit 2)          the board is not inside a git repository\n" +
-			"  sync-op-in-progress (exit 2)  a merge/cherry-pick/revert/bisect of yours is\n" +
-			"                                in progress — finish or abort it (the message\n" +
-			"                                names the exact git command)\n" +
-			"  sync-unmerged (exit 2)        unmerged paths with no operation in progress\n" +
-			"  sync-detached-head (exit 2)   HEAD is not on a branch: a sync commit would be\n" +
-			"                                orphaned by the next checkout — check one out\n" +
-			"  sync-no-upstream (exit 2)     the branch tracks no upstream: nothing to pull\n" +
-			"                                from or push to (a standalone board is backed\n" +
-			"                                up by autocommit, not sync) — `git push -u`,\n" +
-			"                                after a first commit when the branch has none\n" +
-			"                                (the message names each command)\n" +
-			"  body-conflict-marker (exit 2) a body to commit still carries conflict markers\n" +
-			"  validation (exit 2)           --include-body names no task or epic on the\n" +
-			"                                board; candidates lists the modified bodies\n" +
+			"On a standalone board (`mode = \"standalone\"`) whose branch tracks no upstream,\n" +
+			"sync is the commit alone: `local_only` is true, `pulled` and `pushed` false.\n" +
 			"\n" +
-			"Your OWN dirty files are autostashed for the rebase. If git cannot put them\n" +
-			"back (its re-apply conflicts with what was pulled), it keeps them in the\n" +
-			"stash, warns only on stderr, and exits 0 — so sync probes the stash itself and\n" +
-			"fails with kind \"sync-stash-stranded\" (nothing is pushed), reporting them in\n" +
-			"pending_stash until they are popped. The unmerged index that failure leaves\n" +
-			"behind is explained by a pre-flight (kind \"sync-unmerged\", exit 2), not\n" +
-			"relayed as git's opaque \"<path>: unmerged\". Relatedly, a body still carrying\n" +
-			"conflict markers is never auto-committed (kind \"body-conflict-marker\", exit\n" +
-			"2): a commit cannot be un-published, and `furrow lint` flags any that got in\n" +
-			"already.\n" +
+			"Two writers. Shards that both sides wrote in different fields are merged field\n" +
+			"by field, and bodies line by line. A field both sides set differently is\n" +
+			"sync-conflict, and so is a task that one side removed or archived and the\n" +
+			"other wrote to. Sync stops before the rebase or aborts it: the board never\n" +
+			"holds conflict markers, and your commit is intact here. details.paths names\n" +
+			"the files, and details.fields the disputed fields of each shard (`meta.<key>`\n" +
+			"for a key of `meta`). For a repeating task, details.occurrences lists what\n" +
+			"each side minted from it. The message prints both values and the commands that\n" +
+			"settle it: run them, then sync again.\n" +
 			"\n" +
-			"The merge: a rebase stop on machine-written shards (tasks/ and epics/ *.json,\n" +
-			"hot or archived) that both sides wrote in DIFFERENT fields is merged field by\n" +
-			"field — the task-lane bot's close and your checklist tick both land, `updated`\n" +
-			"and an epic's `activated` take the later stamp, `closed` the first close, and\n" +
-			"a shard both sides created merges the same way (a field one side left null is\n" +
-			"unset there) — and the rebase continues; the shards are listed in\n" +
-			"merged_shards and one \"merged:\" line.\n" +
+			"A push that a co-writer got refused is tried again after a pull,\n" +
+			pushRetryBounds() + ".\n" +
+			syncWaits() + "\n" +
 			"\n" +
-			"A claim: a task's `claim` both sides wrote merges too, by a rule that depends\n" +
-			"on the two claims alone: two names — the earlier `until` stays (the claim\n" +
-			"taken first, every claim running 24 hours); one name on both sides — its later\n" +
-			"`until`; a claim against a release — the claim stays. A claim write of THIS\n" +
-			"checkout that did not survive is listed in claims_lost and printed as one\n" +
-			"\"claim lost:\" or \"release lost:\" line by the sync that merged: the task is\n" +
-			"another name's, so work another one or `furrow release` it. When the other\n" +
-			"machine merged, this checkout's next sync reports a lost CLAIM the same way; a\n" +
-			"lost release it does not report — the claim stays, and the next read shows\n" +
-			"`claimed by <name>`.\n" +
+			"Failures. Branch on the envelope's `kind` and `retryable`. Most messages name\n" +
+			"the way out, with the commands to type. Before anything is committed, exit 2\n" +
+			"unless the row says:\n" +
 			"\n" +
-			"A sync-conflict: any other conflict (a field both sides set differently, a\n" +
-			"`closed` change on a task that repeats on either side, meta.json, a deleted\n" +
-			"shard) aborts the rebase automatically (the board is never left with conflict\n" +
-			"markers; your local sync commit survives) and the error envelope carries kind\n" +
-			"\"sync-conflict\" plus the paths that need a decision and, per shard refused\n" +
-			"over a field, those fields (details.fields): to take the other side's value,\n" +
-			"set it on this checkout with a furrow command (the message prints both values\n" +
-			"beside each field, upstream's and yours; `git show @{u}:<path>` in the board\n" +
-			"shows the whole shard) and re-run — the merge then keeps your other fields; to\n" +
-			"keep yours, take theirs that way, then set yours again and sync once more.\n" +
+			"  git-missing (exit 3)  git is not on PATH\n" +
+			"  no-git-repo           the board is not inside a git repository\n" +
+			"  sync-op-in-progress   a merge, cherry-pick, revert or bisect is in progress,\n" +
+			"                        or the rebase of a furrow sync that was killed\n" +
+			"  sync-unmerged         unmerged paths with no operation in progress\n" +
+			"  sync-detached-head    HEAD is on no branch\n" +
+			"  sync-no-upstream      the branch of a shared board tracks no upstream\n" +
+			"  meta-missing          meta.json is deleted in this checkout\n" +
+			"  body-conflict-marker  a body to commit still carries conflict markers\n" +
+			"  validation            --include-body names no task or epic of the board;\n" +
+			"                        candidates lists the modified bodies\n" +
+			"  a read's kind, exit   the board does not read here, and the sync has\n" +
+			"                        something to send. With nothing to send, or with\n" +
+			"                        --pull-only, it goes on: a repair arrives that way\n" +
 			"\n" +
-			"A repeating task BOTH sides closed is the one exception (a task that does not\n" +
-			"repeat merges, as above): no command sets `closed`, so it is settled on\n" +
-			"upstream's side, and the message prints the steps with the real path and ids,\n" +
-			"runnable as they stand: `git -C <board> checkout @{u} -- <path>` — the WHOLE\n" +
-			"shard, so the message names the fields you changed on the task that go back to\n" +
-			"upstream's values; printed only when the two closes differ (two in one second\n" +
-			"agree) — then `furrow rm <ids> --yes` for every occurrence your own close\n" +
-			"minted (the whole chain; `furrow unarchive <ids>` first for any you archived),\n" +
-			"then `furrow sync`, then the work redone on the task that carries the series\n" +
-			"upstream. A `closed` refused with a stamp on one side only (a close against a\n" +
-			"reopen, or against a newly bound rule) is not this case.\n" +
+			"Retryable, exit 3 but for the last: run the same sync again.\n" +
 			"\n" +
-			"Two occurrences of one series: between the fetch and the rebase of step 2 sync\n" +
-			"runs a read-only check: when this checkout and upstream each minted a\n" +
-			"DIFFERENT occurrence from the same repeating task, sync stops there — the\n" +
-			"rebase would publish both as open carriers of one series, and with two closes\n" +
-			"in the same second nothing in it conflicts. It is the same kind\n" +
-			"\"sync-conflict\" (exit 3), BEFORE the rebase — no rebase in progress, nothing\n" +
-			"stashed, details.paths the forked task's shard, details.fields every field the\n" +
-			"two sides dispute on it (set those first, as above, unless the message takes\n" +
-			"the shard whole) — and a sync run with the steps half done stops there again\n" +
-			"instead of publishing both. The steps settle the FORK: a field disputed on\n" +
-			"another task is found only by the rebase, and stops the next sync with its own\n" +
-			"message. The check reads the `previous:` line furrow writes atop each minted\n" +
-			"body, since the two sides' merge base: it cannot see a chain cut by\n" +
-			"`rm --force`, an occurrence with no such line, or what a third clone pushes\n" +
-			"later (lint is the net behind it). With no merge base it does not run and the\n" +
-			"pull goes on as before; an occurrence shard upstream that does not decode\n" +
-			"still stops, the message naming that shard and no id. details.occurrences\n" +
-			"lists, per such task, what each side minted since the two diverged ({\"local\":\n" +
-			"[...], \"upstream\": [...]}; omitted when the histories cannot be read, and the\n" +
-			"message then names no id). sync never removes an occurrence itself: it may\n" +
-			"hold edits and notes no shard shows.\n" +
+			"  board-busy            no turn at the board within 30s. What sync committed\n" +
+			"                        before a refused push is intact, and the re-run sends it\n" +
+			"  sync-busy             a rebase or git am that sync did not start is running,\n" +
+			"                        or the branch was switched while sync fetched\n" +
+			"  sync-push-rejected    co-writers won every push. Not retryable when git push\n" +
+			"                        goes to another place than the branch pulls from\n" +
+			"  sync-interrupted      Ctrl-C or SIGTERM (exit 130 / 143)\n" +
 			"\n" +
-			"It is a thin git wrapper — not a daemon or a sync server (see\n" +
-			"docs/non-goals.md).",
-		Example: "  furrow sync                   # commit shards + new bodies, pull --rebase, push\n" +
-			"  furrow sync -m \"triage inbox\"\n" +
-			"  furrow sync --include-body t-k3m9p   # also commit that task's edited body\n" +
-			"  furrow sync --include-body e-x7q2p   # an epic's edited body, the same way\n" +
-			"  furrow sync --all-bodies      # commit every dirty body (solo checkout)\n" +
-			"  furrow sync --pull-only       # fetch + rebase only: publish nothing yet",
+			"Exit 3, and no re-run alone settles it:\n" +
+			"\n" +
+			"  sync-conflict         above\n" +
+			"  sync-stash-stranded   git could not put your uncommitted files back after\n" +
+			"                        the rebase: they are in the stash (`pending_stash`),\n" +
+			"                        and nothing was pushed. Writes and syncs here are\n" +
+			"                        refused while the stash alone holds them\n" +
+			"  sync-lock-stale       a stale .git/*.lock outlived the retries\n" +
+			"  schema-too-new        upstream is on a newer schema than this furrow knows.\n" +
+			"                        The board here still reads: update furrow, sync again\n" +
+			"  git-failed            git's own failure, or a refusal by a hook or the remote:\n" +
+			"                        put right what it says, then sync again. What sync\n" +
+			"                        committed is intact here. details.command is the command\n" +
+			"                        and details.stderr holds all that it printed.\n" +
+			"                        `retryable` is true for a push that kept failing\n" +
+			"                        while the board or the remote moved, and for a fetch\n" +
+			"                        or a push that was stopped",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
 			if err != nil {
 				return err
 			}
+			// Said while the sync waits, where every other note is printed
+			// after it: a wait of minutes once printed nothing at all.
+			a.Waiting = stderrNote
 			prog, syncErr := a.Sync(cmd.Context(), app.SyncOpts{Message: message, Bodies: bodies, AllBodies: allBodies, PullOnly: pullOnly})
 
-			// Compute the revisit + lint summaries only on a fully-successful sync
-			// (a fresh, consistent, freshly-pulled board). On failure, skip them.
+			// The revisit summary rides on a fully-successful sync (a fresh,
+			// consistent, freshly-pulled board), and in the JSON alone: as two
+			// more human lines it came with nearly every sync of a central board,
+			// so callers cut the output and a `| tail -1` cut the result line
+			// away. `furrow revisit`, `revisit --epics` and `brief` print the
+			// counts (t-nn7f).
 			var sum app.RevisitSummary
 			var lint app.LintErrorSummary
-			if syncErr == nil {
+			if syncErr == nil && jsonMode() {
 				if s, err := a.RevisitSummary(syncScope(a), a.Cfg.RevisitStaleDays); err == nil {
 					sum = s
 				} else {
 					stderrNote(fmt.Sprintf("revisit summary skipped: %v", err))
 				}
-				// The lint ride-along: sync is the one loop that always runs, so an
-				// ERROR count surfaces here (codes only; the detail is `furrow lint`).
-				// It never changes sync's exit code — sync's job is publishing the
-				// board, and "lint is red so the board cannot sync" is the worst
-				// possible coupling.
+			}
+			// The lint ride-along: sync is the one loop that always runs, so an
+			// ERROR count surfaces here (codes only; the detail is `furrow lint`).
+			// It never changes sync's exit code — sync's job is publishing the
+			// board, and "lint is red so the board cannot sync" is the worst
+			// possible coupling. A push the remote or a pre-push hook refused
+			// counts too: the hook furrow ships refuses a push over a lint error,
+			// so that is the likeliest reason, and it was otherwise only in the
+			// words of details.stderr.
+			if command, _ := gitSaid(syncErr); syncErr == nil || command == pushCommand {
 				if ls, err := a.LintErrorCounts(); err == nil {
 					lint = ls
 				}
@@ -412,22 +277,23 @@ func newSyncCmd() *cobra.Command {
 			if jsonMode() {
 				emitObject(syncOutput{prog, summaryPtr(sum), lintPtr(lint)})
 			} else {
-				fmt.Fprintln(out, prog.SyncSummary())
+				line := prog.SyncSummary()
+				// On stdout's first line too: `| head -1` and `| grep '^sync'`
+				// throw away the exit code and the envelope, and the line alone
+				// then read as a sync that had nothing to push (t-pm4v).
+				if syncErr != nil {
+					line += " failed=" + asFailure(syncErr).Kind
+				}
+				fmt.Fprintln(out, line)
 				// The shards the pull merged field-wise: a write nobody typed, so
 				// it is said before what the pull brought in.
 				if line := mergedLine(prog.MergedShards); line != "" {
 					fmt.Fprintln(out, line)
 				}
-				for _, c := range prog.ClaimsLost {
-					fmt.Fprintln(out, claimLostLine(c, a.Clock.Now()))
-				}
-				// What the pull brought in, before the board-state ride-alongs:
-				// revisit/lint describe where the board IS, incoming says what
-				// just MOVED it — the order a reader reconstructs events in.
+				// What the pull brought in, before the board-state ride-along:
+				// lint describes where the board IS, incoming says what just
+				// MOVED it — the order a reader reconstructs events in.
 				if line := incomingLine(prog.Incoming); line != "" {
-					fmt.Fprintln(out, line)
-				}
-				if line := revisitLine(sum, revisitScopeLabel(a)); line != "" {
 					fmt.Fprintln(out, line)
 				}
 				if lint.Errors > 0 {
@@ -443,13 +309,18 @@ func newSyncCmd() *cobra.Command {
 			// facts are in the JSON (pending_bodies/pending_stash/foreign_files,
 			// complete:false), but the REMEDY lines lived only in the human branch —
 			// while every other command pairs --json stdout with its stderr notes
-			// (the -n cap note, the clamp note, the hidden-drafts hint). stderr
+			// (the -n cap note, the respace note, the hidden-drafts hint). stderr
 			// only, so `sync --json`'s stdout stays pure JSON.
+			if c := prog.ClearedRebase; c != nil {
+				stderrNote(clearedRebaseNote(*c))
+			}
 			if len(prog.PendingBodies) > 0 {
 				stderrNote(pendingBodiesNote(prog.PendingBodies))
 			}
 			if prog.Unpublished != nil {
-				stderrNote(unpublishedNote(*prog.Unpublished))
+				for _, note := range unpublishedNotes(*prog.Unpublished, prog.LocalOnly) {
+					stderrNote(note)
+				}
 			}
 			if len(prog.ForeignFiles) > 0 {
 				fmt.Fprintf(errOut, "note: %d foreign file(s) in .furrow/ left uncommitted (%s) — not furrow's to publish; delete them or move them out\n",
@@ -458,21 +329,22 @@ func newSyncCmd() *cobra.Command {
 			// A stranded autostash is reported on EVERY sync, not just the one that
 			// stranded it: the entry sits there silently until someone pops it, and
 			// the whole defect this guards against is a leftover nobody was told about.
-			// (The sync that created it also fails — see sync-stash-stranded.)
-			if len(prog.PendingStash) > 0 {
-				fmt.Fprintf(errOut, "warning: %d autostash entr(ies) hold working-tree changes git could not restore — %s\n"+
-					"  recover with `git stash pop` (or `git stash drop` if the changes are already in the tree)\n",
-					len(prog.PendingStash), stashNote(prog.PendingStash))
+			// The sync whose error names the entries is the exception. That error
+			// says where the changes are and the way out for that place, and this
+			// line said `git stash pop` beside it for every one of them, which git
+			// refuses over the conflict a failed re-apply leaves.
+			if len(prog.PendingStash) > 0 && !namesStash(syncErr) {
+				stderrWarn(stashWarning(a.Dir, prog.PendingStash))
 			}
-			// A failed push's stderr, verbatim and BEFORE the envelope: on a board
-			// whose only gate is a pre-push hook, these lines are the block reason
+			// What the git command of a failed sync printed, verbatim and BEFORE the
+			// envelope: where a hook refused, these lines are the block reason
 			// (which lint code fired, the --no-verify escape), and the one-line
-			// message cannot carry them — errorLine's error:/fatal: scan matches
-			// none of them (t-7kvj). stderr in both modes, so --json stdout stays
-			// pure while the operator still sees WHY before the error lands.
-			if s := pushStderr(syncErr); s != "" {
-				stderrNote("git push said:")
-				fmt.Fprintln(errOut, s) // stderr-raw: git's own lines, relayed verbatim under the note above
+			// message carries their end alone (t-7kvj). stderr in both modes, so
+			// --json stdout stays pure while the operator still sees WHY before
+			// the error lands.
+			if command, said := gitSaid(syncErr); said != "" {
+				stderrNote(command + " said:")
+				fmt.Fprintln(errOut, said) // stderr-raw: git's own lines, relayed verbatim under the note above
 			}
 			return syncErr
 		},
@@ -480,7 +352,7 @@ func newSyncCmd() *cobra.Command {
 	c.Flags().StringVarP(&message, "message", "m", "", "auto-commit message (default \""+app.DefaultSyncMessage+"\"; a Furrow-sync attribution trailer is always appended)")
 	// Not --body: on add / edit / epic add that flag IS the markdown (t-dv7h).
 	c.Flags().StringSliceVar(&bodies, "include-body", nil, "also commit the hand-edited bodies/<id>.md of these task or epic ids (repeatable; comma-separated)")
-	c.Flags().BoolVar(&allBodies, "all-bodies", false, "commit every dirty body (the pre-scoping sweep; only on a checkout that is yours alone)")
+	c.Flags().BoolVar(&allBodies, "all-bodies", false, "commit every dirty body (only on a checkout that is yours alone)")
 	c.Flags().BoolVar(&pullOnly, "pull-only", false, "fetch and rebase only: commit nothing and never push, whatever this checkout holds")
 	// Each of the three shapes the commit a pull-only sync does not make.
 	for _, f := range []string{"message", "include-body", "all-bodies"} {
@@ -489,20 +361,65 @@ func newSyncCmd() *cobra.Command {
 	return c
 }
 
-// pushStderr extracts the verbatim git-push stderr a failed sync carried in
-// its error details (gitrepo.Push parks it under "stderr"); "" when the
-// failure was not a push rejection or carried none.
-func pushStderr(err error) string {
+// pushCommand is gitSaid's command for a push (gitrepo.CommandPush).
+const pushCommand = "git push"
+
+// gitSaid extracts what git printed as a command of a failed sync failed, and
+// which command it was, from the error's details (gitrepo's said: "command" and
+// "stderr"); both "" when the failure was not git's or printed nothing.
+func gitSaid(err error) (command, said string) {
 	var fe *core.Error
 	if !errors.As(err, &fe) || fe.Kind != core.KindGitFailed {
-		return ""
+		return "", ""
 	}
 	m, ok := fe.Details.(map[string]any)
 	if !ok {
-		return ""
+		return "", ""
 	}
-	s, _ := m["stderr"].(string)
-	return s
+	command, _ = m["command"].(string)
+	said, _ = m["stderr"].(string)
+	if command == "" || said == "" {
+		return "", ""
+	}
+	return command, said
+}
+
+// namesStash reports whether a failed sync's error tells of the stash itself:
+// its message names an entry, beside details.pending_stash (sync-stash-stranded,
+// sync-unmerged, a sync-conflict whose abort left some).
+func namesStash(err error) bool {
+	var fe *core.Error
+	if !errors.As(err, &fe) {
+		return false
+	}
+	m, ok := fe.Details.(map[string]any)
+	return ok && m["pending_stash"] != nil && strings.Contains(fe.Msg, "stash@{")
+}
+
+// stashWarning is the stderr warning of a sync that found autostash entries in
+// the stash and whose own result does not tell of them: left by an earlier
+// sync or another tool's rebase, or by this sync as it failed over something
+// else. Where their changes are now is not known here: sync drops the entry
+// whose changes it has just put back itself, and of any other it would have to
+// guess from the files and the history, and a wrong guess has the reader drop
+// the only copy. So it names the command that shows them, then both ways on,
+// and what git does about a pop it cannot make. Each command names the entry
+// and the repository (dir is the board's directory in it): without them git
+// takes the newest entry, which can be the operator's own, of whatever
+// repository the reader is in (t-hqp5).
+func stashWarning(dir string, entries []app.StashEntry) string {
+	git := "git -C " + core.ShellQuote(dir) + " stash"
+	are, entry, renumbered := "1 autostash entry is", "<entry>", "; after a pop or a drop, the entries below it have new numbers"
+	if len(entries) == 1 {
+		entry, renumbered = core.ShellQuote(entries[0].Ref), ""
+	} else {
+		are = fmt.Sprintf("%d autostash entries are", len(entries))
+	}
+	return fmt.Sprintf("%s in the stash, uncommitted changes that git set aside for a rebase — %s\n"+
+		"  `%s show -p %s` prints them. If some are missing from this checkout, `%s pop %s` merges them in: git refuses that "+
+		"while a file it names has uncommitted changes (commit those first), and keeps the entry when it stops on a conflict. "+
+		"If all are here already, `%s drop %s` removes the entry%s",
+		are, stashNote(entries), git, entry, git, entry, git, entry, renumbered)
 }
 
 // incomingLine renders what the pull brought in as one line, grouped by kind:
@@ -552,22 +469,6 @@ func incomingLine(changes []app.IncomingChange) string {
 	return "incoming: " + strings.Join(parts, ", ")
 }
 
-// claimLostLine renders one claim write of this checkout that did not
-// survive the pull: whose claim the task keeps instead, and what was dropped
-// for it. It says "keeps", not "is claimed by": the merge reads no clock, so
-// the claim it kept can be one that has run out by now — then the line says
-// so, and that the task is free to claim.
-func claimLostLine(c app.ClaimMerge, now time.Time) string {
-	kept := fmt.Sprintf("%s keeps %s's claim (until %s)", c.ID, c.Claim.By, c.Claim.Until.UTC().Format(time.RFC3339))
-	if !now.Before(c.Claim.Until) {
-		kept += fmt.Sprintf(", which has run out: `furrow claim %s` takes the task", c.ID)
-	}
-	if c.Lost == nil {
-		return "release lost: " + kept + " — the release from this checkout met it in the merge and was dropped"
-	}
-	return "claim lost: " + kept + fmt.Sprintf(" — %s's claim was dropped for it", c.Lost.By)
-}
-
 // mergedLine renders the shards the pull merged field-wise as one line:
 // "merged: 1 shard(s) both sides had written (.furrow/tasks/t-x.json)".
 // At most three paths are named (app.CapNames), the count is exact and the full
@@ -579,6 +480,20 @@ func mergedLine(paths []string) string {
 	n, more := app.CapNames(len(paths))
 	return fmt.Sprintf("merged: %d shard(s) both sides had written (%s%s)",
 		len(paths), strings.Join(paths[:n], ", "), more)
+}
+
+// clearedRebaseNote says what sync cleared out of its way, and where the dead
+// rebase's stashed changes are as the sync ends: an entry it stored and then
+// dropped, with the files back, is one the stash does not have.
+func clearedRebaseNote(c app.ClearedRebase) string {
+	where := "it had stashed nothing"
+	switch {
+	case c.Stashed:
+		where = "the changes it had stashed are not all in the working tree, so they are now in the stash (the entry is named below)"
+	case c.Autostash != "":
+		where = "every change it had stashed is in the working tree, so the stash has no entry for them (commit " + c.Autostash + ")"
+	}
+	return "cleared a git rebase that had died before it began, and that would have stopped every sync here — " + where
 }
 
 // stashNote renders the stranded autostash entries for the human warning:

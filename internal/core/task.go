@@ -31,10 +31,39 @@ import (
 // read-breaking layout change, and update docs/schema/ + goldens in the same
 // change. The history below is the only copy (the published meta schema's
 // description points here), so extend it on every bump.
-// v13 = furrow v11's layout, the one bump of that major: every shard change
-// v11 makes joins this version, and each appends its own line here in the
+// v14 = furrow v12's layout, the one bump of that major: every shard change
+// v12 makes joins this version, and each appends its own line here in the
 // change that makes it (what moved, and what a binary that merely PRESERVED
-// the old shape would get wrong). It is also the first layout `furrow upgrade`
+// the old shape would get wrong).
+//   - an epic's `pinned` is gone, with `epic set --pinned` and the band it put
+//     at the top of `next` and `brief`. `upgrade` drops the key and reports how
+//     many epics held true. A binary that preserved the key would go on handing
+//     out an epic's tasks past the active one.
+//   - an epic's `active` and `standing` are its `lane`, one of the board's
+//     [epic.lanes]. A binary that preserved the two booleans would read every
+//     epic as inactive, and hand out no epic's tasks.
+//   - an epic's `repos` is gone: its repos are computed from its tasks
+//     (EpicRepos). `upgrade` drops the key and lists what no task says. A
+//     binary that preserved it would go on judging an epic by a list its tasks
+//     have left behind.
+//   - a task gains `start` (omitempty): the instant before which it is not to
+//     be started, and `due` is left with the deadline alone. `next` and
+//     `is:actionable` hold the task back until then, and `-q start:`,
+//     `has:start` and `--sort start` read it, and `epic set --anchor` moves a
+//     follower's with its due. A binary that preserved the key would refuse
+//     those words, hand the task out early, and move the due alone.
+//   - a task's `claim` is gone, with `furrow claim`, `furrow release` and the
+//     reads that named the holder. `upgrade` drops the key and reports how many
+//     tasks held one. A binary that preserved the key would go on naming a
+//     holder that no command can replace or release.
+//   - a task gains `meta`, the board's own items, and an epic's `meta` holds
+//     any JSON value in place of a string. The keys a value may have are the
+//     board's [meta.<key>] tables in config.toml, each with the value's type,
+//     and `sync` merges the object key by key. A binary that preserved the
+//     key would let any key and any type in, and merge two keys set on two
+//     clones into a conflict.
+//
+// v13 = furrow v11's layout. It is also the first layout `furrow upgrade`
 // does not reach from every older one — see UpgradeFloor.
 //   - a task's `status` is `lane` (the one word the CLI, the config and the
 //     docs already used). A binary that preserved `status` would read every
@@ -44,9 +73,9 @@ import (
 //     longer share one word for two things). A binary that preserved `anchor`
 //     on a task would move an epic's day and leave every follower's due behind.
 //   - an epic gains `activated` (omitempty): the instant it was last
-//     activated, which `epic done` / `epic deactivate` read to name the
+//     activated, which leaving the active lane reads to name the
 //     previous epic and `sync` reads to name a switch. It was a line in the
-//     epic's body, and `upgrade` carries the newest one into the field. A
+//     epic's body, and v11's `upgrade` carried the newest into the field. A
 //     binary that preserved the key would go on reading bodies, and name as
 //     previous an epic other than the one this furrow names.
 //   - the review record is gone: a task's `reviewed`, an epic's `reviewed`
@@ -69,11 +98,8 @@ import (
 //     repo's scope alone. A binary that preserved the key would refuse those
 //     three query words and hand the task out wherever it belongs, so a board
 //     could record who works a task and never be asked.
-//   - a task gains `claim` (omitempty): {by, until}, the writer working it
-//     and the instant that word runs out. `furrow claim` takes it and refuses
-//     a second holder, `furrow release` gives it up, and every other write to
-//     the task names the holder. A binary that preserved the key would let
-//     two sessions take one task and tell neither.
+//   - a task gained `claim` (omitempty): {by, until}, the writer working it
+//     and the instant that word ran out. v14 dropped it.
 //
 // v12 = the per-epic `successor` (omitempty): the epic declared to open after
 // this one closes. `epic done` proposes it in place of the computed previous,
@@ -122,7 +148,7 @@ import (
 // write the loss back. v3 = shards whose tasks carry the required first-class
 // repos set (the repos pivot). v2 = per-task shards (tasks/<id>.json) +
 // meta.json (v1 was the monolithic index.json).
-const SchemaVersion = 13
+const SchemaVersion = 14
 
 // UpgradeFloor is the oldest layout `furrow upgrade` raises a board FROM, and
 // UpgradeFloorRelease the furrow major whose every release writes it. A hop's
@@ -134,8 +160,8 @@ const SchemaVersion = 13
 // not lost: that previous major takes it to the floor, and this binary takes
 // it from there (CheckUpgradable).
 const (
-	UpgradeFloor        = 12
-	UpgradeFloorRelease = "v10"
+	UpgradeFloor        = 13
+	UpgradeFloorRelease = "v11"
 )
 
 // Index is the in-memory aggregate of every task: the store folds the per-task
@@ -161,7 +187,7 @@ const (
 // SeenStems). A literal Index has met nothing, so saving one writes its tasks
 // and deletes nothing.
 type Index struct {
-	Tasks []Task `json:"tasks"`
+	Tasks []Task
 
 	seen map[string][]byte
 }
@@ -211,8 +237,8 @@ func CheckSchemaVersion(v int) error {
 // to an older board is the command that converts it, not a second reader of
 // its spelling. The refusal names that command — schema-upgrade-required for a
 // board `furrow upgrade` starts from, CheckUpgradable's schema-too-old for one
-// below the floor (v == 0 is shards with no declared version; a store with no
-// shards is fresh, and the store never asks here about it). `furrow upgrade`
+// below the floor, and undeclaredLayout for shards beside no version (a store
+// with no shards is fresh, and the store never asks here about it). `furrow upgrade`
 // itself reads through the store's ForUpgrade view, and `furrow board` and
 // `furrow doctor` report the state without loading.
 func CheckReadable(v int) error {
@@ -239,6 +265,10 @@ func CheckReadable(v int) error {
 // reads the upstream's copy before it compares shards across the push.
 func (m *Meta) Readable() error { return CheckReadable(m.SchemaVersion) }
 
+// TooNew is CheckSchemaVersion for that meta.json, asked by the same caller: an
+// upstream on an older layout than this binary's is no reason to stop a pull.
+func (m *Meta) TooNew() error { return CheckSchemaVersion(m.SchemaVersion) }
+
 // CheckWritable is the WRITE half of the gate, and the fix for the 2026-07-13
 // outage: a binary may write ONLY a board that already declares exactly its own
 // layout. Silently REWRITING an older board is how one routine `furrow sync`
@@ -248,15 +278,19 @@ func (m *Meta) Readable() error { return CheckReadable(m.SchemaVersion) }
 // does; this is the store's own answer for a write that does not (Save, a
 // record write, a move between the hot store and archive/).
 //
-// So: newer board -> schema-too-new (exit 3, "I am stale"); older board, or one
-// with shards but no meta at all (v == 0) -> schema-upgrade-required (exit 2,
-// "the BOARD is stale — an explicit command fixes it"). The two are told apart by
-// exit code alone, and both carry {board_schema, binary_schema} for a machine.
+// So: newer board -> schema-too-new (exit 3, "I am stale"); older board ->
+// schema-upgrade-required (exit 2, "the BOARD is stale — an explicit command
+// fixes it"); shards beside no version -> undeclaredLayout. The first two are
+// told apart by exit code alone, and both carry {board_schema, binary_schema}
+// for a machine.
 // Raising a board's version is never a side effect: `furrow upgrade` is the only
 // caller that may do it, and it is a deliberate flag day.
 func CheckWritable(v int) error {
 	if err := CheckSchemaVersion(v); err != nil {
 		return err
+	}
+	if v < 1 {
+		return undeclaredLayout()
 	}
 	if v < SchemaVersion {
 		return &Error{
@@ -266,7 +300,7 @@ func CheckWritable(v int) error {
 			// specific CI workflow. It just points at `furrow upgrade`, which is
 			// where the standalone-vs-shared guidance (flag-day checklist vs a plain
 			// apply) actually differs — the presentation layer reads config there.
-			Msg: fmt.Sprintf("board is schema v%d but this furrow writes v%d; an ordinary write never raises a board's layout — run `furrow upgrade`",
+			Msg: fmt.Sprintf("board is schema v%d but this furrow writes v%d; an ordinary write never raises a board's schema — run `furrow upgrade`",
 				v, SchemaVersion),
 			Details: map[string]any{"board_schema": v, "binary_schema": SchemaVersion},
 		}
@@ -278,24 +312,37 @@ func CheckWritable(v int) error {
 // version can get: it is behind this binary AND below UpgradeFloor, so this
 // binary has no conversion for it. A kind of its own on purpose —
 // schema-upgrade-required's remedy is "run `furrow upgrade`", the very command
-// refusing here; this one's is an OLDER furrow, run first. v == 0 is a store
-// with shards whose meta.json is missing or declares no version (a store the
-// write gate would stamp itself never reaches this gate — see App.Upgrade).
+// refusing here; this one's is an OLDER furrow, run first.
 func CheckUpgradable(v int) error {
 	if v >= UpgradeFloor {
 		return nil
 	}
-	what := fmt.Sprintf("board is schema v%d", v)
-	if v == 0 {
-		what = "board has shards but declares no schema version (meta.json is missing or carries none)"
+	if v < 1 {
+		return undeclaredLayout()
 	}
 	return &Error{
 		Code: CodeValidation,
 		Kind: KindSchemaTooOld,
-		Msg: fmt.Sprintf("%s; this furrow upgrades a board only from v%d — run `furrow upgrade --yes` with a furrow %s release first, then with this one",
-			what, UpgradeFloor, UpgradeFloorRelease),
+		Msg: fmt.Sprintf("board is schema v%d; this furrow upgrades a board only from v%d — run `furrow upgrade --yes` with a furrow %s release first, then with this one",
+			v, UpgradeFloor, UpgradeFloorRelease),
 		Details: map[string]any{"board_schema": v, "binary_schema": SchemaVersion, "upgrade_floor": UpgradeFloor},
 	}
+}
+
+// undeclaredLayout is every gate's answer to a store that has shards and
+// declares no version: meta.json is gone, or carries none. It is the answer to
+// a meta.json that does not parse (the store's LoadMeta), and not
+// CheckUpgradable's: every release has written the file since the first shard,
+// so its absence says that the file was lost and nothing about the layout. Read
+// as "older than the floor", it sent the operator down through one old release
+// after another, each of which refused the board the same way (t-mh2d).
+//
+// It is meta-missing, exit 2: the board is not broken in a way a re-run or a
+// report fixes, and the way out is the operator's — the file is in git. It was
+// internal, exit 3, the class of an unexplained failure.
+func undeclaredLayout() *Error {
+	return &Error{Code: CodeValidation, Kind: KindMetaMissing, Subject: "meta",
+		Msg: "meta.json is missing or declares no schema version, so the schema of this board's shards is unknown — restore it from git"}
 }
 
 // Task is one tracked item. Metadata only: the long-form prose lives in
@@ -314,8 +361,9 @@ type Task struct {
 	// Value and Effort are an optional, coarse 1..5 estimate (importance and
 	// cost) an agent or human records at triage. Both are pointers so "unset"
 	// (nil -> key absent) is distinct from any score, keeping intake friction
-	// zero. Out-of-range inputs are clamped to 1..5 by Canonicalize (lint warns
-	// on a hand-edited stray); ROI = Value/Effort is derived, never stored.
+	// zero. A write refuses a score outside 1..5, and Canonicalize clamps one a
+	// shard already holds (lint warns); ROI = Value/Effort is derived, never
+	// stored.
 	Value  *int     `json:"value,omitempty"`
 	Effort *int     `json:"effort,omitempty"`
 	Labels []string `json:"labels"`
@@ -349,11 +397,12 @@ type Task struct {
 	// (see the extras note below).
 	Epic string `json:"epic,omitempty"`
 
-	// Due is when this task is promised for — the "look at this on that day"
-	// stamp the board had no place for, so the reminder lived in a body paragraph
-	// and in a human's memory. An INSTANT, not a day: the case that asked for it
-	// ("check the workflow after 10:30 on 8/4") is only answerable with a time, and
-	// reusing the created/updated/closed representation keeps one date vocabulary.
+	// Due is this task's DEADLINE: the instant it is to be finished by. "Do not
+	// begin before that day" is Start's, below; until v14 the one stamp said
+	// both, and a task whose real deadline was two weeks later carried the day to
+	// begin as its due and the deadline in its title. An INSTANT, not a day: a
+	// deadline may have an hour, and reusing the created/updated/closed
+	// representation keeps one date vocabulary.
 	// A date-only input is bound to the END of that day by the write path, so the
 	// day itself never starts out overdue.
 	//
@@ -366,9 +415,9 @@ type Task struct {
 	Due *time.Time `json:"due,omitempty"`
 
 	// Repeat is the recurrence RULE this task runs on: one RFC 5545 RRULE line
-	// (no DTSTART line — RepeatAnchor carries the series start), stored exactly as
-	// the CLI compiled the operator's spelling, so the shard never disagrees with
-	// what was typed.
+	// (no DTSTART line — RepeatAnchor is what the series counts from), stored
+	// exactly as the CLI compiled the operator's spelling, so the shard never
+	// disagrees with what was typed.
 	//
 	// The rule lives on exactly ONE task at a time: closing a repeating task moves
 	// it, with RepeatAnchor, to the occurrence the close generates. That invariant
@@ -380,9 +429,12 @@ type Task struct {
 	// for one. It lives at the END of the struct per the shard-shape rule.
 	Repeat string `json:"repeat,omitempty"`
 
-	// RepeatAnchor is the series start: the FIRST occurrence's due, the DTSTART
-	// the rule is expanded from. Immutable for the life of the series — the
-	// occurrence inherits it unchanged.
+	// RepeatAnchor is the date the series counts from, as the FIRST occurrence
+	// carried it — its due, or its start when the series runs on start dates
+	// alone — and the DTSTART the rule is expanded from. Immutable for the life
+	// of the series: the occurrence inherits it unchanged. Which of the two dates
+	// it was is not stored. It is the due while the task carries one, and a
+	// write that changes that has to bind the rule again.
 	//
 	// It is a separate field rather than a reuse of Due because the two answer
 	// different questions, and conflating them breaks both: COUNT would restart
@@ -392,15 +444,16 @@ type Task struct {
 	// occurrence. With the anchor held apart, a snooze moves this occurrence only.
 	RepeatAnchor *time.Time `json:"repeat_anchor,omitempty"`
 
-	// Follows is the epic whose anchor day this task's due FOLLOWS (schema v11):
-	// an epic id, or "" for a due that follows nothing — the default, and what
-	// every dated task on every board was before v11. It is the reschedule's
-	// one bit: when the epic's day moves (`epic set --anchor`), every follower's
-	// due moves by the same calendar-day delta and every other due stays where
-	// the other side, or the calendar, put it. The derivation itself (D-14) is
-	// NOT stored — Due stays the one absolute instant every reader already
-	// understands, and the offset is due − anchor whenever a renderer wants it —
-	// so a follower reads, sorts and lints exactly as a dated one does.
+	// Follows is the epic whose anchor day this task's dates FOLLOW (schema v11;
+	// the due alone until v14): an epic id, or "" for dates that follow nothing —
+	// the default, and what every dated task on every board was before v11. It is
+	// the reschedule's one bit: when the epic's day moves (`epic set --anchor`),
+	// every follower's start and due move by the same calendar-day delta and
+	// every other date stays where the other side, or the calendar, put it. The
+	// derivation itself (D-14) is NOT stored — Start and Due stay the absolute
+	// instants every reader already understands, and the offset is due − anchor
+	// whenever a renderer wants it — so a follower reads, sorts and lints exactly
+	// as a dated one does.
 	//
 	// The marker sits on the MOVING side on purpose: a follower forgotten is a
 	// stale date that `due-overdue` names, where a "fixed" marker forgotten
@@ -409,8 +462,8 @@ type Task struct {
 	// (a venue epic's event date, followed by the menu and prep epics' tasks).
 	//
 	// Write-path invariants (lint's anchor-* rules backstop a hand-edit): a
-	// follower carries a due (nothing else can move) and never a repeat rule (a
-	// series follows its own repeat_anchor), and the epic it names has an anchor
+	// follower carries a start or a due (nothing else can move) and never a
+	// repeat rule (a series follows its own repeat_anchor), and the epic it names has an anchor
 	// at the time the task is marked. It lives at the END of the struct per the
 	// shard-shape rule.
 	Follows string `json:"follows,omitempty"`
@@ -429,26 +482,54 @@ type Task struct {
 	// scope alone. Every other read's repo scope keeps asking Repos.
 	AssigneeRepo string `json:"assignee_repo,omitempty"`
 
-	// Claim is the claim that holds on the task (schema v13): who is working
-	// it and until when, or nil when nobody is — see Claim. Once the app has
-	// settled an index (SettleClaim) this is the claim in force NOW: one past
-	// its Until, or on a closed task, is set aside in lapsed and comes out of
-	// every read. `furrow claim` and `furrow release` are its only writers.
-	// It lives at the END of the struct per the shard-shape rule.
-	Claim *Claim `json:"claim,omitempty"`
+	// Start is the instant before which this task is NOT to be started (schema
+	// v14), or nil when any time will do — the default. It is a date somebody
+	// set, never a record of when the work began. While it is ahead, `next`
+	// leaves the task out and `is:actionable` and ★ are false, except in the
+	// lanes [start].ignore_lanes names; nothing stops a task being started by
+	// hand before it. A date-only input is bound to the FIRST instant of that
+	// day, the mirror of Due's last one.
+	//
+	// The write path refuses a Start after Due, in a write that touches either
+	// one. A merge can still leave the two inverted (sync merges key by key), so
+	// no reader may assume the order. It lives at the END of the struct per the
+	// shard-shape rule.
+	Start *time.Time `json:"start,omitempty"`
 
-	// lapsed is the stored claim while it does not hold (SettleClaim). It is
-	// unexported so no JSON view can show it, and MarshalTask writes it back
-	// under `claim` when Claim is nil: a claim that ran out stays in the shard
-	// until the next claim replaces it.
-	lapsed *Claim
+	// Meta is the board's own items on this task (schema v14): key -> a JSON
+	// value of the type the board's [meta.<key>] defines (MetaValues). The
+	// write path refuses a key the board does not define and a value of
+	// another type; furrow reads nothing else into it. Always present, {} when
+	// there is none, as on an epic. It lives at the END of the struct per the
+	// shard-shape rule.
+	Meta MetaValues `json:"meta"`
 
 	// extras: the unknown-key passthrough's carrier (passthrough.go states the
 	// contract once). *** Task must NEVER grow a MarshalJSON method *** — the
 	// cli's --json views embed Task, and a promoted MarshalJSON would drop
 	// every sibling field with no compile error. Read it back with ExtraKeys().
 	extras extras
+	// asRead is what the shard this task was read from held that its
+	// canonical form does not show (noteTaskShard). Not on disk.
+	asRead taskAsRead
+	// misfiled is the shard this task was read from (<Dir>/<name>.json),
+	// where that is named for another id; "" otherwise (Shards.NoteFile). Not
+	// on disk.
+	misfiled string
 }
+
+// taskAsRead is a task's shard as read, where it differs from the task's
+// canonical form in a way a reader must still see. The zero value is a
+// shard in canonical form, and a task no shard was read for.
+type taskAsRead struct {
+	value, effort *int // an estimate outside the scale, as the shard held it
+	noMeta        bool // the shard has no `meta`, or a null one
+}
+
+// ShardLacksMeta reports that the shard this task was read from has no
+// `meta`, the key v14 gives every task shard ({} for a task with none). The
+// task reads with an empty Meta all the same.
+func (t *Task) ShardLacksMeta() bool { return t.asRead.noMeta }
 
 // ChecklistItem mirrors a GitHub "Sub-issues progress" line: a piece of work
 // inside a task that is checkable without spawning a whole task.
@@ -466,13 +547,25 @@ func BodyPath(id string) string { return "bodies/" + id + ".md" }
 // holds a task's metadata, 1:1 with bodies/<id>.md, so the whole record for an
 // id is exactly {tasks/<id>.json, bodies/<id>.md} and never a slice of a shared
 // file. Callers must not hand-assemble this path.
-func TaskPath(id string) string { return "tasks/" + id + ".json" }
+func TaskPath(id string) string { return TaskShards.Path(id) }
 
-// EstimateMin and EstimateMax bound the coarse value/effort scale. Inputs
-// outside the range are clamped to it (see Canonicalize).
+// EstimateMin and EstimateMax bound the coarse value/effort scale. A write
+// refuses an estimate outside it; one a shard already holds is clamped by the
+// next write (see Canonicalize).
 const (
 	EstimateMin = 1
 	EstimateMax = 5
+)
+
+// PriorityMin and PriorityMax bound the priorities a write takes or computes.
+// They sit so far inside an int, a 32-bit one included, that the sum of a
+// priority and a step cannot wrap: an unbounded one did, and sorted the task
+// meant for a lane's tail to its head. A shard may hold a number outside them
+// (a hand edit, a git merge); it loads and sorts as written, and a placement
+// that would have to count from it respaces the lane instead.
+const (
+	PriorityMin = -1_000_000_000
+	PriorityMax = 1_000_000_000
 )
 
 // Delegated reports whether the task is worked by a repo it does not belong
@@ -488,6 +581,23 @@ func (t *Task) Delegated() bool {
 		}
 	}
 	return true
+}
+
+// StartAhead reports whether the task's start date is still to come at now. The
+// instant itself has arrived: a task that starts at 09:00 is not ahead at 09:00.
+// Which lanes the date counts in is the board's to say (app.heldByStart).
+func (t *Task) StartAhead(now time.Time) bool { return t.Start != nil && t.Start.After(now) }
+
+// Undated reports whether the task carries neither date: nothing a follower
+// could move with its epic's day.
+func (t *Task) Undated() bool { return t.Start == nil && t.Due == nil }
+
+// StartAfterDue reports whether the task may only begin once its deadline has
+// passed, the pair of dates no write may leave behind. The same instant for
+// both is legal, and instants are compared to the second, as a shard holds
+// them: a typed `…:00.5Z` lands on disk as `…:00Z`.
+func (t *Task) StartAfterDue() bool {
+	return t.Start != nil && t.Due != nil && t.Start.Unix() > t.Due.Unix()
 }
 
 // ROI is the derived return-on-investment, Value/Effort — the signal an agent
@@ -516,9 +626,9 @@ func CloneTask(t Task) Task {
 	t.Effort = cloneInt(t.Effort)
 	t.Closed = cloneTime(t.Closed)
 	t.Due = cloneTime(t.Due)
+	t.Start = cloneTime(t.Start)
 	t.RepeatAnchor = cloneTime(t.RepeatAnchor)
-	t.Claim = cloneClaim(t.Claim)
-	t.lapsed = cloneClaim(t.lapsed)
+	t.Meta = t.Meta.Clone()
 	t.extras = cloneExtras(t.extras)
 	return t
 }

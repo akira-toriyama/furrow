@@ -53,6 +53,61 @@ func withCfg(edit func(*config.Config)) appOpt {
 	return func(s *appSpec) { s.cfg = append(s.cfg, edit) }
 }
 
+// renamedEpicLanes gives the board the six epic lane roles under names of its
+// own, none of them a recommended one: a reader that passes on the shipped
+// config and fails here compares a lane with a name instead of asking its role.
+func renamedEpicLanes() appOpt {
+	return withCfg(func(c *config.Config) {
+		c.EpicLanes = config.EpicLanes{
+			Order:   []string{"now", "queue", "pool", "keep", "won", "lost"},
+			Default: "pool", Active: "now", Standing: "keep", Done: "won",
+			Closed: map[string]bool{"won": true, "lost": true},
+		}
+	})
+}
+
+// metaKeys defines string meta keys ([meta.<key>]) on the board, and
+// metaTypes keys of the types it names.
+func metaKeys(keys ...string) appOpt {
+	types := map[string]string{}
+	for _, k := range keys {
+		types[k] = config.MetaString
+	}
+	return metaTypes(types)
+}
+
+func metaTypes(types map[string]string) appOpt {
+	return withCfg(func(c *config.Config) {
+		if c.MetaKeys == nil {
+			c.MetaKeys = map[string]config.MetaKey{}
+		}
+		for k, typ := range types {
+			c.MetaKeys[k] = config.MetaKey{Type: typ}
+		}
+	})
+}
+
+// activeLimit sets [epic].max_active_per_repo.
+func activeLimit(n int) appOpt {
+	return withCfg(func(c *config.Config) { c.EpicMaxActivePerRepo = n })
+}
+
+// withBin gives the board a `bin`, the parked lane [epic].dropped_task_lanes
+// names when it is unset. The shipped board has no such lane.
+func withBin() appOpt {
+	return withCfg(func(c *config.Config) {
+		c.Lanes = append(c.Lanes, "bin")
+		c.Terminal["bin"] = true
+		c.EpicDroppedTaskLanes = map[string]bool{"bin": true}
+	})
+}
+
+// epicBoards is the two boards an epic lane rule is shown on: the recommended
+// lanes, and every name changed.
+func epicBoards() map[string][]appOpt {
+	return map[string][]appOpt{"recommended": nil, "renamed": {renamedEpicLanes()}}
+}
+
 // seeded makes the store mint sequential ids (t-0001, …) so a test can name
 // them in advance.
 func seeded() appOpt { return func(s *appSpec) { s.seed = true } }
@@ -89,6 +144,10 @@ func newAppWith(opts ...appOpt) (*App, *fixedClock) {
 // newApp is the plain fixture: shipped config, default clock.
 func newApp() *App { a, _ := newAppWith(); return a }
 
+// newExclusiveApp is newApp on a board that lets ONE active epic use a repo:
+// the shortest way to a held slot, for the tests about what a held slot does.
+func newExclusiveApp() *App { a, _ := newAppWith(activeLimit(1)); return a }
+
 // newDueApp runs at now on a JST machine with no board zone declared — the
 // due tests' fixture.
 func newDueApp(now time.Time) *App { a, _ := newAppWith(at(now), machineZone(jst)); return a }
@@ -123,6 +182,8 @@ func idsOf[T any](xs []T) []string {
 			out[i] = v.Task.ID
 		case ShowItem:
 			out[i] = v.Task.ID
+		case EpicItem:
+			out[i] = v.Epic.ID
 		case TreeGroup:
 			if v.Epic == nil {
 				out[i] = "(none)"
@@ -188,6 +249,24 @@ func byID(ps []core.Problem) map[string]core.Problem {
 		out[p.ID] = p
 	}
 	return out
+}
+
+// storeAsIs writes a task's shard with a field as a hand edit or a git merge
+// would leave it, past every check a command makes.
+func storeAsIs(t *testing.T, a *App, id string, change func(*core.Task)) {
+	t.Helper()
+	idx, err := a.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tk, i := idx.Find(id)
+	if i < 0 {
+		t.Fatalf("no task %s", id)
+	}
+	change(tk)
+	if err := a.Store.Save(idx); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // edit is Set for a test that wants the saved task alone, not the respace or

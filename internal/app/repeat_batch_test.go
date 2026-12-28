@@ -200,18 +200,26 @@ func TestSetRefusesARuleOnAnAlreadyClosedTask(t *testing.T) {
 	}
 }
 
-// The bind door's four refused shapes still reach a shard by a hand-edit, a
+// The bind door's refused shapes still reach a shard by a hand-edit, a
 // merge or another furrow version, and lint called one an error while the
 // close expanded it anyway — handing FREQ=HOURLY on to an occurrence due one
 // hour later (t-4qy8). The close refuses each the way it refuses a rule with
 // no due: a validation error naming the remedy, nothing written, the rule in
 // place.
-func TestACloseRefusesTheBindDoorsFourShapes(t *testing.T) {
+func TestACloseRefusesTheBindDoorsShapes(t *testing.T) {
 	for _, rule := range []string{
 		"FREQ=HOURLY",
 		"FREQ=DAILY;DTSTART=20200101T000000Z",
 		"FREQ=DAILY;COUNT=0",
+		"FREQ=DAILY;COUNT=2;COUNT=0",
+		"FREQ=DAILY;INTERVAL=0",
 		"FREQ=DAILY;INTERVAL=20000",
+		"FREQ=MONTHLY;BYDAY=+20FR",
+		"FREQ=YEARLY;BYMONTH=12;BYDAY=+20FR",
+		"FREQ=YEARLY;BYEASTER=300",
+		"FREQ=WEEKLY;BYDAY=+20FR",
+		"FREQ=YEARLY;BYWEEKNO=20;BYDAY=+20FR",
+		"FREQ=WEEKLY;BYDAY=0FR",
 	} {
 		t.Run(rule, func(t *testing.T) {
 			a := newRepeatApp(time.Date(2026, 3, 2, 3, 0, 0, 0, time.UTC))

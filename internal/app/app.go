@@ -93,15 +93,18 @@ type App struct {
 	// command, and after a failed one that changed a body.
 	AutoCommit bool
 
-	// ScopeWarnings are discovery-time notes bound for stderr (e.g. the global
-	// default board activated but found no enclosing git repo to derive an
-	// auto repo from).
+	// ScopeWarnings are discovery-time notes bound for stderr (e.g. a checkout
+	// with no usable origin URL, from which "auto" derives no repo).
 	ScopeWarnings []string
 
 	// ScopeDeclared reports that discovery consulted an operator-authored
 	// scope declaration — a pointer's default_repo, a [[board]]'s repo,
 	// FURROW_BOARD's "auto" — whatever it resolved to (resolution.ScopeDeclared).
 	ScopeDeclared bool
+
+	// DraftExits is set when `repo = "auto"` found no enclosing git repo: that
+	// fact and the ways to give an add a repo, for UnscopedDraftNote.
+	DraftExits string
 
 	// CopyOf is the configured board this store is a git worktree's copy of
 	// ("" = it is not one). Non-empty means every write, sync and config edit
@@ -115,11 +118,8 @@ type App struct {
 	// even before its first task exists.
 	BoardRepos []string
 
-	// As is the name this process writes under: the value of EnvAs, "" when
-	// unset. `claim` and `release` require it (claimName), a write to a task
-	// another name holds is told so by comparing against it
-	// (noteForeignClaims), and `sync` signs its commit with it. furrow reads
-	// nothing into it.
+	// As is the name this process runs under: the value of EnvAs, "" when
+	// unset. `sync` signs its commit with it, and nothing else reads it.
 	As string
 
 	// Source records how the store was discovered — one of the Source* constants.
@@ -136,6 +136,13 @@ type App struct {
 	// notes are the one-line disclosures bound for stderr that are not
 	// errors. Drained by TakeNotes.
 	notes []string
+
+	// Waiting, when set, is told in one line what a sync waits for, once it
+	// has waited WaitNoteAfter (waitNote). A note is printed after the
+	// command; this is said while the wait goes on, from another goroutine,
+	// and never after the wait has ended. The CLI sets it for `sync` alone.
+	Waiting func(note string)
+
 	// writeNotes are the notes that say what a write DID (a priority relocated
 	// on a lane change, an explicit priority that landed on a tie). Each waits
 	// here, with the index it describes, until saveIndex writes that index:
@@ -157,7 +164,7 @@ type App struct {
 
 	// preWrite is the task index as it stood on disk before this process's
 	// first index write, postWrite the index it last wrote (see saveIndex);
-	// both nil until a write. NewLintErrors compares the two.
+	// both nil until a write. WriteFindings compares the two.
 	preWrite, postWrite *core.Index
 	// preEpics / postEpics are the epic twins (see saveEpic): the epics as they
 	// stood before this process's first epic write, and as it last left them.
@@ -165,13 +172,21 @@ type App struct {
 	epicsWritten        bool
 
 	// boardLock is the board lock while this process holds it (LockBoard);
-	// nil otherwise.
+	// nil otherwise. stdinKept is StdinKept.
 	boardLock *dirlock.Lock
-
-	// claimNoted is the set of task ids this process already told its caller
-	// are held by someone else (noteForeignClaims): one line per task, however
-	// many times the index is saved.
-	claimNoted map[string]bool
+	stdinKept bool
+	// syncing is true while Sync runs: its pre-flight deals with a rebase in
+	// progress itself, where every other holder of the lock refuses to write
+	// into one that a sync left (settlePullOf).
+	syncing bool
+	// reading and readMark are the read BeginRead opened, and the pull mark
+	// as it found it (steady.go).
+	reading  bool
+	readMark string
+	// askingLock, when set, runs just before a read asks whether anybody holds
+	// the board lock (lockHeldNow): how the tests have a pull or a write end
+	// between that and what the read had seen of it. Production never sets it.
+	askingLock func()
 }
 
 // ctxSleep waits d during Sync's transient-retry backoff, returning early with
@@ -215,7 +230,16 @@ func Open(startDir string) (*App, error) {
 	// discover() reads no config file, so the board's own scope declaration can
 	// only be applied here, once openAt has loaded it. It is a fallback: a
 	// pointer's / a [[board]]'s repo is nearer and already in res.
-	a.Warnings = append(a.Warnings, applyBoardScope(&res, a.Cfg)...)
+	if warn := applyBoardScope(&res, a.Cfg); len(warn) > 0 {
+		// On the line of the key, as config.toml's own warnings are: read again,
+		// as only a mistake gets here.
+		path := filepath.Join(a.Dir, "config.toml")
+		// #nosec G304 -- the board's own config, which openAt has just read.
+		data, _ := os.ReadFile(path)
+		for _, w := range warn {
+			a.Warnings = append(a.Warnings, config.Located(data, path, w))
+		}
+	}
 	// Likewise autocommit: it is the store's per-machine property, read off
 	// the user-config entry naming the store, whatever arm reached it.
 	applyStoreAutoCommit(&res)
@@ -231,6 +255,7 @@ func Open(startDir string) (*App, error) {
 	a.AutoCommit = res.AutoCommit
 	a.ScopeWarnings = res.ScopeWarn
 	a.ScopeDeclared = res.ScopeDeclared
+	a.DraftExits = res.DraftExits
 	a.Source = res.Source
 	a.As = os.Getenv(EnvAs)
 	if res.DefaultRepo != "" {
@@ -239,13 +264,49 @@ func Open(startDir string) (*App, error) {
 	return a, nil
 }
 
+// OpenOrDefault is Open where there is a board to open. Where there is none, it
+// returns an App on the default config with no store, and found is false: enough
+// for a read that asks about the config alone (`furrow schema`).
+func OpenOrDefault(startDir string) (a *App, found bool, err error) {
+	if _, found, err := findStore(startDir); err != nil || !found {
+		return NewWithStore(nil, config.Default(), core.SystemClock()), false, err
+	}
+	a, err = Open(startDir)
+	return a, true, err
+}
+
 func openAt(dir string) (*App, error) {
-	cfg, warn, err := config.Load(filepath.Join(dir, "config.toml"))
+	cfg, warn, err := loadBoardConfig(dir)
+	if fe := core.AsError(err); fe != nil {
+		return nil, fe // a config.toml that leads out of the board
+	}
 	if err != nil {
 		return nil, core.Validationf("config", "%v", err)
 	}
 	st := fsstore.New(dir, cfg.Lanes, cfg.IDPrefix, cfg.EpicIDPrefix, cfg.IDWidth)
+	st.AskWayOut(func() string { return midRebaseWayOut(dir) })
 	return &App{Store: st, Cfg: cfg, Clock: core.SystemClock(), Dir: dir, Warnings: warn, Loc: cfg.DueTimezone}, nil
+}
+
+// boardConfigFile is the board's config.toml, by its name in the board.
+const boardConfigFile = "config.toml"
+
+// loadBoardConfig is config.Load of the config.toml of the board at dir, read
+// through a root on dir like every other file of the board. config.toml is in
+// the board's repo, so a pull brings in whatever a commit holds there, a link
+// included, and one that leads out of the board is refused (symlink-escape)
+// and not read, as a body or a shard behind such a link is (t-nn87). The
+// user-level config is not a board's, and config.LoadGlobal reads it through a
+// link (dotfiles manage it as one).
+func loadBoardConfig(dir string) (*config.Config, []string, error) {
+	data, err := fsstore.ReadFileIn(dir, boardConfigFile)
+	if os.IsNotExist(err) {
+		return config.Default(), nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	return config.LoadBytes(data, filepath.Join(dir, boardConfigFile))
 }
 
 // NewWithStore builds an App over an arbitrary Store (for tests / dry-runs).
@@ -254,10 +315,9 @@ func NewWithStore(st Store, cfg *config.Config, clk core.Clock) *App {
 }
 
 // load reads the index and canonicalizes it, so every read path sees tasks in
-// the same lane->priority->id order regardless of any hand-edit, and settles
-// its claims, so a task's Claim is the one that holds now. The FIRST
+// the same lane->priority->id order regardless of any hand-edit. The FIRST
 // load in this App's life is also kept as a copy (preWrite): it is the board
-// as it stood before any write this process makes, which NewLintErrors
+// as it stood before any write this process makes, which WriteFindings
 // compares against — taken here, every write reads the board once, where
 // saveIndex used to read it a second time for the same snapshot.
 func (a *App) load() (*core.Index, error) {
@@ -266,7 +326,6 @@ func (a *App) load() (*core.Index, error) {
 		return nil, err
 	}
 	core.Canonicalize(idx, a.Cfg.Lanes)
-	a.settleClaims(idx)
 	if a.preWrite == nil {
 		a.preWrite = core.CloneIndex(idx)
 	}
@@ -282,13 +341,19 @@ func (a *App) load() (*core.Index, error) {
 // that splits on commas. A blank sorts first, so it also led every rendered
 // label list. Nothing dropped a value silently and nothing caught it later —
 // which is why this refuses at the door instead of filtering.
+//
+// The refusal gives the empty entry as its reason only where the flag stores
+// what it is given. An --rm-* flag and sync's --include-body name what is there
+// already, and a blank names nothing.
 func requireNonBlank(id, flag string, vals []string) error {
-	for _, v := range vals {
-		if strings.TrimSpace(v) == "" {
-			return core.Validationf(id, "%s: a blank value is not allowed (it would be stored as an empty entry); drop the flag or pass a real value", flag)
-		}
+	if !hasBlank(vals) {
+		return nil
 	}
-	return nil
+	reason := " (it would be stored as an empty entry)"
+	if strings.HasPrefix(flag, "--rm-") || flag == "--include-body" {
+		reason = ""
+	}
+	return core.Validationf(id, "%s: a blank value is not allowed%s; drop the flag or pass a real value", flag, reason)
 }
 
 // cloneIntp returns a copy of an optional int so callers and the store never
@@ -305,11 +370,17 @@ func cloneIntp(p *int) *int {
 // filter into an OR-set: an empty filter (or one that trims to no tokens) is no
 // constraint; otherwise lane must equal one of the trimmed, non-empty tokens.
 // Unknown tokens are rejected upstream (validateLaneFilter, called by
-// List/Stats/Search), so
+// List/Stats/Search/Revisit), so
 // this membership pass never has to distinguish "unknown" from "no match".
 // Re-splitting per task is negligible at furrow's board scale.
 func matchAnyLane(filter, lane string) bool {
 	return matchAnyToken(filter, func(tok string) bool { return lane == tok })
+}
+
+// namesLane reports whether lane is one of a --lane filter's tokens. It is not
+// matchAnyLane: a filter with no token lets every lane through and names none.
+func namesLane(filter, lane string) bool {
+	return lane != "" && slices.ContainsFunc(strings.Split(filter, ","), func(tok string) bool { return strings.TrimSpace(tok) == lane })
 }
 
 // matchAnyToken is the comma-OR filter walk matchAnyLane and matchAnyLabel
@@ -331,24 +402,49 @@ func matchAnyToken(filter string, hit func(tok string) bool) bool {
 
 // unknownLaneErr is the shared "unknown lane" validation error. Every lane gate
 // (add --lane, move, ls --lane) returns it, so the message is identical and the
-// configured lanes ride along in Candidates — an agent branches on the array
-// instead of regexing the prose, the same did-you-mean contract the repo path
-// already honors. id tags the offending task ("" when the lane came from a
-// filter, not a task).
+// configured lanes ride along in Candidates, the ones the word can have meant
+// first — an agent branches on the array instead of regexing the prose, the
+// same did-you-mean contract the repo path already honors. id tags the
+// offending task ("" when the lane came from a filter, not a task).
 func (a *App) unknownLaneErr(id, lane string) *core.Error {
-	return &core.Error{
-		Code:       core.CodeValidation,
-		Kind:       core.KindUnknownLane,
-		Subject:    id,
-		Msg:        fmt.Sprintf("unknown lane %q (configured: %s)", lane, strings.Join(a.Cfg.Lanes, ", ")),
-		Candidates: append([]string(nil), a.Cfg.Lanes...),
+	return laneMissErr(id, "lane", lane, a.Cfg.Lanes, nearLanes(lane, a.Cfg.Lanes, a.taskLaneRoles()))
+}
+
+// laneWritable is the gate of every write that puts a task in lane: the lane
+// must be the board's, and it must not be the done lane while the board has
+// none (noDoneLane).
+func (a *App) laneWritable(id, lane string) error {
+	if !a.Cfg.IsLane(lane) {
+		return a.unknownLaneErr(id, lane)
 	}
+	if lane == a.Cfg.DoneLane {
+		return a.noDoneLane(id)
+	}
+	return nil
+}
+
+// noDoneLane refuses a write that needs the board's done lane while lanes.done,
+// written or the default "done", names a lane the order does not have
+// (config.Config.DoneLaneMissing); nil otherwise. The done lane in force is
+// then a stand-in, another of the board's lanes (the init template's last one
+// is bin): a close would leave the task there, and an archive would take that
+// lane's tasks for done ones.
+func (a *App) noDoneLane(id string) error {
+	missing := a.Cfg.DoneLaneMissing
+	if missing == "" {
+		return nil
+	}
+	said := fmt.Sprintf("lanes.done %q in the board's config.toml is", missing)
+	if why := a.Cfg.DoneLaneUnnamed; why != "" {
+		said = fmt.Sprintf("lanes.done is %s in the board's config.toml, and its default %q is", why, missing)
+	}
+	return core.Validationf(id, "%s not in lanes.order, so %q only stands in for the done lane: no task is closed there or archived from it. Nothing was written: name the done lane (`furrow config set lanes.done <lane>`), or add %q to lanes.order", said, a.Cfg.DoneLane, missing)
 }
 
 // validateLaneFilter checks each comma token of a --lane filter against the
 // configured lanes, returning unknownLaneErr on the first unknown token.
 // Empty/whitespace tokens are dropped (no constraint). Every read that exposes
-// --lane (ls, stats, search) calls this first, so
+// --lane (ls, stats, search, revisit) calls this first, so
 // this is its fail-fast guard: a lane is a closed vocabulary, so a typo'd --lane
 // must not silently return [] (clamp-don't-reject is a config-file policy, not
 // for an explicit CLI argument — that is symmetric with move/add). Labels stay

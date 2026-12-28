@@ -1,10 +1,9 @@
 package cli
 
 import (
+	"bytes"
 	"fmt"
-	"slices"
 	"strings"
-	"time"
 
 	"github.com/akira-toriyama/furrow/v11/internal/app"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
@@ -30,7 +29,9 @@ import (
 //     they refuse to combine (ids enumerate; a query describes);
 //   - a selection previews unless --yes (archive/tidy's destructive-op guard:
 //     the whole point of a query is that you did not count the matches);
-//     --yes without a selection is refused, never silently ignored;
+//     --yes without a selection is refused, never silently ignored, and so is
+//     --yes=false beside ids: it reads as "write nothing", and an id list has
+//     no preview, so it wrote (t-8xf3);
 //   - --all-repos widens a selection and nothing else: beside ids, or alone,
 //     it is refused (an id names its task wherever it lives);
 //   - matching NOTHING is exit 0 (the read side's "an empty listing is a valid
@@ -40,11 +41,22 @@ type writeSelector struct {
 	yes   bool
 }
 
-// addSelectorFlags registers the selection flags on a write command. The -q
-// and --all-repos registrars are the read side's, so the help text and the
-// grammar pointer can never fork from ls/next's.
+// selectionHelp is the paragraph on -q that each command taking a selection
+// carries in its Long, in one wording.
+const selectionHelp = "A selection: -q '<query>' names the tasks instead of ids. It takes what\n" +
+	"`furrow ls --all -q '<query>'` lists, closed tasks too, under the board scope,\n" +
+	"which --all-repos lifts. Without --yes it is a preview: the write runs where\n" +
+	"nothing lands, and each row that --yes would refuse is tagged `refused`, with\n" +
+	"the reason below. One refused row refuses the whole write. A selection that\n" +
+	"matches nothing is exit 0. In JSON a preview is one object, {dry_run: true,\n" +
+	"tasks} and more."
+
+// addSelectorFlags registers the selection flags on a write command. The usage
+// of -q names no part of the grammar, only the help that holds it, as the
+// reads' own does (addQueryFlag).
 func addSelectorFlags(cmd *cobra.Command, s *writeSelector) {
-	addQueryFlag(cmd, &s.query)
+	cmd.Flags().StringArrayVarP(&s.query, "query", "q", nil,
+		"select the tasks with a typed query instead of ids, e.g. 'label:bug lane:inbox' (repeated -q ANDs the queries; the grammar: furrow ls --help)")
 	// Worded for a write: here the flag widens a selection, and alone it
 	// names no target (guard).
 	addAllReposFlag(cmd, "widen a -q selection from the board's repo scope to the whole board (needs -q)")
@@ -55,15 +67,18 @@ func addSelectorFlags(cmd *cobra.Command, s *writeSelector) {
 // hintSelectorFlags answers the reads' -l and -r typed on a write. They are
 // unknown flags here, and the usage error alone leaves two guesses: the
 // caller meant to SELECT by the field (the reads' meaning) or to WRITE it
-// (`add`'s). The refusal names both spellings the command has.
+// (`add`'s). The refusal names both spellings the command has. A -r beside an id
+// selects nothing: it is the scope that an id does not need, as on `show`
+// (repoOnIDErr), or on `set` the repo to write.
 func hintSelectorFlags(cmd *cobra.Command) {
 	writes := cmd.Name() == "set"
 	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
 		msg := err.Error()
 		// cobra's two wordings; the long one is matched whole, so a --labels
-		// or a --reporter is not taken for the flag the reads carry.
+		// or a --reporter is not taken for the flag the reads carry, nor is a
+		// -lane, a --lane with one dash.
 		named := func(short, long string) bool {
-			return strings.HasPrefix(msg, "unknown shorthand flag: '"+short+"' in ") || msg == "unknown flag: --"+long
+			return strings.HasPrefix(msg, "unknown shorthand flag: '"+short+"' in ") && !strings.Contains(msg, "in -lane") || msg == "unknown flag: --"+long
 		}
 		switch {
 		case named("l", "label"):
@@ -72,6 +87,9 @@ func hintSelectorFlags(cmd *cobra.Command) {
 			}
 			return core.Validationf("", "%s — `%s` has no -l: select tasks by label with -q 'label:<label>'", msg, c.Name())
 		case named("r", "repo"):
+			if said := repoBesideIDs(c, msg); said != nil {
+				return said
+			}
 			if writes {
 				return core.Validationf("", "%s — `set` has no -r: attach a repo with --add-repo <repo> (detach: --rm-repo), or select another repo's tasks with --all-repos -q 'repo:<repo>'", msg)
 			}
@@ -81,6 +99,35 @@ func hintSelectorFlags(cmd *cobra.Command) {
 	})
 }
 
+// repoBesideIDs answers the -r of a done, move or set that names its tasks by
+// id, with the line to type; a `set` may have meant to write the repo instead.
+// nil when the line names no id.
+func repoBesideIDs(c *cobra.Command, msg string) error {
+	_, query := lineWithout("query", "q", false)
+	rest := lineWithoutRepo(c)
+	args := len(typedArgs(c, rest))
+	if c.Name() == "move" {
+		args-- // the lane
+	}
+	if query != "" || args < 1 {
+		return nil
+	}
+	drop, attach := dropRepoFlag+": `"+furrowLine(rest)+"`", "attach a repo with --add-repo <repo> (detach: --rm-repo)"
+	said := core.Validationf("", "%s — `%s` has no -r: %s", msg, c.Name(), drop)
+	said.Candidates = []string{furrowLine(rest)}
+	if c.Name() != "set" {
+		return said
+	}
+	for i := range ownWords(c, rest) {
+		if w := rest[i]; strings.HasPrefix(w, "-") && w != "--json" && w != "--ndjson" {
+			said.Msg += ", or " + attach
+			return said
+		}
+	}
+	// Without the flag this one would edit nothing.
+	return core.Validationf("", "%s — `set` has no -r: %s; an id needs no repo scope", msg, attach)
+}
+
 // addYesFlag is the ONE registrar of --yes, and its one wording: every
 // destructive or selecting command previews without it (ten registrations
 // carried six wordings of that).
@@ -88,9 +135,7 @@ func addYesFlag(cmd *cobra.Command, p *bool) {
 	cmd.Flags().BoolVar(p, "yes", false, "apply the previewed write (without --yes the command only previews and writes nothing)")
 }
 
-// active reports whether the caller selected with -q (an explicitly-empty
-// value still counts: `-q ""` deliberately matches the whole scope, and the
-// preview guard is what makes that survivable).
+// active reports whether the caller selected with -q.
 func (s *writeSelector) active(cmd *cobra.Command) bool {
 	return cmd.Flags().Changed("query")
 }
@@ -116,10 +161,12 @@ func (s *writeSelector) noTask(cmd *cobra.Command) error {
 	return core.Validationf("", "`%s` names no task: pass ids, or select with -q '<query>' (a preview until --yes) — usage: `%s`", cmd.Name(), cmd.UseLine())
 }
 
-// named reports whether any selection flag was passed — the selection itself
-// (-q) or one of the two that only mean something beside it.
+// named reports whether any selection flag is on — the selection itself (-q) or
+// one of the two that only mean something beside it. `--yes=false` is off: read
+// as given, it let `done --yes=false` past the check on the ids with none, and
+// the write of no task exited 0 in silence (t-yp8r).
 func (s *writeSelector) named(cmd *cobra.Command) bool {
-	return s.active(cmd) || cmd.Flags().Changed("yes") || allRepos(cmd)
+	return s.active(cmd) || s.yes || allRepos(cmd)
 }
 
 // guard enforces the parts of the contract every command shares, before any
@@ -131,10 +178,18 @@ func (s *writeSelector) guard(cmd *cobra.Command, ids []string) error {
 			if len(ids) > 0 {
 				return core.Validationf("", "--all-repos widens a -q selection; an id names its task wherever it lives — drop --all-repos")
 			}
-			return core.Validationf("", "--all-repos widens a -q selection and selects nothing alone — add -q '<query>' (-q '' is every task)")
+			return core.Validationf("", "--all-repos widens a -q selection and selects nothing alone — add -q '<query>' (every task: -q '"+everyTaskQuery+"')")
 		}
 		if s.yes {
+			if len(ids) == 0 {
+				// No ids either: the call names no task, --yes or not. "explicit
+				// ids apply directly" answered ids that were never given.
+				return s.noTask(cmd)
+			}
 			return core.Validationf("", "--yes confirms a -q selection; explicit ids apply directly, with no preview to confirm — drop --yes")
+		}
+		if cmd.Flags().Changed("yes") {
+			return core.Validationf("", "--yes=false asks for a preview, and explicit ids have none: they apply directly — drop --yes to write, or select the task with -q 'id:<id>' to preview")
 		}
 		return nil
 	}
@@ -154,11 +209,14 @@ func (s *writeSelector) resolve(cmd *cobra.Command, a *app.App) ([]core.Task, er
 	if err != nil {
 		return nil, err
 	}
-	o.Query = joinQuery(s.query)
+	if o.Query, err = app.JoinQueries(s.query); err != nil {
+		return nil, err
+	}
 	tasks, err := a.List(o)
 	if err != nil {
 		return nil, err
 	}
+	hintUnmatchedIDs(a, o)
 	hintHiddenDrafts(o, a.List, "--all-repos lifts the board scope")
 	hintOutsideScope(o, a.List)
 	return tasks, nil
@@ -182,7 +240,7 @@ func hintOutsideScope(o app.QueryOpts, list func(app.QueryOpts) ([]core.Task, er
 	}
 	outside := 0
 	for i := range whole {
-		if r := whole[i].Repos; len(r) > 0 && !slices.Contains(r, o.ScopeRepo) {
+		if r := whole[i].Repos; len(r) > 0 && !core.HasRepo(r, o.ScopeRepo) {
 			outside++
 		}
 	}
@@ -217,11 +275,12 @@ const (
 // A refused write promises nothing: the count line says 0, each refusal is
 // the write's own message with the rows it names, and the JSON object carries
 // `refused` and `refusals` instead of `moves` and `series`. An accepted one
-// says what the result holds: a row whose due the write moves (`moves`, the
-// arrow) and what each close does to its series (`series`, the sentence).
+// says what the result holds: a row whose start or due the write moves
+// (`moves`, the arrow) and what each close does to its series (`series`, the
+// sentence).
 func emitWritePreview(a *app.App, action string, tasks []core.Task, pv *app.WritePreview) {
-	if tasks == nil {
-		tasks = []core.Task{} // array shape, never null
+	if len(tasks) > 0 {
+		notePreviewStdin(a)
 	}
 	var refusals []app.Refusal
 	if pv != nil {
@@ -241,7 +300,7 @@ func emitWritePreview(a *app.App, action string, tasks []core.Task, pv *app.Writ
 	}
 	tags, moves, series := previewOutcome(a, tasks, pv)
 	if jsonMode() {
-		obj := map[string]any{"dry_run": true, "tasks": tasks}
+		obj := map[string]any{"dry_run": true, "tasks": taskRows(tasks)}
 		if len(refusals) > 0 {
 			obj["refused"] = append([]string{}, refusedIDs...)
 			rs := make([]map[string]any, 0, len(refusals))
@@ -279,7 +338,7 @@ func emitWritePreview(a *app.App, action string, tasks []core.Task, pv *app.Writ
 		}
 		fmt.Fprintf(out, "  %s\n", withTags(
 			fmt.Sprintf("%s  [%s] %s", t.ID, t.Lane, t.Title),
-			dueTag(a, &t), extra, repeatTag(&t), claimTag(&t)))
+			startTag(a, &t), dueTag(a, &t), extra, repeatTag(&t)))
 	}
 	switch {
 	case len(refusals) > 0:
@@ -296,12 +355,28 @@ func emitWritePreview(a *app.App, action string, tasks []core.Task, pv *app.Writ
 	}
 }
 
+// notePreviewStdin keeps what a preview read on stdin (a `--note -`) and says
+// where, on stderr: the run with --yes needs the text again, and a pipe or a
+// heredoc is gone once read. The preview used to exit 0 with the note spent
+// (t-tfs0's review).
+func notePreviewStdin(a *app.App) {
+	if len(bytes.TrimSpace(stdinRead)) == 0 {
+		return
+	}
+	path, err := a.KeepStdin(stdinRead)
+	if err != nil {
+		stderrNote(fmt.Sprintf("what this preview read on stdin could not be kept (%v) — pass it again to the run with --yes", err))
+		return
+	}
+	stderrNote(fmt.Sprintf("what this preview read on stdin is kept — pass it to the run with --yes: `< %s`", core.ShellQuote(path)))
+}
+
 // previewOutcome reads an accepted preview's result against the selection:
-// the human tag per row (the due it would land on, then the series sentence),
-// `moves` (a row whose due the write changes, both sides dated) and `series`
-// (each close of a repeating row, in selection order). Empty for a refused or
-// absent preview.
-func previewOutcome(a *app.App, tasks []core.Task, pv *app.WritePreview) (map[string]string, []map[string]string, []app.SeriesPreview) {
+// the human tag per row (each date it would land on, then the series sentence),
+// `moves` (a row the write moves a date of, app.MoveOf) and `series` (each close
+// of a repeating row, in selection order). Empty for a refused or absent
+// preview.
+func previewOutcome(a *app.App, tasks []core.Task, pv *app.WritePreview) (map[string]string, []app.TaskMove, []app.SeriesPreview) {
 	tags := map[string]string{}
 	if pv == nil || pv.Result == nil {
 		return tags, nil, nil
@@ -323,13 +398,20 @@ func previewOutcome(a *app.App, tasks []core.Task, pv *app.WritePreview) (map[st
 			said[t.ID] = tagWillComplete
 		}
 	}
-	var moves []map[string]string
+	var moves []app.TaskMove
 	for i := range tasks {
 		t := &tasks[i]
 		var parts []string
-		if rt := after[t.ID]; rt != nil && t.Due != nil && rt.Due != nil && !t.Due.Equal(*rt.Due) {
-			moves = append(moves, map[string]string{"id": t.ID, "from": t.Due.UTC().Format(time.RFC3339), "to": rt.Due.UTC().Format(time.RFC3339)})
-			parts = append(parts, "→ "+rt.Due.In(a.Calendar()).Format("2006-01-02 15:04"))
+		if rt := after[t.ID]; rt != nil {
+			if m := app.MoveOf(t, rt); m != nil {
+				moves = append(moves, *m)
+				if m.StartMove != nil {
+					parts = append(parts, "start → "+calendarMinute(a, m.StartMove.To))
+				}
+				if m.DueMove != nil {
+					parts = append(parts, "due → "+calendarMinute(a, m.DueMove.To))
+				}
+			}
 		}
 		if s := said[t.ID]; s != "" {
 			parts = append(parts, s)

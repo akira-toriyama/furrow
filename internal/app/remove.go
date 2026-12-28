@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/store/fsstore"
 )
 
 // `furrow rm` / `furrow epic rm` — withdrawing a filing.
@@ -48,6 +49,13 @@ type DepEdge struct {
 	To   string `json:"to"`
 }
 
+// TaskDep is a DepEdge between two tasks. InArchive says that archive/ holds
+// From.
+type TaskDep struct {
+	DepEdge
+	InArchive bool `json:"in_archive"`
+}
+
 // LinkRef is one live [[To]] link inside bodies/<From>.md. From is an id, as
 // DepEdge's is: `body` is the word for the prose itself (--body, show's
 // `body`), so the id of the body that holds a link does not take it.
@@ -56,23 +64,24 @@ type LinkRef struct {
 	To   string `json:"to"`
 }
 
-// MemberRef is a task filed under an epic.
+// MemberRef is a task filed under an epic, on the board or in archive/.
 type MemberRef struct {
-	Task string `json:"task"`
-	Epic string `json:"epic"`
+	Task      string `json:"task"`
+	Epic      string `json:"epic"`
+	InArchive bool   `json:"in_archive"`
 }
 
 // References is everything still pointing at an rm target — what a removal
 // must refuse on, or with --force sever. Every slice is [] not null in JSON,
 // so a consumer indexes without a nil check.
 type References struct {
-	Deps     []DepEdge   `json:"deps"`      // task dep edges naming a target task
+	Deps     []TaskDep   `json:"deps"`      // task dep edges naming a target task, archived tasks' included
 	Links    []LinkRef   `json:"links"`     // live [[id]] links in any body
-	Members  []MemberRef `json:"members"`   // tasks filed under a target epic
+	Members  []MemberRef `json:"members"`   // tasks filed under a target epic, archived ones included
 	EpicDeps []DepEdge   `json:"epic_deps"` // epic dep edges naming a target epic
-	// Followers are the tasks whose due follows a target epic's day (their
-	// `anchor` names it) — a second pointer from task to epic, severed like
-	// membership: the pointer is dropped, the due stays where it is.
+	// Followers are the tasks whose dates follow a target epic's day (their
+	// `follows` names it) — a second pointer from task to epic, severed like
+	// membership: the pointer is dropped, the dates stay where they are.
 	Followers []MemberRef `json:"followers"`
 	// Successors are the epics declaring a target epic as what opens after
 	// them (their `successor` field, v12) — From the declarer, To the target.
@@ -80,7 +89,7 @@ type References struct {
 }
 
 func newReferences() References {
-	return References{Deps: []DepEdge{}, Links: []LinkRef{}, Members: []MemberRef{}, EpicDeps: []DepEdge{}, Followers: []MemberRef{}, Successors: []DepEdge{}}
+	return References{Deps: []TaskDep{}, Links: []LinkRef{}, Members: []MemberRef{}, EpicDeps: []DepEdge{}, Followers: []MemberRef{}, Successors: []DepEdge{}}
 }
 
 // Empty reports whether nothing references the targets.
@@ -91,8 +100,21 @@ func (r References) Empty() bool {
 // summary is the one-line human rendering the refusal message carries.
 func (r References) summary() string {
 	var parts []string
-	if n := len(r.Deps); n > 0 {
-		parts = append(parts, fmt.Sprintf("%d dep edge(s) from %s", n, strings.Join(uniqueFrom(r.Deps), ", ")))
+	var hot, archived []DepEdge
+	for _, d := range r.Deps {
+		if d.InArchive {
+			archived = append(archived, d.DepEdge)
+		} else {
+			hot = append(hot, d.DepEdge)
+		}
+	}
+	if n := len(hot); n > 0 {
+		parts = append(parts, fmt.Sprintf("%d dep edge(s) from %s", n, strings.Join(uniqueFrom(hot), ", ")))
+	}
+	if n := len(archived); n > 0 {
+		from := uniqueFrom(archived)
+		named, more := CapNames(len(from))
+		parts = append(parts, fmt.Sprintf("%d archived dep edge(s) from %s%s", n, strings.Join(from[:named], ", "), more))
 	}
 	if n := len(r.Links); n > 0 {
 		bodies := make([]string, 0, n)
@@ -105,27 +127,43 @@ func (r References) summary() string {
 		}
 		parts = append(parts, fmt.Sprintf("%d [[link]](s) in %s", n, strings.Join(bodies, ", ")))
 	}
-	if n := len(r.Members); n > 0 {
-		ids := make([]string, 0, n)
-		for _, m := range r.Members {
-			ids = append(ids, m.Task)
-		}
-		parts = append(parts, fmt.Sprintf("%d member(s): %s", n, strings.Join(ids, ", ")))
-	}
+	parts = append(parts, memberParts(r.Members, "member(s)")...)
 	if n := len(r.EpicDeps); n > 0 {
 		parts = append(parts, fmt.Sprintf("%d epic dep edge(s) from %s", n, strings.Join(uniqueFrom(r.EpicDeps), ", ")))
 	}
-	if n := len(r.Followers); n > 0 {
-		ids := make([]string, 0, n)
-		for _, m := range r.Followers {
-			ids = append(ids, m.Task)
-		}
-		parts = append(parts, fmt.Sprintf("%d follower(s) of its anchor: %s", n, strings.Join(ids, ", ")))
-	}
+	parts = append(parts, memberParts(r.Followers, "follower(s) of its anchor")...)
 	if n := len(r.Successors); n > 0 {
 		parts = append(parts, fmt.Sprintf("%d successor declaration(s) from %s", n, strings.Join(uniqueFrom(r.Successors), ", ")))
 	}
 	return strings.Join(parts, "; ")
+}
+
+// memberParts words the tasks pointing at an epic, the board's apart from
+// archive/'s. The archived ones are capped: a long-lived epic has them by the
+// dozen, and details.references carries every one.
+func memberParts(refs []MemberRef, what string) []string {
+	hot, archived := SplitArchived(refs)
+	var parts []string
+	if len(hot) > 0 {
+		parts = append(parts, fmt.Sprintf("%d %s: %s", len(hot), what, strings.Join(hot, ", ")))
+	}
+	if len(archived) > 0 {
+		n, more := CapNames(len(archived))
+		parts = append(parts, fmt.Sprintf("%d archived %s: %s%s", len(archived), what, strings.Join(archived[:n], ", "), more))
+	}
+	return parts
+}
+
+// SplitArchived is the tasks of refs, those on the board and those in archive/.
+func SplitArchived(refs []MemberRef) (hot, archived []string) {
+	for _, m := range refs {
+		if m.InArchive {
+			archived = append(archived, m.Task)
+		} else {
+			hot = append(hot, m.Task)
+		}
+	}
+	return hot, archived
 }
 
 func uniqueFrom(edges []DepEdge) []string {
@@ -143,20 +181,20 @@ func uniqueFrom(edges []DepEdge) []string {
 // RemoveTasksReport is `furrow rm`'s result: the targets (as they were) and
 // the references found — refused without Force, severed with it.
 type RemoveTasksReport struct {
-	DryRun     bool          `json:"dry_run"`
-	Force      bool          `json:"force"`
-	Tasks      []core.Task   `json:"tasks"`
-	References References    `json:"references"`
-	Assets     AssetTransfer `json:"assets"` // what goes with the targets, and what stays because another body still shows it
+	DryRun     bool
+	Force      bool
+	Tasks      []core.Task
+	References References
+	Assets     AssetTransfer // what goes with the targets, and what stays because another body still shows it
 }
 
 // RemoveEpicReport is `furrow epic rm`'s result.
 type RemoveEpicReport struct {
-	DryRun     bool          `json:"dry_run"`
-	Force      bool          `json:"force"`
-	Epic       *core.Epic    `json:"-"` // the JSON lists it under `epics`, as `rm` lists `tasks`
-	References References    `json:"references"`
-	Assets     AssetTransfer `json:"assets"`
+	DryRun     bool
+	Force      bool
+	Epic       *core.Epic
+	References References
+	Assets     AssetTransfer
 }
 
 // RemoveTasks deletes the named tasks — shard, body, and the assets nothing
@@ -165,6 +203,16 @@ type RemoveEpicReport struct {
 // the archived enrichment: an archived id is not removable, unarchive it
 // first). Duplicates collapse. References among the targets themselves do not
 // count (removing a chain in one call is fine).
+//
+// The deps of the tasks in archive/ count beside the board's, for RemoveEpic's
+// reason: an `unarchive` would bring back a task waiting on one that is gone,
+// which lint calls dep-missing. So an archive/ that cannot be read refuses the
+// removal here too.
+//
+// The removal is one write (whole). The shards go first, so a removal that
+// stopped after them had no task left for the same command to name: the
+// re-run was refused, and the bodies and assets stayed for good. What it severs
+// in archive/ is RemoveEpic's exception to that.
 func (a *App) RemoveTasks(ids []string, o RemoveOpts) (*RemoveTasksReport, error) {
 	idx, err := a.load()
 	if err != nil {
@@ -174,6 +222,7 @@ func (a *App) RemoveTasks(ids []string, o RemoveOpts) (*RemoveTasksReport, error
 	var missing []string
 	targetSet := map[string]bool{}
 	for _, id := range ids {
+		id = idx.ResolveID(id)
 		if targetSet[id] || slices.Contains(missing, id) {
 			continue
 		}
@@ -189,24 +238,11 @@ func (a *App) RemoveTasks(ids []string, o RemoveOpts) (*RemoveTasksReport, error
 		return nil, a.batchMissingErr(missing, len(targets)+len(missing), "removed")
 	}
 
-	refs := newReferences()
-	for i := range idx.Tasks {
-		t := &idx.Tasks[i]
-		if targetSet[t.ID] {
-			continue
-		}
-		for _, dep := range t.Deps {
-			if targetSet[dep] {
-				refs.Deps = append(refs.Deps, DepEdge{From: t.ID, To: dep})
-			}
-		}
-	}
 	linkRe := core.LinkPattern(a.Cfg.IDPrefix)
-	links, err := a.linksInto(targetSet, linkRe)
+	refs, arc, arcIdx, err := a.referencesTo(idx, targetSet, linkRe)
 	if err != nil {
 		return nil, err
 	}
-	refs.Links = links
 
 	epics, err := a.Store.LoadEpics()
 	if err != nil {
@@ -221,11 +257,11 @@ func (a *App) RemoveTasks(ids []string, o RemoveOpts) (*RemoveTasksReport, error
 	if !refs.Empty() && !o.Force {
 		return nil, referencedErr(strings.Join(ids, ","), refs)
 	}
+	if err := a.refuseUnwritable(idx, arc, arcIdx); err != nil {
+		return nil, err
+	}
 	if !o.Apply {
 		return rep, nil
-	}
-	if err := a.Store.Writable(); err != nil {
-		return nil, err
 	}
 
 	for i := range idx.Tasks {
@@ -238,21 +274,59 @@ func (a *App) RemoveTasks(ids []string, o RemoveOpts) (*RemoveTasksReport, error
 	for id := range targetSet {
 		idx.Remove(id)
 	}
-	if err := a.saveIndex(idx); err != nil {
-		return nil, err
-	}
-	if err := a.unlinkBodies(refs.Links, linkRe, targetSet); err != nil {
-		return nil, err
-	}
-	for _, t := range targets {
-		if err := a.deleteBody(t.ID); err != nil {
-			return nil, err
+	err = a.whole(func() (err error) {
+		if err := a.saveIndex(idx); err != nil {
+			return err
 		}
-	}
-	if rep.Assets.Deleted, rep.Assets.Kept, err = reapAssets(a.Store, plan); err != nil {
+		if arc != nil {
+			for i := range arcIdx.Tasks {
+				arcIdx.Tasks[i].Deps = without(arcIdx.Tasks[i].Deps, targetSet)
+			}
+			if err := arc.Save(arcIdx); err != nil {
+				return err
+			}
+		}
+		if err := a.unlinkBodies(refs.Links, linkRe, targetSet); err != nil {
+			return err
+		}
+		for _, t := range targets {
+			if err := a.deleteBody(t.ID); err != nil {
+				return err
+			}
+		}
+		rep.Assets.Deleted, rep.Assets.Kept, err = reapAssets(a.Store, plan)
+		return err
+	})
+	if err != nil {
 		return nil, err
 	}
 	return rep, nil
+}
+
+// referencesTo is everything that points at the tasks in targets from outside
+// them: what a removal refuses on. arc and arcIdx are archive/ where it holds a
+// dep on one of them to sever, nil otherwise.
+func (a *App) referencesTo(idx *core.Index, targets map[string]bool, linkRe *regexp.Regexp) (refs References, arc *fsstore.Store, arcIdx *core.Index, err error) {
+	refs = newReferences()
+	for i := range idx.Tasks {
+		if t := &idx.Tasks[i]; !targets[t.ID] {
+			refs.addDepsOf(t, targets, false)
+		}
+	}
+	if a.Dir != "" {
+		if arc, arcIdx, err = a.archiveLoad(); err != nil {
+			return refs, nil, nil, err
+		}
+		onBoard := len(refs.Deps)
+		for i := range arcIdx.Tasks {
+			refs.addDepsOf(&arcIdx.Tasks[i], targets, true)
+		}
+		if len(refs.Deps) == onBoard {
+			arc = nil
+		}
+	}
+	refs.Links, err = a.linksInto(targets, linkRe)
+	return refs, arc, arcIdx, err
 }
 
 // RemoveEpic deletes one epic — shard, body, and the assets nothing else still
@@ -260,19 +334,31 @@ func (a *App) RemoveTasks(ids []string, o RemoveOpts) (*RemoveTasksReport, error
 // epic command (exact id, unique prefix, unique title substring). Its
 // references are its members (the `epic` field of each), the followers of its
 // day (the `follows` field of each), the epics whose deps name it, the epics
-// declaring it as their successor, and the live [[e-id]] links in any body but
-// its own.
+// declaring it as their successor, and the live [[e-id]] links in the board's
+// other bodies. A link in an archived body does not count: `lint` reports it
+// (dangling-link) once an `unarchive` brings the body back.
+//
+// Members and followers count in archive/ too: that finished work is what the
+// epic's goal and body are the record of, and an `unarchive` would bring back a
+// task naming an epic that is gone. So an archive/ that cannot be read refuses
+// the removal.
+//
+// What the removal writes on the board is one write (whole), for
+// RemoveTasks' reason: the epic's shard gone and its body not is a state the
+// same command cannot finish. archive/ is another store, which no record
+// covers; its members are severed first, and that is not undone with the
+// rest: the re-run finds them severed and removes the epic.
 func (a *App) RemoveEpic(ref string, o RemoveOpts) (*RemoveEpicReport, error) {
-	id, err := a.ResolveEpic(ref)
+	e, err := a.resolveEpicRecord(ref)
 	if err != nil {
-		return nil, a.epicSubjectMiss(ref, err)
+		return nil, a.epicSubjectMiss(ref, taskUse{cmd: "rm"}, err)
 	}
-	e, ok, err := a.Store.LoadEpic(id)
-	if err != nil {
+	id := e.ID
+	// The removal deletes the epic's shard and rewrites the epics that point
+	// at it: refused, ahead of the members it severs first, on a store where
+	// every write of an epic is.
+	if err := a.checkEpicIDs(); err != nil {
 		return nil, err
-	}
-	if !ok {
-		return nil, &core.Error{Code: core.CodeValidation, Kind: core.KindEpicNotFound, Subject: id, Msg: fmt.Sprintf("unknown epic %q", ref)}
 	}
 	idx, err := a.load()
 	if err != nil {
@@ -284,12 +370,15 @@ func (a *App) RemoveEpic(ref string, o RemoveOpts) (*RemoveEpicReport, error) {
 	}
 	targetSet := map[string]bool{id: true}
 	refs := newReferences()
-	for i := range idx.Tasks {
-		if idx.Tasks[i].Epic == id {
-			refs.Members = append(refs.Members, MemberRef{Task: idx.Tasks[i].ID, Epic: id})
+	refs.addTasksOf(id, idx, false)
+	var arc *fsstore.Store // nil when there is nothing in archive/ to sever
+	var arcIdx *core.Index
+	if a.Dir != "" {
+		if arc, arcIdx, err = a.archiveLoad(); err != nil {
+			return nil, err
 		}
-		if idx.Tasks[i].Follows == id {
-			refs.Followers = append(refs.Followers, MemberRef{Task: idx.Tasks[i].ID, Epic: id})
+		if !refs.addTasksOf(id, arcIdx, true) {
+			arc = nil
 		}
 	}
 	for i := range epics {
@@ -319,50 +408,92 @@ func (a *App) RemoveEpic(ref string, o RemoveOpts) (*RemoveEpicReport, error) {
 	if !refs.Empty() && !o.Force {
 		return nil, referencedErr(id, refs)
 	}
+	if err := a.refuseUnwritable(idx, arc, arcIdx); err != nil {
+		return nil, err
+	}
 	if !o.Apply {
 		return rep, nil
 	}
-	if err := a.Store.Writable(); err != nil {
-		return nil, err
-	}
 
-	for i := range idx.Tasks {
-		if idx.Tasks[i].Epic == id {
-			idx.Tasks[i].Epic = ""
+	severTasksOf(id, idx)
+	err = a.whole(func() (err error) {
+		if err := a.saveIndex(idx); err != nil {
+			return err
 		}
-		if idx.Tasks[i].Follows == id {
-			idx.Tasks[i].Follows = ""
+		if arc != nil {
+			severTasksOf(id, arcIdx)
+			if err := arc.Save(arcIdx); err != nil {
+				return err
+			}
 		}
-	}
-	if err := a.saveIndex(idx); err != nil {
-		return nil, err
-	}
-	for i := range epics {
-		e := &epics[i]
-		if e.ID == id || (!slices.Contains(e.Deps, id) && e.Successor != id) {
-			continue
+		for i := range epics {
+			e := &epics[i]
+			if e.ID == id || (!slices.Contains(e.Deps, id) && e.Successor != id) {
+				continue
+			}
+			e.Deps = without(e.Deps, targetSet)
+			if e.Successor == id {
+				e.Successor = ""
+			}
+			if err := a.saveEpic(e); err != nil {
+				return err
+			}
 		}
-		e.Deps = without(e.Deps, targetSet)
-		if e.Successor == id {
-			e.Successor = ""
+		if err := a.unlinkBodies(refs.Links, linkRe, targetSet); err != nil {
+			return err
 		}
-		if err := a.saveEpic(e); err != nil {
-			return nil, err
+		if err := a.Store.DeleteEpic(id); err != nil {
+			return err
 		}
-	}
-	if err := a.unlinkBodies(refs.Links, linkRe, targetSet); err != nil {
-		return nil, err
-	}
-	if err := a.Store.DeleteEpic(id); err != nil {
-		return nil, err
-	}
-	if err := a.deleteBody(id); err != nil {
-		return nil, err
-	}
-	if rep.Assets.Deleted, rep.Assets.Kept, err = reapAssets(a.Store, plan); err != nil {
+		if err := a.deleteBody(id); err != nil {
+			return err
+		}
+		rep.Assets.Deleted, rep.Assets.Kept, err = reapAssets(a.Store, plan)
+		return err
+	})
+	if err != nil {
 		return nil, err
 	}
 	return rep, nil
+}
+
+// addDepsOf records the deps of t that name a target. archived says which store
+// t is in.
+func (r *References) addDepsOf(t *core.Task, targets map[string]bool, archived bool) {
+	for _, dep := range t.Deps {
+		if targets[dep] {
+			r.Deps = append(r.Deps, TaskDep{DepEdge: DepEdge{From: t.ID, To: dep}, InArchive: archived})
+		}
+	}
+}
+
+// addTasksOf records the tasks of idx that point at epic id, and reports
+// whether there was one. archived says which store idx is.
+func (r *References) addTasksOf(id string, idx *core.Index, archived bool) (found bool) {
+	for i := range idx.Tasks {
+		t := &idx.Tasks[i]
+		ref := MemberRef{Task: t.ID, Epic: id, InArchive: archived}
+		if t.Epic == id {
+			r.Members, found = append(r.Members, ref), true
+		}
+		if t.Follows == id {
+			r.Followers, found = append(r.Followers, ref), true
+		}
+	}
+	return found
+}
+
+// severTasksOf drops what addTasksOf records.
+func severTasksOf(id string, idx *core.Index) {
+	for i := range idx.Tasks {
+		t := &idx.Tasks[i]
+		if t.Epic == id {
+			t.Epic = ""
+		}
+		if t.Follows == id {
+			t.Follows = ""
+		}
+	}
 }
 
 // linksInto scans every body but the targets' own for live [[id]] links naming
@@ -419,9 +550,6 @@ func (a *App) unlinkBodies(links []LinkRef, re *regexp.Regexp, targetSet map[str
 			return err
 		}
 	}
-	// These bodies change after the index was saved: a held task among them
-	// has not been told yet.
-	a.noteForeignClaims(nil)
 	return nil
 }
 
@@ -434,7 +562,7 @@ func referencedErr(subject string, refs References) *core.Error {
 		Kind:    core.KindReferenced,
 		Subject: subject,
 		Msg: fmt.Sprintf("still referenced — %s; drop the references first, or pass --force to sever them "+
-			"(dep edges dropped, [[links]] de-linked to the bare id, members unfiled, followers unpointed — their dues stay)", refs.summary()),
+			"(dep edges dropped, [[links]] de-linked to the bare id, members unfiled, followers unpointed — their dates stay)", refs.summary()),
 		Details: map[string]any{"references": refs},
 	}
 }

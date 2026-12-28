@@ -2,13 +2,9 @@
   "id": "e-frzn1",
   "title": "a frozen epic carrying every field furrow persists",
   "goal": "pin an epic shard's bytes so a shape change shows the damage",
-  "active": true,
   "labels": [
     "cli",
     "dx"
-  ],
-  "repos": [
-    "akira-toriyama/furrow"
   ],
   "meta": {
     "place": "北海道",
@@ -18,8 +14,7 @@
   "updated": "2026-07-13T04:15:00Z",
   "closed": null,
   "deps": [],
-  "standing": false,
-  "pinned": false,
   "activated": "2026-07-13T04:15:00Z",
+  "lane": "active",
   "budget": 1200
 }

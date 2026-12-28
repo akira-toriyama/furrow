@@ -68,9 +68,9 @@ func TestCLINoteErrors(t *testing.T) {
 // so a caller reads one thing whichever id it passed.
 func TestCLINoteOnEpicWritesTheBoxBodyAndEnvelope(t *testing.T) {
 	initStore(t)
-	epic := addEpic(t, "an epic", "-r", "o/r")
+	epic := addEpic(t, "an epic")
 
-	out, code := run(t, "--json", "note", epic, "方針: pinned に寄せる。")
+	out, code := run(t, "--json", "note", epic, "方針: standing に寄せる。")
 	if code != 0 {
 		t.Fatalf("note on epic exit = %d:\n%s", code, out)
 	}
@@ -80,7 +80,7 @@ func TestCLINoteOnEpicWritesTheBoxBodyAndEnvelope(t *testing.T) {
 		After    struct {
 			ID      string `json:"id"`
 			Updated string `json:"updated"`
-			// An epic has no lane/priority: the epic envelope, not the task one.
+			// An epic has no priority: the epic envelope, not the task one.
 			Goal string `json:"goal"`
 		} `json:"after"`
 	}
@@ -90,7 +90,7 @@ func TestCLINoteOnEpicWritesTheBoxBodyAndEnvelope(t *testing.T) {
 	if env.After.ID != epic {
 		t.Errorf("after.id = %q, want the epic %q", env.After.ID, epic)
 	}
-	if env.Appended != "方針: pinned に寄せる。" {
+	if env.Appended != "方針: standing に寄せる。" {
 		t.Errorf("appended = %q", env.Appended)
 	}
 	if len(env.Changed) != 0 {
@@ -115,7 +115,7 @@ func TestCLINoteOnEpicWritesTheBoxBodyAndEnvelope(t *testing.T) {
 	}
 
 	body := readBody(t, epic)
-	want := "# an epic\n\n方針: pinned に寄せる。\n\n止まった所: dispatch まで。\n\nline A\nline B\n"
+	want := "# an epic\n\n方針: standing に寄せる。\n\n止まった所: dispatch まで。\n\nline A\nline B\n"
 	if body != want {
 		t.Errorf("body =\n%q\nwant\n%q", body, want)
 	}
@@ -123,7 +123,7 @@ func TestCLINoteOnEpicWritesTheBoxBodyAndEnvelope(t *testing.T) {
 
 func TestCLINoteOnEpicErrors(t *testing.T) {
 	initStore(t)
-	epic := addEpic(t, "an epic", "-r", "o/r")
+	epic := addEpic(t, "an epic")
 
 	if _, code := run(t, "note", epic, "   "); code != 2 {
 		t.Errorf("empty note want exit 2, got %d", code)
@@ -231,8 +231,7 @@ func TestCLINoteKeepsAMultiLineNoteAsGiven(t *testing.T) {
 
 	help := flatHelp(t, "note")
 	for _, want := range []string{
-		"The text lands as it was given: one line or many, with its headings, lists and code fences",
-		"set off from the rest of the body by a blank line",
+		"The text lands as it was given, with its headings, lists and code fences, as one block set off by a blank line",
 		"Only the newlines at its end are trimmed",
 		"A --note on `done`, `move` or `set --lane` lands the same way",
 	} {

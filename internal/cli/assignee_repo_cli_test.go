@@ -56,8 +56,8 @@ func TestAssigneeRepoRoundTripsThroughTheCLI(t *testing.T) {
 		return string(b)
 	}
 
-	if _, has := shown()["assignee_repo"]; has {
-		t.Fatal("a task nobody was named for must carry no assignee_repo key")
+	if got, has := shown()["assignee_repo"]; !has || got != nil {
+		t.Fatalf("a task nobody was named for: assignee_repo = %v (there: %v), want null", got, has)
 	}
 
 	// The write: the envelope's task carries the field, and so does the shard.
@@ -112,13 +112,13 @@ func TestAssigneeRepoRoundTripsThroughTheCLI(t *testing.T) {
 	}
 	mustRun(t, "set", other, "--clear-assignee-repo")
 
-	// The clear: the key leaves the shard and every read.
+	// The clear: the key leaves the shard, and every read says null.
 	mustRun(t, "set", id, "--clear-assignee-repo")
 	if strings.Contains(shard(), "assignee_repo") {
 		t.Errorf("--clear-assignee-repo left the key in the shard:\n%s", shard())
 	}
-	if _, has := shown()["assignee_repo"]; has {
-		t.Error("show --json still carries assignee_repo after the clear")
+	if got, has := shown()["assignee_repo"]; !has || got != nil {
+		t.Errorf("after the clear show --json has assignee_repo = %v (there: %v), want null", got, has)
 	}
 	if got := ids("-q", "is:delegated"); len(got) != 0 {
 		t.Errorf("after the clear %v are still delegated", got)

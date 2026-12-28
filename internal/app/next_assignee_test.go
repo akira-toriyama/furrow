@@ -18,7 +18,7 @@ type assigneeBoard struct {
 	workerBox    string // active for o/worker
 	unfiled      string // o/worker, no epic
 	handed       string // o/home's, in homeBox, assignee o/worker (delegated)
-	narrowed     string // o/home + o/worker, in homeBox, assignee o/worker
+	narrowed     string // o/home + o/worker, no epic, assignee o/worker
 	workerFocus  string // o/worker, in workerBox
 	homeFocus    string // o/home, in homeBox
 	handedQueued string // delegated to o/worker, backlog
@@ -28,8 +28,11 @@ func newAssigneeBoard(t *testing.T) assigneeBoard {
 	t.Helper()
 	a, _ := newAppWith(at(time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)))
 	b := assigneeBoard{a: a}
-	b.homeBox = mustEpic(t, a, "home plan", EpicAddOpts{Repos: []string{"o/home"}})
-	b.workerBox = mustEpic(t, a, "worker plan", EpicAddOpts{Repos: []string{"o/worker"}})
+	// An epic's repos are its tasks': homeBox uses o/home and workerBox
+	// o/worker through the tasks below. The task of both repos is unfiled —
+	// under homeBox it would make that epic a second focus of o/worker.
+	b.homeBox = mustEpic(t, a, "home plan", EpicAddOpts{})
+	b.workerBox = mustEpic(t, a, "worker plan", EpicAddOpts{})
 	mustActivate(t, a, b.homeBox)
 	mustActivate(t, a, b.workerBox)
 	assign := func(id string) {
@@ -41,7 +44,7 @@ func newAssigneeBoard(t *testing.T) assigneeBoard {
 	b.unfiled = mustAdd(t, a, "unfiled", AddOpts{Lane: "ready", Repos: []string{"o/worker"}, NoEpic: true}).ID
 	b.handed = mustAdd(t, a, "handed", AddOpts{Lane: "ready", Repos: []string{"o/home"}, Epic: b.homeBox}).ID
 	assign(b.handed)
-	b.narrowed = mustAdd(t, a, "narrowed", AddOpts{Lane: "ready", Repos: []string{"o/home", "o/worker"}, Epic: b.homeBox}).ID
+	b.narrowed = mustAdd(t, a, "narrowed", AddOpts{Lane: "ready", Repos: []string{"o/home", "o/worker"}, NoEpic: true}).ID
 	assign(b.narrowed)
 	b.workerFocus = mustAdd(t, a, "worker focus", AddOpts{Lane: "ready", Repos: []string{"o/worker"}, Epic: b.workerBox}).ID
 	b.homeFocus = mustAdd(t, a, "home focus", AddOpts{Lane: "ready", Repos: []string{"o/home"}, Epic: b.homeBox}).ID
@@ -97,7 +100,7 @@ func TestNextReadsTheAssigneeRepo(t *testing.T) {
 
 	t.Run("no active epic here: the handed tasks alone, never the unfiled pile", func(t *testing.T) {
 		b := newAssigneeBoard(t)
-		if _, _, err := b.a.EpicDeactivate(b.workerBox, ""); err != nil {
+		if _, _, err := epicPark(b.a, b.workerBox, ""); err != nil {
 			t.Fatal(err)
 		}
 		want := []string{b.handed, b.narrowed}
@@ -108,7 +111,7 @@ func TestNextReadsTheAssigneeRepo(t *testing.T) {
 
 	t.Run("the epic a handed task is filed under need not be active", func(t *testing.T) {
 		b := newAssigneeBoard(t)
-		if _, _, err := b.a.EpicDeactivate(b.homeBox, ""); err != nil {
+		if _, _, err := epicPark(b.a, b.homeBox, ""); err != nil {
 			t.Fatal(err)
 		}
 		want := []string{b.workerFocus, b.handed, b.narrowed, b.unfiled}
@@ -127,20 +130,6 @@ func TestNextReadsTheAssigneeRepo(t *testing.T) {
 		want := []string{b.handed, b.workerFocus, b.narrowed, b.unfiled}
 		if got := b.next(t, QueryOpts{ScopeRepo: "o/worker"}); !slices.Equal(got, want) {
 			t.Fatalf("next in o/worker = %v, want %v", got, want)
-		}
-	})
-
-	t.Run("a pinned epic leads the handed tasks too", func(t *testing.T) {
-		b := newAssigneeBoard(t)
-		on := true
-		pinned := mustEpic(t, b.a, "channel", EpicAddOpts{Repos: []string{"o/worker"}})
-		if _, _, _, err := b.a.EpicSet(pinned, EpicSetOpts{Pinned: &on}); err != nil {
-			t.Fatal(err)
-		}
-		inPinned := mustAdd(t, b.a, "in the channel", AddOpts{Lane: "ready", Repos: []string{"o/worker"}, Epic: pinned}).ID
-		want := []string{inPinned, b.workerFocus, b.handed, b.narrowed, b.unfiled}
-		if got := b.next(t, QueryOpts{ScopeRepo: "o/worker"}); !slices.Equal(got, want) {
-			t.Fatalf("next in o/worker = %v, want %v (pinned, focus, assigned, rescue)", got, want)
 		}
 	})
 
@@ -163,7 +152,7 @@ func TestNextReadsTheAssigneeRepo(t *testing.T) {
 		// A handed task in an epic nobody opened: its assignee's read passes it
 		// through the epic scope; a read of the whole board is nobody's
 		// checkout, so the scope holds.
-		idle := mustEpic(t, b.a, "not started", EpicAddOpts{Repos: []string{"o/home"}})
+		idle := mustEpic(t, b.a, "not started", EpicAddOpts{})
 		waitingForGo := mustAdd(t, b.a, "handed, epic not open", AddOpts{Lane: "ready", Repos: []string{"o/home"}, Epic: idle}).ID
 		if _, _, _, err := b.a.Set(waitingForGo, SetOpts{AssigneeRepo: strp("o/worker")}); err != nil {
 			t.Fatal(err)
@@ -208,7 +197,7 @@ func TestNextWorkedElsewhereCountsWhatTheAssigneeRuleLeftOut(t *testing.T) {
 		t.Errorf("worked elsewhere over the whole board = %d, want 0 (the rule narrows no such read)", got)
 	}
 	// With the epic closed to next, the epic scope is what keeps them out.
-	if _, _, err := b.a.EpicDeactivate(b.homeBox, ""); err != nil {
+	if _, _, err := epicPark(b.a, b.homeBox, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := count(QueryOpts{ScopeRepo: "o/home"}); got != 0 {

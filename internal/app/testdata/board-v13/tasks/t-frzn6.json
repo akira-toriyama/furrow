@@ -1,0 +1,17 @@
+{
+  "id": "t-frzn6",
+  "title": "the done task e-frzn4 closed with",
+  "lane": "done",
+  "priority": 100,
+  "labels": [],
+  "repos": [
+    "akira-toriyama/furrow"
+  ],
+  "deps": [],
+  "refs": [],
+  "checklist": [],
+  "created": "2026-12-22T22:59:18Z",
+  "updated": "2026-12-22T22:59:18Z",
+  "closed": "2026-12-22T22:59:18Z",
+  "epic": "e-frzn4"
+}

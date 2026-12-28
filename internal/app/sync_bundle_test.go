@@ -142,9 +142,9 @@ func TestSyncOnARepoWithNoCommitsNamesTheFirstCommit(t *testing.T) {
 			addRemote = "give this repository a remote, which it does not have (`git -C " + top + " remote add origin <url>`), then "
 		}
 		want := "branch main in " + top + " has no commits yet — nothing to pull from or push to, so nothing was committed. " +
-			"sync is the shared-board ritual; a standalone board is backed up by autocommit, not sync. To share this board, " +
+			"To share this board, " +
 			addRemote + "make the first commit and track a remote branch (`git -C " + top + " commit --allow-empty -m 'first commit'`, then `git -C " + top + " push -u origin main`), " +
-			"then re-run furrow sync"
+			"then re-run furrow sync. " + keepStandalone
 		if fe.Msg != want {
 			t.Errorf("%s: message =\n%s\nwant\n%s", c.name, fe.Msg, want)
 		}
@@ -181,8 +181,7 @@ func TestSyncAfterTheFirstCommitAndPushOfAnEmptyClone(t *testing.T) {
 	_, err := a.Sync(context.Background(), SyncOpts{})
 	fe := core.AsError(err)
 	want := "branch main in " + top + " tracks no upstream — nothing to pull from or push to, so nothing was committed. " +
-		"sync is the shared-board ritual; a standalone board is backed up by autocommit, not sync. To share this board, " +
-		"track a remote branch (`git -C " + top + " push -u origin main`), then re-run furrow sync"
+		"To share this board, track a remote branch (`git -C " + top + " push -u origin main`), then re-run furrow sync. " + keepStandalone
 	if fe == nil || fe.Kind != core.KindSyncNoUpstream || fe.Msg != want {
 		t.Fatalf("a commit that was never pushed: want sync-no-upstream with\n%s\ngot %+v", want, err)
 	}
@@ -214,7 +213,7 @@ func TestSyncCommitsAStoreThatIsTheGitToplevel(t *testing.T) {
 	for _, kv := range [][2]string{{"user.name", "t"}, {"user.email", "t@e"}} {
 		gittest.RunGit(t, git, store, "config", kv[0], kv[1])
 	}
-	if _, err := InitAt(store); err != nil {
+	if _, err := InitAt(store, ""); err != nil {
 		t.Fatal(err)
 	}
 	gittest.RunGit(t, git, store, "add", "-A")
@@ -294,6 +293,26 @@ func TestSyncRefusesABodyIDThatNamesNoTask(t *testing.T) {
 	}
 }
 
+// `--include-body "$id,"` reached the refusal of an id that names no task with a
+// name to print that was empty: "on this board:  — nothing was committed".
+func TestSyncRefusesABlankBodyID(t *testing.T) {
+	t.Parallel()
+	_, cloneA, _ := setupClones(t)
+	a := openBoard(t, cloneA)
+	x, err := a.Add("x", AddOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := a.Sync(context.Background(), SyncOpts{Bodies: []string{x.ID, ""}})
+	fe := core.AsError(err)
+	if fe == nil || fe.Kind != core.KindValidation || !strings.HasPrefix(fe.Msg, "--include-body: a blank value is not allowed; drop the flag") {
+		t.Fatalf("Sync = %v; want the refusal of a blank value, on a flag that stores nothing", err)
+	}
+	if p.Committed || p.Pushed {
+		t.Errorf("progress = %+v; want nothing committed", p)
+	}
+}
+
 // An epic keeps its prose in bodies/ beside the tasks' and is hand-edited the
 // same way, so --include-body names it the same way: refusing its id left --all-bodies,
 // which sweeps a co-located operator's WIP, as the only way to publish it
@@ -307,7 +326,7 @@ func TestSyncBodyNamesAnEpic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := a.EpicDone(e.ID, ""); err != nil {
+	if _, _, err := epicDone(a, e.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	x, err := a.Add("x", AddOpts{})
@@ -595,27 +614,5 @@ func TestSyncUnderAnotherReposHookEnvironmentPublishesTheBoard(t *testing.T) {
 	}
 	if _, _, err := openBoard(t, cloneB).Get(x.ID); err != nil {
 		t.Errorf("the write never reached the board's remote: %v", err)
-	}
-}
-
-// repos/*.json is a shard kind v13 does not have. `furrow upgrade` deletes the
-// files, and the sync that publishes the upgrade must carry that deletion —
-// but one that is added or edited is no file of furrow's: it is disclosed as
-// foreign, never swept into a commit.
-func TestPartitionSyncCommitsOnlyTheDeletionOfARetiredShard(t *testing.T) {
-	changes := []gitrepo.Change{
-		{Path: ".furrow/repos/o__gone.json", Deleted: true},
-		{Path: ".furrow/archive/repos/o__gone.json", Deleted: true},
-		{Path: ".furrow/repos/o__new.json", Untracked: true},
-		{Path: ".furrow/repos/o__edited.json"},
-		{Path: ".furrow/repos/NOTES.md", Deleted: true},
-		{Path: ".furrow/repos/sub/x.json", Deleted: true},
-	}
-	commit, _, _, foreign := partitionSync(".furrow", changes, SyncOpts{})
-	if got, want := strings.Join(commit, ","), ".furrow/repos/o__gone.json,.furrow/archive/repos/o__gone.json"; got != want {
-		t.Errorf("committed = %s; want %s", got, want)
-	}
-	if got, want := strings.Join(foreign, ","), ".furrow/repos/NOTES.md,.furrow/repos/o__edited.json,.furrow/repos/o__new.json,.furrow/repos/sub/x.json"; got != want {
-		t.Errorf("foreign = %s; want %s", got, want)
 	}
 }

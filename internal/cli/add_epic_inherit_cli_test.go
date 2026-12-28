@@ -8,14 +8,12 @@ import (
 
 // t-mzek, whole stack: on a board whose scope has exactly ONE active epic, a
 // bare `furrow add` files the capture under it (disclosed on stderr, stdout
-// stays the created task), `--unfiled` stays unfiled on purpose, and --stdin
+// stays the created task), `--unfiled` stays unfiled on purpose, and --batch
 // follows the same rule with ONE note for the batch.
-// runSplitStdin is runSplit with a stdin feed — needed because --stdin reads
-// titles from the command's input stream.
 func TestCLIAddInheritsActiveEpic(t *testing.T) {
 	initStore(t)
 	// An epic with a repo (activate requires one), then activate it.
-	out, code := run(t, "--json", "epic", "add", "focus epic", "--repo", "o/r")
+	out, code := run(t, "--json", "epic", "add", "focus epic")
 	if code != 0 {
 		t.Fatalf("epic add exit %d:\n%s", code, out)
 	}
@@ -25,8 +23,8 @@ func TestCLIAddInheritsActiveEpic(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &box); err != nil {
 		t.Fatalf("parse epic add --json: %v\n%s", err, out)
 	}
-	if _, code := run(t, "epic", "activate", box.ID); code != 0 {
-		t.Fatalf("epic activate exit %d", code)
+	if _, code := run(t, "epic", "move", box.ID, "active"); code != 0 {
+		t.Fatalf("epic move exit %d", code)
 	}
 
 	stdout, stderr, code := runSplit(t, "--json", "add", "captured mid-focus")
@@ -62,18 +60,18 @@ func TestCLIAddInheritsActiveEpic(t *testing.T) {
 		t.Errorf("nothing inherited, nothing to disclose: %q", stderr)
 	}
 
-	so, se, code := runSplitIn(t, "one\ntwo\n", "--json", "add", "--stdin")
+	so, se, code := runSplitIn(t, titleLines(t, "one", "two"), "--json", "add", "--batch", "-")
 	if code != 0 {
-		t.Fatalf("add --stdin exit %d:\n%s", code, so)
+		t.Fatalf("add --batch - exit %d:\n%s", code, so)
 	}
 	var many []struct {
 		Epic string `json:"epic"`
 	}
 	if err := json.Unmarshal([]byte(so), &many); err != nil {
-		t.Fatalf("parse add --stdin --json: %v\n%s", err, so)
+		t.Fatalf("parse add --batch - --json: %v\n%s", err, so)
 	}
 	if len(many) != 2 || many[0].Epic != box.ID || many[1].Epic != box.ID {
-		t.Errorf("both stdin tasks must inherit %s: %+v", box.ID, many)
+		t.Errorf("both batch tasks must inherit %s: %+v", box.ID, many)
 	}
 	if strings.Count(se, "filed under active epic") != 1 {
 		t.Errorf("want exactly one batch note, got: %q", se)

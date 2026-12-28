@@ -34,6 +34,7 @@
   "closed": null,
   "epic": "e-frzn1",
   "due": "2026-07-20T14:59:59Z",
+  "meta": {},
   "blocked": true,
   "blocked_by": {
     "kind": "review",

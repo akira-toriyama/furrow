@@ -58,7 +58,7 @@ func TestRebaseUpstreamRefusesOverAForeignOperation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := r.Fetch(ctx); err != nil {
+			if err := r.Fetch(ctx, "", 0); err != nil {
 				t.Fatal(err)
 			}
 			write := func(file, content string) {
@@ -92,7 +92,7 @@ func TestRebaseUpstreamRefusesOverAForeignOperation(t *testing.T) {
 			}
 			before := state()
 
-			err = r.RebaseUpstream(ctx)
+			err = r.RebaseUpstream(ctx, "@{u}", nil)
 			if !errors.Is(err, ErrRebaseAlreadyInProgress) {
 				t.Errorf("RebaseUpstream over a foreign %s = %v, want ErrRebaseAlreadyInProgress", tc.name, err)
 			}
@@ -127,7 +127,7 @@ func TestFetchMovesOnlyTheTrackingRef(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.Fetch(ctx); err != nil {
+	if err := r.Fetch(ctx, "", 0); err != nil {
 		t.Fatal(err)
 	}
 	if got := state(); got != before {
@@ -140,7 +140,7 @@ func TestFetchMovesOnlyTheTrackingRef(t *testing.T) {
 		t.Errorf("after Fetch: ahead %d behind %d (%v), want 1 and 1", ahead, behind, err)
 	}
 
-	if err := r.RebaseUpstream(ctx); err != nil {
+	if err := r.RebaseUpstream(ctx, "@{u}", nil); err != nil {
 		t.Fatal(err)
 	}
 	if ahead, behind, _, err := r.AheadBehind(ctx); err != nil || ahead != 1 || behind != 0 {
@@ -169,7 +169,7 @@ func TestFetchClassifiesItsFailures(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := r.Fetch(ctx); !errors.Is(err, ErrTransientRace) {
+		if err := r.Fetch(ctx, "", 0); !errors.Is(err, ErrTransientRace) {
 			t.Errorf("Fetch against a locked ref = %v, want ErrTransientRace", err)
 		}
 	})
@@ -181,7 +181,7 @@ func TestFetchClassifiesItsFailures(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = r.Fetch(ctx)
+		err = r.Fetch(ctx, "", 0)
 		fe := core.AsError(err)
 		if fe == nil || fe.Kind != core.KindGitFailed || !strings.HasPrefix(fe.Msg, "git fetch: ") || errors.Is(err, ErrTransientRace) {
 			t.Errorf("Fetch from a remote that is gone = %v, want a terminal git-failed naming the fetch", err)
@@ -278,6 +278,47 @@ func TestChangedBlobsAndBlobsReadWhatARangeAdded(t *testing.T) {
 	for _, name := range []string{missing, "HEAD:docs/gone.md"} {
 		if got, ok := blobs[name]; ok {
 			t.Errorf("Blobs[%s] = %q, want it absent", name, got)
+		}
+	}
+}
+
+// A rebase git will not begin over an untracked file names the file, and the
+// failure carries it: the caller then knows the file for this checkout's own,
+// which nothing in the repository says once git has gone (t-79qd). Any other
+// failure carries none.
+func TestRebaseUpstreamCarriesTheUntrackedFilesInItsWay(t *testing.T) {
+	git := gittest.GitOrSkip(t)
+	ctx := context.Background()
+	clone := behindClone(t, git)
+	gittest.RunGit(t, git, clone, "fetch", "-q")
+	if err := os.WriteFile(filepath.Join(clone, "upstream.txt"), []byte("this checkout's own\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Open(ctx, clone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = r.RebaseUpstream(ctx, "@{u}", nil)
+	fe := core.AsError(err)
+	if fe == nil || fe.Kind != core.KindGitFailed || !strings.Contains(fe.Msg, "upstream added upstream.txt") {
+		t.Fatalf("RebaseUpstream = %v; want git-failed that names the file", err)
+	}
+	if got := UntrackedInTheWay(err); !reflect.DeepEqual(got, []string{"upstream.txt"}) {
+		t.Errorf("UntrackedInTheWay = %v; want upstream.txt", got)
+	}
+	reworded := UntrackedWayOn(err, "Do that")
+	if fe := core.AsError(reworded); fe == nil || fe.Kind != core.KindGitFailed || !strings.HasSuffix(fe.Msg, "nothing was rebased. Do that") {
+		t.Errorf("UntrackedWayOn = %v; want the same failure with the other way on", reworded)
+	}
+	if got := UntrackedInTheWay(reworded); !reflect.DeepEqual(got, []string{"upstream.txt"}) {
+		t.Errorf("UntrackedInTheWay after UntrackedWayOn = %v; want upstream.txt", got)
+	}
+	if plain := errors.New("plain"); UntrackedWayOn(plain, "Do that") != plain || UntrackedWayOn(nil, "Do that") != nil {
+		t.Error("UntrackedWayOn must leave any other failure as it is")
+	}
+	for _, other := range []error{nil, errors.New("plain"), gitFailed("git rebase: anything else"), ErrTransientRace} {
+		if got := UntrackedInTheWay(other); got != nil {
+			t.Errorf("UntrackedInTheWay(%v) = %v; want none", other, got)
 		}
 	}
 }

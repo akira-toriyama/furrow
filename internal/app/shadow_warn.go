@@ -64,9 +64,11 @@ func (a *App) ShadowedDraftWarning(cwd string) string {
 }
 
 // UnscopedDraftNote words the stderr line for an `add` that drafted n tasks
-// WITHOUT --draft on a board no scope declaration reaches: a repo-local board
-// (or FURROW_DIR) whose config.toml sets no usable default_repo. It returns ""
-// when a scope was declared — a failed "auto" has already said on this run
+// WITHOUT --draft, in two cases: on a board no scope declaration reaches — a
+// repo-local board (or FURROW_DIR) whose config.toml sets no usable
+// default_repo — and where "auto" found no enclosing git repo (DraftExits),
+// which nothing else on the run says. It returns "" for any other declared
+// scope: an "auto" that failed inside a checkout has already warned on this run
 // that new tasks are drafts, and `repo = ""` is the operator's own --draft.
 //
 // Before t-368k this path said nothing: the add printed `added <id>`, the
@@ -74,18 +76,22 @@ func (a *App) ShadowedDraftWarning(cwd string) string {
 // or, once a default_repo arrived, the draft leaving `ls` — while the same
 // draft made through a central board's failed "auto" was announced.
 func (a *App) UnscopedDraftNote(n int) string {
-	if a.ScopeDeclared || n == 0 {
+	if n == 0 || a.ScopeDeclared && a.DraftExits == "" {
 		return ""
 	}
 	what := "added as a draft"
 	if n > 1 {
 		what = fmt.Sprintf("%d tasks added as drafts", n)
 	}
+	what += " (no repo attached): "
+	if a.DraftExits != "" {
+		return what + a.DraftExits
+	}
 	// -r comes first and the config key carries its condition: a clone of a
 	// board that backs many repos opens as a repo-local board too (a cloud
 	// session's checkout of the central board), and there a default_repo
 	// would file every repo's tasks under one.
-	return what + " (no repo attached): this board sets no default_repo — pass -r <owner/repo>, or where every task on this board belongs to one repo, `furrow config set default_repo <owner/repo>` makes it the default for every add"
+	return what + "this board sets no default_repo — pass -r <owner/repo>, or where every task on this board belongs to one repo, `furrow config set default_repo <owner/repo>` makes it the default for every add"
 }
 
 // HiddenBoard returns the configured central board that this App's

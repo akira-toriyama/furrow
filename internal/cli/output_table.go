@@ -21,8 +21,8 @@ func printTaskTable(a *app.App, tasks []core.Task) {
 }
 
 // printRows is the one human task table: id, lane, priority and the title cell
-// — labels in [], repos in () so `ls | grep owner/repo` works, then the due
-// and repeat tags, which ride in the cell rather than as columns (a column
+// — labels in [], repos in () so `ls | grep owner/repo` works, then the start,
+// due and repeat tags, which ride in the cell rather than as columns (a column
 // would widen every row on every board for a field only a few tasks carry).
 // glyphs, when given, is one leading state column per row (the flat `ls`);
 // nil is the glyph-less table every other list prints. Two copies differed by
@@ -32,40 +32,20 @@ func printTaskTable(a *app.App, tasks []core.Task) {
 // string ends the row plainly. It is a trailer, not a column: the title cell
 // is unbounded, so nothing after it can align, and a header would name a
 // column that is not there.
-// maxLen is the width a column needs to hold every one of its cells: tables
-// pad to their content, never to a guessed constant (lint's `%-16s` had nine
-// of fifty-eight codes spilling over it, doctor's `%-22s` two).
-func maxLen(cells []string) int {
-	w := 0
-	for _, c := range cells {
-		w = max(w, len(c))
-	}
-	return w
-}
-
-// cells projects one string column out of a slice of rows, for maxLen.
-func cells[T any](rows []T, get func(T) string) []string {
-	out := make([]string, len(rows))
-	for i := range rows {
-		out[i] = get(rows[i])
-	}
-	return out
-}
-
 func printRows(a *app.App, tasks []core.Task, glyphs, trail []string) {
 	if len(tasks) == 0 {
 		fmt.Fprintln(out, "(no tasks)")
 		return
 	}
-	wID := max(len("ID"), maxLen(cells(tasks, func(t core.Task) string { return t.ID })))
-	wLane := max(len("LANE"), maxLen(cells(tasks, func(t core.Task) string { return t.Lane })))
+	wID := max(len("ID"), maxWidth(column(tasks, func(t core.Task) string { return t.ID })))
+	wLane := max(len("LANE"), maxWidth(column(tasks, func(t core.Task) string { return t.Lane })))
 	lead := func(g string) string {
 		if glyphs == nil {
 			return ""
 		}
 		return g + "  "
 	}
-	fmt.Fprintf(out, "%s%-*s  %-*s  %5s  %s\n", lead(" "), wID, "ID", wLane, "LANE", "PRIO", "TITLE")
+	fmt.Fprintf(out, "%s%s  %s  %5s  %s\n", lead(" "), pad("ID", wID), pad("LANE", wLane), "PRIO", "TITLE")
 	for i, t := range tasks {
 		title := t.Title
 		if len(t.Labels) > 0 {
@@ -74,7 +54,7 @@ func printRows(a *app.App, tasks []core.Task, glyphs, trail []string) {
 		if len(t.Repos) > 0 {
 			title += "  (" + strings.Join(t.Repos, ",") + ")"
 		}
-		title = withTags(title, dueTag(a, &t), repeatTag(&t), claimTag(&t))
+		title = withTags(title, startTag(a, &t), dueTag(a, &t), repeatTag(&t))
 		g := ""
 		if glyphs != nil {
 			g = glyphs[i]
@@ -82,7 +62,7 @@ func printRows(a *app.App, tasks []core.Task, glyphs, trail []string) {
 		if trail != nil && trail[i] != "" {
 			title += "  ← " + trail[i]
 		}
-		fmt.Fprintf(out, "%s%-*s  %-*s  %5d  %s\n", lead(g), wID, t.ID, wLane, t.Lane, t.Priority, title)
+		fmt.Fprintf(out, "%s%s  %s  %5d  %s\n", lead(g), pad(t.ID, wID), pad(t.Lane, wLane), t.Priority, title)
 	}
 }
 
@@ -99,7 +79,7 @@ type actionReason struct {
 
 // actionableView is a `next` task plus its reason (JSON/NDJSON output only).
 type actionableView struct {
-	core.Task
+	taskRow
 	Why actionReason `json:"why"`
 }
 
@@ -108,8 +88,9 @@ func reasonFor(t core.Task) actionReason {
 	if deps == nil {
 		deps = []string{}
 	}
-	// A task is in `next` only when its lane is a next-lane and every dep is
-	// done, so the lane qualifies it and its deps are exactly what it satisfied.
+	// A task is in `next` only when its lane is a next-lane, every dep is done and
+	// no start date is ahead, so the lane qualifies it and its deps are exactly
+	// what it satisfied; a start that has come is on the task itself.
 	return actionReason{InNextLane: t.Lane, DepsSatisfied: deps}
 }
 
@@ -122,7 +103,7 @@ func reasonFor(t core.Task) actionReason {
 func emitActionable(a *app.App, tasks []core.Task) error {
 	views := make([]actionableView, 0, len(tasks))
 	for _, t := range tasks {
-		views = append(views, actionableView{Task: t, Why: reasonFor(t)})
+		views = append(views, actionableView{taskRow: newTaskRow(t), Why: reasonFor(t)})
 	}
 	emitList(views, func() {
 		if len(tasks) == 0 {
@@ -137,16 +118,15 @@ func emitActionable(a *app.App, tasks []core.Task) error {
 // revisitView is a task plus the reasons it needs re-evaluation (JSON/NDJSON
 // output only) — the agent's worklist of metadata to fix.
 type revisitView struct {
-	core.Task
+	taskRow
 	Signals []core.RevisitReason `json:"signals"`
 }
 
 // signalTrailer is the human row's rendering of a task's revisit signals:
 // `code: detail` pairs joined by `; ` (a detail is a sentence, so the id
 // separator `, ` would read as part of it), in the order the JSON carries them.
-// The detail rides with the code because the code alone misleads: `dep-done`
-// was read as "every dep is done" in seven drill runs running, and only
-// `--json` said it meant one dep — the row now names that dep.
+// The detail rides with the code because the code alone sent the reader to
+// `--json` for the rest: which deps are done, how old the task is.
 func signalTrailer(rs []core.RevisitReason) string {
 	parts := make([]string, 0, len(rs))
 	for _, r := range rs {
@@ -168,7 +148,7 @@ func signalTrailer(rs []core.RevisitReason) string {
 func emitRevisit(a *app.App, items []app.RevisitItem) error {
 	views := make([]revisitView, 0, len(items))
 	for _, it := range items {
-		views = append(views, revisitView{Task: it.Task, Signals: it.Reasons})
+		views = append(views, revisitView{taskRow: newTaskRow(it.Task), Signals: it.Reasons})
 	}
 	emitList(views, func() {
 		tasks := make([]core.Task, 0, len(items))

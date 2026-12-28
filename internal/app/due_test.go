@@ -131,7 +131,7 @@ func TestDueRejectedBeforeWrite(t *testing.T) {
 	if _, err := a.AddMany([]AddSpec{
 		{Title: "ok", AddOpts: AddOpts{Due: "2026-08-04"}},
 		{Title: "bad", AddOpts: AddOpts{Due: "someday"}},
-	}, "--stdin"); err == nil {
+	}, "--batch"); err == nil {
 		t.Error("a bulk add with one bad due should have failed")
 	}
 	all, _ := a.List(QueryOpts{})
@@ -202,8 +202,8 @@ func TestDueSummary(t *testing.T) {
 	if sum.Today[0].Task.ID != today.ID {
 		t.Errorf("today = %s, want %s", sum.Today[0].Task.ID, today.ID)
 	}
-	if sum.Total() != 3 || sum.Empty() {
-		t.Errorf("Total/Empty = %d/%v, want 3/false", sum.Total(), sum.Empty())
+	if sum.Total() != 3 || sum.NoDue() {
+		t.Errorf("Total/NoDue = %d/%v, want 3/false", sum.Total(), sum.NoDue())
 	}
 }
 
@@ -441,7 +441,7 @@ func TestQueryDueBareDayIsTheOperatorsDay(t *testing.T) {
 
 // The due band's rows tie constantly: parseDueAt pins a bare-day due to that day's
 // 23:59:59, so every task promised for the same day carries a byte-identical
-// instant. Feeding sortByDue the REVERSE of the canonical order is what makes
+// instant. Feeding sortByDate the REVERSE of the canonical order is what makes
 // this an assertion about the TIEBREAK rather than about sort.SliceStable — a
 // stable sort with no tiebreak hands a tied input straight back, so only the
 // canonical comparator can turn the reversed input into the canonical order.
@@ -467,7 +467,7 @@ func TestSortByDueBreaksTiesByCanonicalOrderNotInputOrder(t *testing.T) {
 		mk("t-b", "ready", 10, sameDay),
 		mk("t-old", "waiting", 99, earlier),
 	}
-	sortByDue(items, core.TaskOrder(lanes))
+	sortByDate(items, dueField, core.TaskOrder(lanes))
 
 	got := make([]string, len(items))
 	for i, it := range items {
@@ -665,7 +665,7 @@ func TestAShiftedDueAndAnOccurrenceAgreeOnASkippedClock(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ShiftDue(%s %s): %v", c.zone, c.due, err)
 		}
-		next, ok, err := recur.Next("FREQ=DAILY", due, due, loc)
+		next, ok, err := recur.Next("FREQ=DAILY", due, recur.DayEnds, due, loc)
 		if err != nil || !ok {
 			t.Fatalf("recur.Next(%s %s): ok=%v err=%v", c.zone, c.due, ok, err)
 		}

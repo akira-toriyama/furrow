@@ -10,6 +10,17 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// readScope is what every read's Long says of its scope, in one wording.
+const readScope = "The board's repo scope applies: a read covers this checkout's repo, -r another,\n" +
+	"--all-repos the whole board. Filters AND."
+
+// readRows is what the Long of a read that lists rows says of its output; read
+// is its name in `furrow schema`.
+func readRows(read string) string {
+	return "--json is an array, --ndjson one row per line; `furrow schema " + read + "`\n" +
+		"has the keys. An empty list is exit 0."
+}
+
 func newLsCmd() *cobra.Command {
 	var (
 		f        filterFlags
@@ -21,166 +32,96 @@ func newLsCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "ls",
-		Short: "List tasks (open only by default; canonical lane->priority->id order), or group them by epic with --tree",
-		Long: "List tasks: by default the open tasks under the board's repo scope, in\n" +
-			"canonical lane->priority->id order. The flags widen or narrow that:\n" +
+		Short: "List tasks (open ones by default), or group them by epic (--tree)",
+		Long: "List tasks: the open ones in the repo scope, in lane->priority->id order.\n" +
 			"\n" +
-			"  furrow ls                 # this repo's open tasks\n" +
-			"  furrow ls --all           # closed tasks too\n" +
-			"  furrow ls --all-repos     # the whole board, drafts included\n" +
-			"  furrow ls --lane ready -q 'label:bug value:>=4'\n" +
+			"  furrow ls                                   # this repo's open tasks\n" +
+			"  furrow ls --lane ready,in-progress --json   # a comma is OR\n" +
+			"  furrow ls -q 'is:actionable value:>=4'      # a typed query (below)\n" +
+			"  furrow ls --lane ready -q is:blocked        # the ready rows that are stuck\n" +
+			"  furrow ls --sort due --reverse -n5          # the five due soonest\n" +
+			"  furrow ls --lane done --sort closed -n5     # the five most recently closed\n" +
+			"  furrow ls -e travel --all                   # an epic's tasks, closed ones too\n" +
+			"  furrow ls -q is:draft --all-repos           # the tasks with no repo\n" +
+			"  furrow ls --tree                            # grouped by epic\n" +
 			"\n" +
-			"Open and closed: with no --lane, the open tasks of every lane are listed, the\n" +
-			"parked lanes included, and the default -n is every row. A task is open until\n" +
-			"it is closed, and it is closed exactly while it sits in the done lane. --all\n" +
-			"adds the closed tasks (`furrow epic ls` has the same default and the same\n" +
-			"flag). Without it, a closed task is listed only when the read names it:\n" +
-			"--archived, the done lane in --lane or in -q lane:, a -q term on the closed\n" +
-			"state (is:closed, is:open, closed:, has:closed, no:closed), or -q id: (matched\n" +
-			"as an id prefix). When the default hides rows, stderr counts them\n" +
-			"(`note: N closed task(s) hidden`).\n" +
+			readScope + "\n" +
+			"Stderr counts the rows that the scope or the open-only default hid. With no\n" +
+			"such note, the listing is all that the board holds under your filters.\n" +
 			"\n" +
-			"Scope: the board's repo scope applies: in a checkout the board scopes to a\n" +
-			"repo, a bare `ls` lists that repo's tasks, -r reads another repo instead, and\n" +
-			"--all-repos reads the whole board. Stderr counts what the scope or -r hid: the\n" +
-			"drafts (`note: N draft(s) hidden`), then the tasks of other repos\n" +
-			"(`note: N task(s) outside <repo> hidden`). Each of the three notes counts what\n" +
-			"its own flag adds to this read, under the read's other filters, so a listing\n" +
-			"with none of them is all the board holds under those filters.\n" +
+			readRows("ls") + "\n" +
 			"\n" +
-			"Filters: -e <epic> keeps only that epic's members (strict: the unfiled pile\n" +
-			"needs `-q no:epic`, not an epic name). A derived state or a date window is a\n" +
-			"-q term, ANDed with the flags: is:actionable (only ★), is:blocked (only rows\n" +
-			"with an unsatisfied dependency — `--lane ready -q is:blocked` is the ready\n" +
-			"rows that are actually stuck), is:draft (tasks with no repo; the repo scope\n" +
-			"hides them, so add --all-repos), is:overdue (a due that has passed, in any\n" +
-			"lane: under --all a closed task matches too), `updated:>=2026-07-08` (touched\n" +
-			"on or after a day; `updated:<=-2w`, not touched in two weeks).\n" +
+			"Open and closed: a task is closed exactly while it sits in the done lane. The\n" +
+			"open tasks of every lane are listed, the parked lanes included, and --all adds\n" +
+			"the closed tasks. A read that names closed tasks lists them without --all: the\n" +
+			"done lane in --lane or lane:, is:closed, is:open, closed:, has:closed,\n" +
+			"no:closed, id: and --archived.\n" +
 			"\n" +
-			"Order: canonical lane->priority->id, or reordered with --sort. --sort reorders\n" +
-			"by updated|created|closed|value|effort (newest/highest first; --reverse flips\n" +
-			"it, and an unset value/effort stays last either way, as does a task with no\n" +
-			"`closed`: an open one, or one parked outside the done lane); with --sort, -n\n" +
-			"takes the top N of the sorted set. --sort only orders: `--sort closed` on its\n" +
-			"own still lists the open tasks, so name the closed ones with it (`--lane done`,\n" +
-			"or --all).\n" +
+			"Rows: ★ is actionable (in a lane `furrow next` reads, every dep done, no start\n" +
+			"date ahead), ✓ done, ~ parked (another terminal lane), · any other. `furrow\n" +
+			"next` lists fewer, because it keeps to the active epics. `repeats` marks a task\n" +
+			"whose close creates the next one. --json adds `actionable` and `blocked_by`,\n" +
+			"the ids of the deps that are not done.\n" +
 			"\n" +
-			"Rows: every row carries a one-character state glyph: ★ actionable (a next\n" +
-			"lane, every dep done — ready to pick up; `furrow next` additionally scopes to\n" +
-			"the active epic and to the repo that works a task, so across the board ★ is a\n" +
-			"superset of what next hands you), ✓ done, ~ parked (a terminal lane that is\n" +
-			"not done), · open but not available. A dated row carries `due <when>` (or\n" +
-			"`overdue …`) in its title cell, and a repeating row a bare `repeats` beside it\n" +
-			"— every human view that renders a task as a task carries that tag, since\n" +
-			"closing such a row writes another task. A row somebody holds carries\n" +
-			"`claimed by <name>` the same way (`furrow claim --help`). --json/--ndjson add\n" +
-			"actionable and blocked_by to each row.\n" +
+			"Order: --sort puts the newest or highest first, --reverse the oldest or lowest,\n" +
+			"and a row without the field comes last either way. --sort only orders:\n" +
+			"`--sort closed` on its own still lists the open tasks.\n" +
 			"\n" +
-			"--tree groups the rows by epic instead of a flat table, in `epic ls`'s order:\n" +
-			"the active epic first, then pinned open epics, then open epics by id, then\n" +
-			"closed ones, then the unfiled group — or that one epic's group when -e names\n" +
-			"one. Every filter still applies, and the grouping is built over what matched,\n" +
-			"so --tree never shows fewer tasks than the same flags without it. With --tree,\n" +
-			"-n caps the number of GROUPS (never the tasks: truncating mid-group would\n" +
-			"amputate members from an epic it did show). Each group carries the epic's\n" +
-			"member progress ({finished,total}, counted over the FULL board so a filter\n" +
-			"can't under-count the epic) and a stuck flag (the epic is one `next` reads,\n" +
-			"holds unfinished members and hands out none — `furrow revisit --help` has the\n" +
-			"rule). In --json a group is the epic's `epic ls` row with its `tasks` beside\n" +
-			"it — each an `ls` row, with `actionable` + `blocked_by` — and the unfiled\n" +
-			"group is {id: null, tasks}; --ndjson streams one whole group per line.\n" +
+			"--tree groups the rows by epic, in `epic ls` order, the tasks with no epic\n" +
+			"last. An epic with no matching task has no group unless -e names it, and -n\n" +
+			"caps the groups. A header's progress counts the whole epic, not the rows, and\n" +
+			"leaves out the members in [epic].dropped_task_lanes. `furrow revisit --help`\n" +
+			"says when an epic is stuck. In --json a group is an `epic ls` row plus `tasks`;\n" +
+			"the `id` of the group with no epic is null.\n" +
 			"\n" +
-			"The query (-q) is one string of terms, and every command that takes it reads\n" +
-			"it the same way: ls, next, revisit, stats and search filter by it, and done,\n" +
-			"move and set select by it the tasks they write. A space between terms is AND,\n" +
-			"a comma inside one value is OR, a leading `-` is NOT, and a repeated -q ANDs\n" +
-			"its queries. There is no OR across fields, no grouping and no sort in it; pipe\n" +
-			"--json to jq for those. It ANDs with the other filters and with the repo\n" +
-			"scope, so it never widens a read. The terms:\n" +
+			"The query (-q): a space between terms is AND, a comma inside a value is OR, and\n" +
+			"a leading `-` is NOT. There is no OR across fields and no grouping: pipe --json\n" +
+			"to jq for those.\n" +
 			"\n" +
-			"  lane: label: repo: assignee-repo: claim: id: title: body:\n" +
-			"      repo and assignee-repo resolve as -r does, and take the comma that -r\n" +
-			"      does not (repo:a,b). label takes `*` as a wildcard (label:area/*), and\n" +
-			"      an unknown label matches nothing. id is a prefix. claim is the holder's\n" +
-			"      name as written. title and body are case-insensitive substrings.\n" +
+			"  lane: label: repo: assignee-repo: id: title: body:\n" +
+			"      label takes `*` as a wildcard (label:area/*), and repo a short name, as\n" +
+			"      -r does. id is a prefix, title and body a substring, in any letter case.\n" +
 			"  epic: follows:\n" +
-			"      an epic's members, and the tasks whose due follows its day. The epic\n" +
-			"      resolves as -e does.\n" +
+			"      an epic's members, and the tasks whose dates follow its day. Name the\n" +
+			"      epic as for -e.\n" +
 			"  value: effort: priority: roi:\n" +
-			"      a number, a comparison (>=4, <2) or a range (2..4, *..3, 3..*). roi is\n" +
-			"      value / effort. An unset estimate satisfies no comparison.\n" +
-			"  created: updated: closed: due:\n" +
-			"      YYYY-MM-DD, an RFC3339 instant, or, inside a comparison or a range, an\n" +
-			"      offset from this moment (updated:>=-2w; m is minutes, then h, d, w). A\n" +
-			"      range includes both ends, and `*` leaves one open. A bare day is a UTC\n" +
-			"      day, except on due, where it is the board's calendar day\n" +
-			"      ([due].timezone), as --due reads it. A task without the stamp satisfies\n" +
-			"      no comparison: has: and no: ask whether it is there.\n" +
+			"      a number, a comparison (>=4, <2) or a range (2..4, *..3). roi is value /\n" +
+			"      effort. An unset estimate satisfies no comparison.\n" +
+			"  created: updated: closed: start: due:\n" +
+			"      YYYY-MM-DD, an RFC3339 instant or, in a comparison or a range, an offset\n" +
+			"      from now in m (minutes), h, d or w (updated:>=-2w). A range includes both\n" +
+			"      ends. A bare day is a UTC day, but the board's calendar day\n" +
+			"      ([due].timezone) on start and due. A task without the date satisfies no\n" +
+			"      comparison.\n" +
 			"  depends-on: blocks: descendant-of: ancestor-of:\n" +
-			"      the tasks that wait on <id>, the tasks <id> waits on, and those two\n" +
-			"      followed through every further dep, <id> itself left out.\n" +
+			"      the tasks that wait on <id>, the tasks <id> waits on, and the same two\n" +
+			"      followed through every further dep.\n" +
 			"  has:<field> no:<field>\n" +
-			"      label, repo (no:repo is a draft), assignee-repo, claim (held now), epic,\n" +
-			"      value, effort, deps, refs, checklist, closed, body (more than white\n" +
-			"      space; `add` seeds a heading), due, repeat (the one open task of a\n" +
-			"      series), follows.\n" +
+			"      label, repo, assignee-repo, epic, value, effort, deps, refs, checklist,\n" +
+			"      closed, body (the heading `furrow add` writes counts), start, due,\n" +
+			"      repeat, follows.\n" +
 			"  is:<state>\n" +
-			"      open, closed, draft (no repo), unfiled (no epic), actionable (★ above),\n" +
-			"      blocked (an open dep), delegated (the assignee repo is not one of the\n" +
-			"      task's repos), overdue (the due has passed, in every lane, the ones lint\n" +
-			"      and brief keep quiet included), stale (no update in\n" +
-			"      [revisit].stale_days, by age alone: revisit asks more),\n" +
-			"      unlaned (in a lane [lanes].order does not list, which lane: refuses).\n" +
+			"      open, closed, actionable (★), blocked (a dep is not done), draft (no\n" +
+			"      repo), unfiled (no epic), delegated (the assignee repo is not one of its\n" +
+			"      repos), overdue (in any lane), stale (no update in\n" +
+			"      [revisit].stale_days), unlaned (in a lane [lanes].order does not list).\n" +
 			"  a word, or \"a phrase\"\n" +
-			"      a case-insensitive substring of the title, a checklist item, a ref or\n" +
-			"      the body.\n" +
+			"      a substring of the title, a checklist item, a ref or the body.\n" +
 			"\n" +
-			"Quotes, '…' or \"…\", keep spaces, commas, colons and `..` inside a value. A\n" +
-			"quoted title: value matches the whole title, and a quoted epic: or follows:\n" +
-			"value is an id, else what the task's field holds, else a whole epic title. One\n" +
-			"quote character may sit inside the other (title:\"it's\"); there is no escape,\n" +
-			"so a value holding both cannot be written.\n" +
+			"Quote a value that holds a space, a comma, a colon or `..`, with \"…\" or '…';\n" +
+			"there is no escape. A quoted title:, epic: or follows: matches the whole title\n" +
+			"or id.\n" +
 			"\n" +
-			"A query furrow cannot read is exit 2, never an empty list: query-parse,\n" +
-			"query-type (details.allowed_operators), query-unknown-field and\n" +
-			"query-unknown-flag (candidates), and for a value that names nothing the kind\n" +
-			"its flag raises (unknown-lane, repo-unknown, repo-ambiguous, epic-not-found,\n" +
-			"epic-ambiguous; a task id is validation, with details.missing). details.term\n" +
-			"and details.offset say where.\n" +
+			"A query furrow cannot read is exit 2 (the query-… kinds), never an empty list,\n" +
+			"and so is a value that names no lane, repo, epic or task, and a qualifier\n" +
+			"without its colon (lane=ready, value>=3). A label: or an id: that matches\n" +
+			"nothing is an empty list.\n" +
 			"\n" +
-			"--archived lists the archive store INSTEAD of the hot board, and either store\n" +
-			"is ONE snapshot to -q's graph refs. A task ref must be a task the snapshot\n" +
-			"holds or a dep its tasks carry (blocks: and ancestor-of: read the named task's\n" +
-			"own deps, so only the former; else details.outside); anything else is exit 2\n" +
-			"with details.missing, and where the other store knows the id, details.archived\n" +
-			"/ details.live / details.carried_elsewhere and the read that sees it. An edge\n" +
-			"into the other store dangles: on the live board it is lint's dep-missing, the\n" +
-			"dependent's blocked_by still lists it and next withholds it, and the walks\n" +
-			"stop there — blocks:<a task whose only dep is archived> is empty,\n" +
-			"descendant-of:/ancestor-of: never cross, as `show --archived` renders such a\n" +
-			"dep [?]. Reach the far end with `show <id> --archived`, and the archived tasks\n" +
-			"that wait on a live id with `ls --archived -q 'depends-on:<id>'`. The one read\n" +
-			"over both snapshots is `stats --since/--until`'s window: it resolves refs\n" +
-			"against both and walks the union's edges, while its distributions stay the hot\n" +
-			"board's and refuse what ls refuses.",
-		Example: "  furrow ls                 # this repo's board, canonical order\n" +
-			"  furrow ls --lane ready --json\n" +
-			"  furrow ls --lane inbox,backlog     # comma = OR within a field\n" +
-			"  furrow ls -l bug -r furrow\n" +
-			"  furrow ls --all-repos     # the whole board, not just this repo\n" +
-			"  furrow ls --sort value -n5     # top 5 by value\n" +
-			"  furrow ls -q 'has:value has:effort' --json | jq 'sort_by(-(.value / .effort))'   # by ROI: --sort has none\n" +
-			"  furrow ls -q is:actionable   # only ★ — board-wide, unlike `furrow next`'s focus\n" +
-			"  furrow ls --lane ready -q is:blocked   # ready rows that are actually stuck\n" +
-			"  furrow ls -q is:draft --all-repos   # only repo-less draft tasks\n" +
-			"  furrow ls -q 'updated:>=2026-07-08'   # touched on/after a date\n" +
-			"  furrow ls -q 'is:actionable value:>=4'   # typed query (above)\n" +
-			"  furrow ls -q 'label:cli,dx updated:>=-2w'\n" +
-			"  furrow ls --all           # closed tasks too\n" +
-			"  furrow ls --lane done --sort closed -n5   # the five most recently closed\n" +
-			"  furrow ls -e travel       # only that epic's members\n" +
-			"  furrow ls --tree          # the board grouped by epic, ★ = ready now\n" +
-			"  furrow ls --tree -e e-k3m9p   # just that epic's group",
+			"--archived lists the archive INSTEAD of the board. A graph term reads the deps\n" +
+			"of the store that is read, so a chain ends at a dep in the other store. An id\n" +
+			"that this store cannot answer for is exit 2, and the message gives the read\n" +
+			"that can. `furrow ls --archived -q 'depends-on:<id>'` lists the archived tasks\n" +
+			"that wait on a task of the board.",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
 				// A bare `ls <epic>` read as an unknown subcommand, naming
@@ -190,6 +131,9 @@ func newLsCmd() *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if reverse && sortBy == "" {
+				return core.Validationf("", "--reverse flips the order --sort gives, and there is no --sort; name the field: `%s`", lsWithSort())
+			}
 			a, err := openApp()
 			if err != nil {
 				return err
@@ -200,7 +144,9 @@ func newLsCmd() *cobra.Command {
 			}
 			o.Lane, o.Limit = joinOrFilter(f.lane), f.limit
 			o.Sort, o.Reverse, o.Archived = sortBy, reverse, f.archived
-			o.Query = joinQuery(queryStr)
+			if o.Query, err = app.JoinQueries(queryStr); err != nil {
+				return err
+			}
 			// Open only, unless the read asks for closed tasks: --all, or a
 			// filter that names them.
 			o.OpenOnly = !all && !a.NamesClosed(o)
@@ -221,7 +167,8 @@ func newLsCmd() *cobra.Command {
 				if err := labelDidYouMean(cmd, a, o, matched); err != nil {
 					return err
 				}
-				hintLsHidden(o, a.List)
+				hintUnmatchedIDs(a, o)
+				hintLsHidden(cmd, o, a.List)
 				hintCapped(len(groups), f.limit, "groups", func() (int, error) {
 					u := o
 					u.Limit = 0
@@ -237,7 +184,8 @@ func newLsCmd() *cobra.Command {
 			if err := labelDidYouMean(cmd, a, o, len(items)); err != nil {
 				return err
 			}
-			hintLsHidden(o, a.List)
+			hintUnmatchedIDs(a, o)
+			hintLsHidden(cmd, o, a.List)
 			hintCapped(len(items), f.limit, "", func() (int, error) {
 				u := o
 				u.Limit = 0
@@ -255,11 +203,25 @@ func newLsCmd() *cobra.Command {
 		wantUsage("limit", "max rows (0 = all; with --sort, the top N)"),
 		want("epic"), want("archived"))
 	cmd.Flags().BoolVar(&all, "all", false, "include closed tasks")
-	cmd.Flags().StringVar(&sortBy, "sort", "", "reorder by updated|created|closed|value|effort (default: canonical lane->priority->id)")
-	cmd.Flags().BoolVar(&reverse, "reverse", false, "reverse the --sort direction (oldest/lowest first; an unset value/effort and a task with no closed stay last)")
-	cmd.Flags().BoolVar(&tree, "tree", false, "group the rows by epic (★ = actionable now); with -e, just that epic's group")
+	cmd.Flags().StringVar(&sortBy, "sort", "", "order by updated|created|closed|start|due|value|effort, the newest or highest first")
+	cmd.Flags().BoolVar(&reverse, "reverse", false, "reverse the order of --sort (exit 2 without it)")
+	cmd.Flags().BoolVar(&tree, "tree", false, "group the rows by epic")
 	addQueryFlag(cmd, &queryStr)
 	return cmd
+}
+
+// lsWithSort is the running `ls --reverse` with the --sort it lacks, every
+// other flag kept as it was typed: the line is pasted, and one without the
+// --tree or --archived of the first run answers another question.
+func lsWithSort() string {
+	words := []string{"furrow"}
+	for _, arg := range commandLine {
+		if arg == "--reverse" || strings.HasPrefix(arg, "--reverse=") {
+			words = append(words, "--sort", "updated")
+		}
+		words = append(words, core.ShellQuote(arg))
+	}
+	return strings.Join(words, " ")
 }
 
 // addQueryFlag registers the -q/--query typed-query flag — the ONE registrar
@@ -268,11 +230,7 @@ func newLsCmd() *cobra.Command {
 // call plus setting QueryOpts.Query.
 func addQueryFlag(cmd *cobra.Command, p *[]string) {
 	cmd.Flags().StringArrayVarP(p, "query", "q", nil,
-		"typed query (GH-Projects style): field:value, comma=OR, -=NOT, has:/no:, "+
-			"is:actionable|blocked|stale|open|closed|draft|unfiled|unlaned|overdue|delegated, "+
-			"ordinals+dates with >=,<,.. (updated:>=-2w), graph epic:/follows:/depends-on:/blocks:/descendant-of:/ancestor-of:, "+
-			"free text over title, checklist, refs and body; quote a value as '…' or \"…\" to keep spaces, commas and colons "+
-			"(the other quote char may sit inside; there is no escape; a quoted title:, epic: or follows: value is exact, not a substring); ANDs with the other filters; repeated -q ANDs the queries; the whole grammar: furrow ls --help")
+		"typed query, e.g. 'label:bug value:>=4' (repeated -q ANDs the queries; the grammar: furrow ls --help)")
 }
 
 // parseDateBound parses a --since/--until value: a bare YYYY-MM-DD (interpreted
@@ -308,103 +266,62 @@ func joinOrFilter(vals []string) string {
 }
 
 func newShowCmd() *cobra.Command {
-	var backlinks, noBody bool
+	var backlinks bool
+	var read bodyRead
 	var f filterFlags
 	cmd := &cobra.Command{
 		Use:   "show <id>",
-		Short: "Show one task or epic with metadata and markdown body",
-		Long: "Show ONE task's metadata and Markdown body:\n" +
+		Short: "Show one task or epic with its metadata and body",
+		Long: "Show one task, or one epic, with its Markdown body.\n" +
 			"\n" +
-			"  furrow show <id>\n" +
-			"  furrow show <id> --json       # one OBJECT, the body under `body`\n" +
-			"  furrow show <id> --no-body    # the lean metadata-only read\n" +
+			"  furrow show t-4fq1v\n" +
+			"  furrow show t-4fq1v --json        # one object, the body in `body`\n" +
+			"  furrow show t-4fq1v --no-body     # the metadata alone\n" +
+			"  furrow show t-4fq1v --outline     # the headings of a long body\n" +
+			"  furrow show t-4fq1v --section Findings --section Result   # only these two\n" +
+			"  furrow show t-4fq1v --backlinks   # also the tasks whose bodies link here\n" +
+			"  furrow show t-4fq1v --archived    # a task in the archive\n" +
+			"  furrow ls --all-repos -q 'id:t-4fq1v,t-x2x9r' --json   # several, no bodies\n" +
 			"\n" +
-			"The paragraphs go in the order a read meets them: one id and a miss, what the\n" +
-			"human output prints (checklist, deps, blocks, epic), what --json carries,\n" +
-			"--no-body — then an epic's id, --backlinks, a closed occurrence of a repeating\n" +
-			"series, and --archived.\n" +
+			"An id that names no task is exit 1 (kind not-found). When the archive holds the\n" +
+			"task, details.archived names it.\n" +
 			"\n" +
-			"One id: --json is an OBJECT and --ndjson the same object on one line: a\n" +
-			"command that handles one thing answers with one thing. A second id is bad\n" +
-			"usage (exit 2); to read several tasks at once, `furrow ls --all-repos -q\n" +
-			"'id:a,b,c' --json` returns their rows (no body), and `furrow brief` the next\n" +
-			"picks with their bodies. An id that names no task is exit 1 (kind not-found),\n" +
-			"with nothing on stdout; when the archive holds it the message says so and\n" +
-			"details.archived names it.\n" +
+			"Checklist: the number before an item is its index, which `furrow check` takes.\n" +
+			"In --json the position in the array is the index.\n" +
 			"\n" +
-			"Checklist: a checklist prints its tally (checklist: N/M) and then one row per\n" +
-			"item, each led by its zero-based index — the position `furrow check` takes, so\n" +
-			"the number beside a row is the argument that ticks it (--json carries no\n" +
-			"index: the array position is the index).\n" +
+			"Deps: `deps: N/M` counts the deps in the done lane, and `[?]` marks an id that\n" +
+			"the store does not hold. `blocks:` lists the tasks that wait on this one, each\n" +
+			"with what this task's close does to it: `← unblocks on this close`, `← N other\n" +
+			"open deps` or, once this one is done, `← unblocked`. A parked or closed one\n" +
+			"has no note.\n" +
 			"\n" +
-			"Deps, blocks and epic: deps and epic NAME what they point at rather than\n" +
-			"repeating a bare id. The deps line leads with an N/M tally counting the deps\n" +
-			"in the board's done lane, which it names (so a board that renamed the lane\n" +
-			"reads \"1/2 shipped\") — all of them there is what lets the task move — and then\n" +
-			"one row per dep: id [lane] title, or [?] for an id this store cannot resolve\n" +
-			"(lint's dep-missing). A `blocks:` block follows when other tasks wait on this\n" +
-			"one — the reverse edge, headed by their count and in the same row shape — and\n" +
-			"each row ends with what THIS task's close does to it:\n" +
-			"`← unblocks on this close` when this is its last open dep,\n" +
-			"`← N other open deps` when not; a parked or closed dependent carries no note\n" +
-			"(nothing moves it), and once this task is done the same rows read\n" +
-			"`← unblocked` / `← N open deps`. The epic line carries the epic's title,\n" +
-			"annotated (closed) when it is one.\n" +
+			"--json is the task's `ls` row plus `blocks`, `body` and `handed_on_to`; `furrow\n" +
+			"schema show` has the keys. `deps` and `blocks` hold ids, and `furrow ls\n" +
+			"--all-repos -q 'id:<dep>,<dep>' --json` gives their titles and lanes.\n" +
 			"\n" +
-			"JSON: the two surfaces divide it this way: the HUMAN output resolves edges for\n" +
-			"legibility, while JSON keeps the ids plus the one CONCLUSION a caller cannot\n" +
-			"compute from a single read. So --json adds actionable and blocked_by — the two\n" +
-			"derived keys `furrow ls --json` has always carried, computed by the same\n" +
-			"helper — and `blocks`, the ids of the tasks that name this one in their deps\n" +
-			"([] when none), which makes --no-body --json an ls row, key for key, plus\n" +
-			"`blocks`. It is NOT a resolved array either way: the deps' titles and lanes\n" +
-			"are one `ls --all-repos -q 'id:<dep>,<dep>' --json` away, and the dependents\n" +
-			"are the rows of `ls --all --all-repos -q depends-on:<id> --json` (--all: a\n" +
-			"closed dependent is in `blocks` too), each with its own blocked_by.\n" +
+			"handed_on_to, {id, title, lane}, is the task that the close of this one created\n" +
+			"in a repeating series. It is null when there is none, once this one is reopened\n" +
+			"(closed again too), and when that task was removed, archived before this one or\n" +
+			"lost its first line, `previous: [[<id>]]`.\n" +
 			"\n" +
-			"--no-body omits the body (the `body` key in JSON) — the lean metadata-only\n" +
-			"read. --no-body trims the PROSE and, with it, handed_on_to (below), never the\n" +
-			"facts the index holds.\n" +
+			"--no-body and --outline leave out `body` and `handed_on_to`.\n" +
 			"\n" +
-			"An epic's id: the id may name an EPIC: store membership routes it (never the\n" +
-			"id's prefix), and the answer is `furrow epic show`'s own, byte for byte — the\n" +
-			"same view, the same --json object, and on a miss the same error: an id shaped\n" +
-			"like an epic's that names none is epic-not-found, and a title several epics\n" +
-			"match is epic-ambiguous (both exit 2, with candidates), where a task's miss is\n" +
-			"exit 1, also when an epic's title quotes the id. --archived reads the task\n" +
-			"archive only (epics are never archived), and --backlinks names the tasks whose\n" +
-			"[[id]] links point at a TASK, so an epic carries no mentioned_by.\n" +
+			"--section prints one section, with the ones below it. Give the heading's text,\n" +
+			"or `## text` for that level alone; its beginning is enough when one heading\n" +
+			"alone begins so. No such heading (kind section-not-found) or several\n" +
+			"(section-ambiguous) is exit 2, with the headings in candidates.\n" +
 			"\n" +
-			"With --backlinks, also list the tasks whose body mentions this one via the\n" +
-			"[[id]] notation (the local, rate-limit-free twin of GitHub's \"mentioned in\");\n" +
-			"--json adds a mentioned_by array. The scan is opt-in, so a plain `show` never\n" +
-			"pays for it.\n" +
+			"--outline prints each heading after the bytes in its section. The body's own\n" +
+			"title and a `#` line in a code fence or a comment are no headings. In --json\n" +
+			"`outline`, an array of {level, heading, bytes}, takes the place of `body`,\n" +
+			"while --section leaves its text in `body`. --no-body, --section and --outline\n" +
+			"do not go together.\n" +
 			"\n" +
-			"A CLOSED occurrence of a repeating series names the one its close handed the\n" +
-			"rule on to: `repeat: handed on to <id> [lane] title`, and --json's\n" +
-			"handed_on_to {id, title, lane} — always present beside `body`, null when\n" +
-			"nothing took over. Nothing stores it: the close creates the next occurrence at\n" +
-			"the instant it stamps `closed` and opens its body with `previous: [[id]]`, and\n" +
-			"show reads that back from the tasks created at that instant, one body each.\n" +
-			"--no-body omits the line and the key along with `body`, in every form of it;\n" +
-			"and there is no pointer once the closed task is reopened (or closed again: a\n" +
-			"re-close creates nothing), the successor is removed or loses its first line,\n" +
-			"or for a close an older furrow wrote across a second boundary — --backlinks\n" +
-			"still lists a successor whose body links here. --archived looks in the archive\n" +
-			"and then in the live store, where a series' open occurrence always is; the\n" +
-			"plain read never opens the archive, so a successor archived ahead of its\n" +
-			"predecessor is not named.\n" +
+			"An epic's id or title prints what `furrow epic show` prints. An epic id that\n" +
+			"names none (epic-not-found) and a title of several (epic-ambiguous) are exit 2.\n" +
 			"\n" +
-			"Under --archived the deps and the epic both answer from the ARCHIVE SNAPSHOT\n" +
-			"alone, so they agree with `furrow ls --archived`: a dep still in the live\n" +
-			"store is outside that snapshot and reads [?]. The epic title resolves on both\n" +
-			"reads, since epics are never archived.",
-		Example: "  furrow show t-4fq1v\n" +
-			"  furrow show t-4fq1v --json | jq -r .title        # one id, one object\n" +
-			"  furrow show t-4fq1v --no-body --json              # the lean metadata read\n" +
-			"  furrow ls --all-repos -q 'id:t-4fq1v,t-x2x9r' --json   # several at once (rows)\n" +
-			"  furrow show t-4fq1v --backlinks\n" +
-			"  furrow show t-4fq1v --archived                    # read a retired task",
+			"--archived reads tasks only. A dep still on the board is shown with its lane\n" +
+			"there, and `blocks` lists archived tasks alone.",
 		Args: showOneID,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
@@ -414,14 +331,13 @@ func newShowCmd() *cobra.Command {
 			if f.archived {
 				// The archive holds tasks only, so this read never routes to an
 				// epic; --backlinks is excluded with it (the flag pair below).
-				it, err := a.ShowArchived(args[0], !noBody)
+				it, err := a.ShowArchived(args[0], !read.none)
 				if err != nil {
 					return err
 				}
-				emitShowTask(a, &it, nil, noBody, false)
-				return nil
+				return emitShowTask(a, &it, nil, read, false)
 			}
-			e, err := a.Show(args[0], !noBody)
+			e, err := a.Show(args[0], !read.none)
 			if err != nil {
 				return err
 			}
@@ -429,7 +345,7 @@ func newShowCmd() *cobra.Command {
 				// `epic show`'s own emitter, so the two entrances to an epic
 				// cannot drift. --backlinks adds nothing: [[id]] links name
 				// tasks (core.LinkPattern is built from [ids].prefix).
-				return emitEpicDetail(a, e.Epic, noBody)
+				return emitEpicDetail(a, e.Epic, read)
 			}
 			var mentions []core.Task
 			if backlinks {
@@ -439,13 +355,14 @@ func newShowCmd() *cobra.Command {
 				}
 				mentions = bl[e.Task.Task.ID]
 			}
-			emitShowTask(a, e.Task, mentions, noBody, backlinks)
-			return nil
+			return emitShowTask(a, e.Task, mentions, read, backlinks)
 		},
 	}
-	cmd.Flags().BoolVar(&backlinks, "backlinks", false, "also list tasks whose body mentions this one via [[id]]")
-	cmd.Flags().BoolVar(&noBody, "no-body", false, "omit the body (the body key in JSON): the lean metadata-only read")
-	addFilterFlags(cmd, &f, want("archived"))
+	cmd.Flags().BoolVar(&backlinks, "backlinks", false, "also list the tasks whose bodies link to this one as [[id]] (not with --archived)")
+	addBodyReadFlags(cmd, &read)
+	addFilterFlags(cmd, &f,
+		// Only on show does it exclude another flag.
+		wantUsage("archived", usageArchived+" (not with --backlinks)"))
 	cmd.MarkFlagsMutuallyExclusive("archived", "backlinks")
 	return cmd
 }
@@ -460,7 +377,8 @@ func showManyHint(ids []string) string {
 // showOneID is `show`'s arity check. cobra.ExactArgs would say "accepts 1
 // arg(s), received 3" and the usage line; a caller who passed several ids wanted a
 // batch read, so the refusal names the read that takes several, with the
-// caller's own ids in it.
+// caller's own ids in it. No `ls` lists an epic, so an epic among them is named
+// with `epic show`. With no board to ask, every id counts as a task's.
 func showOneID(cmd *cobra.Command, args []string) error {
 	switch len(args) {
 	case 1:
@@ -468,8 +386,24 @@ func showOneID(cmd *cobra.Command, args []string) error {
 	case 0:
 		return core.Validationf("", "show takes one id — `furrow show <id>`")
 	}
-	return core.Validationf("", "show takes one id, got %d — read several tasks with `%s` (rows, no body), or run show once per id",
-		len(args), showManyHint(args))
+	var tasks, epics, reads []string
+	a, err := openApp()
+	for _, ref := range args {
+		if err == nil {
+			if epic, rerr := a.RefTargetsEpic(ref); rerr == nil && epic {
+				epics = append(epics, "`furrow epic show "+core.ShellQuote(ref)+"`")
+				continue
+			}
+		}
+		tasks = append(tasks, ref)
+	}
+	if len(tasks) > 0 {
+		reads = append(reads, "several tasks with `"+showManyHint(tasks)+"` (rows, no body)")
+	}
+	if len(epics) > 0 {
+		reads = append(reads, "an epic with "+strings.Join(epics, ", "))
+	}
+	return core.Validationf("", "show takes one id, got %d — read %s, or run show once per id", len(args), strings.Join(reads, ", and "))
 }
 
 func newNextCmd() *cobra.Command {
@@ -481,63 +415,42 @@ func newNextCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "next",
-		Short: "Show actionable tasks (in the next-lanes, all deps done, in the active epic)",
-		Long: "List the tasks ready to pick up: lane in the configured next-lanes\n" +
-			"([next].lanes in config.toml, default ready + in-progress) and with every\n" +
-			"dependency already in the done lane, in canonical order.\n\n" +
-			"On a board that has declared at least one epic, the result is ALSO scoped to\n" +
-			"the ACTIVE epic for the repo, plus tasks filed under no epic — a PINNED\n" +
-			"epic's actionable tasks first (the always-visible channel, whatever the\n" +
-			"scope), then the active epic's, then the tasks ASSIGNED to the repo (below;\n" +
-			"whatever epic they are filed under), then the unfiled pile. With no active\n" +
-			"epic the result is deliberately EMPTY apart from the pinned and assigned\n" +
-			"bands (exit 0, and a stderr note that counts the actionable tasks it left\n" +
-			"out, unfiled ones apart from other epics' members): pick an epic with\n" +
-			"`furrow epic activate <id>`. The scope is next's definition, not a silent\n" +
-			"filter: when it leaves actionable tasks out (members of other epics), one\n" +
-			"stderr line counts them (`note: N actionable task(s) in other epic(s) hidden\n" +
-			"…`) and names --all-epics as the escape, so a scoped read is never mistaken\n" +
-			"for the whole board. A due date that has arrived is noted on stderr\n" +
-			"(`note: N due (M OVERDUE)`), never folded into the rows. -e <epic> reads one\n" +
-			"epic explicitly (strict — no unfiled carve-out) and --all-epics ignores the\n" +
-			"scope entirely; a board with no epics at all is not participating and\n" +
-			"behaves classically. Use --repo to restrict to a repo (a unique short name\n" +
-			"works) and --label to AND a tag filter on top. An empty result is healthy\n" +
-			"(nothing to pick up right now) and exits 0 — the same contract as\n" +
-			"ls/revisit. When it is empty while tasks with every dep done wait in an open\n" +
-			"lane next does not read (inbox, backlog), one stderr line counts them by\n" +
-			"lane and names `furrow move <id> ready`.\n\n" +
-			"The repo scope of next asks which checkout WORKS a task, not where it\n" +
-			"belongs. A task with an assignee repo (`assignee_repo`; `furrow set\n" +
-			"--assignee-repo`) is in that repo's next and in no other, whatever its\n" +
-			"`repos` say, so two checkouts never pick up the same task; a task with\n" +
-			"none is in the next of every repo it belongs to. In its assignee repo\n" +
-			"the task passes the active-epic scope — the hand-off names the checkout,\n" +
-			"whatever epic the task is filed under — and is listed after the active\n" +
-			"epic's tasks, so a hand-off never outranks the plan. `ls -r` and every\n" +
-			"other read keep asking where a task belongs, and when this rule leaves a\n" +
-			"task of the read's repo out, one stderr line counts them (`note: N\n" +
-			"actionable task(s) of <repo> left to another repo's next …`). `furrow\n" +
-			"brief` lists the tasks DELEGATED to the repo (assigned to it, belonging to\n" +
-			"another); `-q is:delegated` selects delegated tasks in any read.\n\n" +
-			"--lanes <csv> overrides which lanes count as \"now\" for THIS call only,\n" +
-			"leaving [next].lanes in config untouched (non-destructive): `next --lanes\n" +
-			"backlog,ready` surfaces a no-dependency backlog task you could start now\n" +
-			"without first promoting it. The deps-done half is unchanged, so --lanes\n" +
-			"REPLACES which lanes qualify for this call (not adds to them), never what\n" +
-			"\"ready\" means; an unknown lane is exit\n" +
-			"2 with the configured lanes in candidates (like --lane). --json's why.in_next_lane\n" +
-			"names the lane each task matched, so a --lanes-included one is distinguishable.\n\n" +
-			"-q ANDs a typed query onto the actionable set — the same language as `ls -q`\n" +
-			"(qualifiers, dates, has:/no:, is:, graph edges, free text over a task's text) —\n" +
-			"so `next -q 'value:>=4'` is \"what can I pick up now that is worth a lot\".",
-		Example: "  furrow next               # what to pick up now (active epic + unfiled)\n" +
-			"  furrow next -n1 --json    # just the top task, with a reason\n" +
-			"  furrow next -e travel     # one epic explicitly, active or not\n" +
-			"  furrow next --all-epics   # ignore the active-epic scope\n" +
-			"  furrow next --lanes backlog,ready   # replace the lanes considered, for this call\n" +
-			"  furrow next -q 'value:>=4 -label:chore'   # ready AND worth it\n" +
-			"  furrow next -r furrow -l bug",
+		Short: "List the tasks to pick up now",
+		Long: "List the tasks to pick up now: every dep done, in an active epic or in none.\n" +
+			"\n" +
+			"  furrow next                            # this repo's\n" +
+			"  furrow next -n1 --json                 # the first one, with the reason\n" +
+			"  furrow next -e travel                  # one epic, active or not\n" +
+			"  furrow next --all-epics                # of every epic, active or not\n" +
+			"  furrow next --lanes backlog,ready      # read these lanes, for this call\n" +
+			"  furrow next -q 'value:>=4 -label:chore'\n" +
+			"\n" +
+			readScope + "\n" +
+			"\n" +
+			"Stderr counts what each rule below left out, with the read that lists it. It\n" +
+			"counts the tasks in other lanes only when no task is listed. It also counts the\n" +
+			"tasks whose due or start date has come.\n" +
+			"\n" +
+			readRows("next") + "\n" +
+			"`why` holds the lane and the deps that let a task in.\n" +
+			"\n" +
+			"Lanes: next reads the lanes of [next].lanes in config.toml, by default ready\n" +
+			"and in-progress. --lanes REPLACES them for one call. A lane that does not exist\n" +
+			"or is terminal is exit 2, the lanes in candidates.\n" +
+			"\n" +
+			"Start dates: a task whose `start` is ahead is left out until it comes, except\n" +
+			"in the lanes of [start].ignore_lanes, by default in-progress.\n" +
+			"\n" +
+			"Epics: once the board has an epic, next lists the tasks of this repo's active\n" +
+			"epics, then the tasks assigned to this repo, then the tasks in no epic. An\n" +
+			"active epic is this repo's while it has unfinished work here. With none, next\n" +
+			"lists only the assigned tasks, and the note says how to get an active epic.\n" +
+			"When an active epic hands out nothing, a note says why.\n" +
+			"\n" +
+			"Assigned tasks: a task with an assignee repo (`furrow set --assignee-repo`) is\n" +
+			"in that repo's next and in no other, whatever its repos and its epic. So two\n" +
+			"checkouts never pick up the same task. `furrow ls` still lists it under the\n" +
+			"repos it belongs to, and `-q has:assignee-repo` finds such tasks in any read.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
@@ -550,36 +463,42 @@ func newNextCmd() *cobra.Command {
 			}
 			o.Limit = f.limit
 			o.AllEpics = allEpics
-			o.Query = joinQuery(queryStr)
+			if o.Query, err = app.JoinQueries(queryStr); err != nil {
+				return err
+			}
 			// --lanes is a one-shot override of [next].lanes: the same comma-OR /
 			// repeated union as --lane (a StringArray split on ",", trimmed, empties
 			// dropped). Next validates the tokens against the configured lanes, so a
 			// typo is exit 2 + candidates (never a silent empty result).
 			if cmd.Flags().Changed("lanes") {
 				o.Lanes = append(o.Lanes, splitCSV(lanes)...)
+				if err := terminalNextLanes(a, o.Lanes); err != nil {
+					return err
+				}
 			}
-			tasks, err := a.Next(o)
+			tasks, held, err := a.NextAndHeld(o)
 			if err != nil {
 				return err
 			}
 			if err := labelDidYouMean(cmd, a, o, len(tasks)); err != nil {
 				return err
 			}
-			// A draft handed to this read's repo (an assignee repo and no
-			// repos) is in the read, not hidden by its scope.
-			hintHiddenDrafts(o, func(d app.QueryOpts) ([]core.Task, error) {
-				drafts, err := a.Next(d)
-				return slices.DeleteFunc(drafts, func(t core.Task) bool { return o.AssignedHere(&t) }), err
-			}, lsDraftsRemedy)
+			hintUnmatchedIDs(a, o)
+			if o.Epic != "" {
+				hintHiddenByRepo(cmd, a, o)
+			} else {
+				hintNextDrafts(cmd, a, o)
+			}
 			hintCapped(len(tasks), f.limit, "", func() (int, error) {
 				u := o
 				u.Limit = 0
 				all, err := a.Next(u)
 				return len(all), err
 			})
-			hintEpicScope(a, o, tasks)
-			hintOutsideNextLanes(a, o, tasks)
-			hintWorkedElsewhere(a, o)
+			hintEpicScope(cmd, a, o, tasks)
+			hintOutsideNextLanes(cmd, a, o, tasks)
+			noteHeldByStart(cmd, held)
+			hintWorkedElsewhere(cmd, a, o)
 			hintDue(a, o)
 			// "nothing actionable" is a healthy empty result -> exit 0 (same as
 			// ls/revisit). --json/--ndjson attach a reason per task.
@@ -591,19 +510,60 @@ func newNextCmd() *cobra.Command {
 		// next's -e MEANS something different: it does not filter the listing,
 		// it swaps the active-epic scope for the named epic (active or not) —
 		// so the canonical "only that epic's members" line would understate it.
-		wantUsage("epic", "read one epic explicitly, active or not (id, unique id prefix, or unique title substring; strict — no unfiled carve-out)"),
+		wantUsage("epic", usageOneEpic),
 		want("limit"))
-	cmd.Flags().BoolVar(&allEpics, "all-epics", false, "ignore the active-epic scope and consider the whole board")
-	cmd.Flags().StringArrayVar(&lanes, "lanes", nil, "override [next].lanes for THIS call (OR; comma-separated or repeated; unknown lane = exit 2 + candidates); config untouched")
+	cmd.Flags().BoolVar(&allEpics, "all-epics", false, "list the tasks of every epic, active or not")
+	cmd.Flags().StringArrayVar(&lanes, "lanes", nil, "read these lanes instead of [next].lanes, for this call (comma-separated or repeated)")
 	addQueryFlag(cmd, &queryStr)
 	return cmd
 }
 
+// terminalNextLanes refuses a --lanes that names a terminal lane. `next` hands
+// out nothing from one whatever [next].lanes says, so the read would be empty
+// about a lane that may hold tasks. An unknown lane is left to app.Next, whose
+// refusal names it.
+func terminalNextLanes(a *app.App, lanes []string) error {
+	var closed, open []string
+	for _, l := range lanes {
+		if !a.Cfg.IsLane(l) {
+			return nil
+		}
+		if a.Cfg.IsTerminal(l) && !slices.Contains(closed, l) {
+			closed = append(closed, l)
+		}
+	}
+	if len(closed) == 0 {
+		return nil
+	}
+	for _, l := range a.Cfg.Lanes {
+		if !a.Cfg.IsTerminal(l) {
+			open = append(open, l)
+		}
+	}
+	named := strings.Join(closed, ",")
+	err := core.Validationf("", "--lanes names a terminal lane (%s), and next hands out no task from one; list what it holds with `furrow ls --lane %s`", named, core.ShellQuote(named))
+	err.Candidates = open
+	return err
+}
+
 // addStaleDaysFlag registers --stale-days, the per-call override of
 // [revisit].stale_days that brief and revisit share — one registrar, so the
-// two usages and the fallback rule (staleDaysOr) cannot drift apart.
+// two usages, the fallback rule (staleDaysOr) and the refusal of a negative
+// window, which was read as 0, cannot drift apart.
 func addStaleDaysFlag(cmd *cobra.Command, p *int) {
-	cmd.Flags().IntVar(p, "stale-days", 0, "days without update before stale (default: config [revisit].stale_days; 0 disables)")
+	cmd.Flags().IntVar(p, "stale-days", 0, "days without an update before a task is stale (default: [revisit].stale_days; 0 = never)")
+	prev := cmd.PreRunE
+	cmd.PreRunE = func(c *cobra.Command, args []string) error {
+		if prev != nil {
+			if err := prev(c, args); err != nil {
+				return err
+			}
+		}
+		if *p < 0 {
+			return core.Validationf("", "--stale-days %d: a number of days cannot be negative (0 = never)", *p)
+		}
+		return nil
+	}
 }
 
 // staleDaysOr is the window --stale-days asked for, else the board's
@@ -623,81 +583,49 @@ func newBriefCmd() *cobra.Command {
 	f.limit = 3 // the registrar takes the field's current value as the default
 	cmd := &cobra.Command{
 		Use:   "brief",
-		Short: "One-shot session-orient read: due band, active/pinned epics, next picks (bodies with --json), blocked, revisit, drafts",
-		Long: "Answer \"where am I?\" in ONE process at session start — the next → show read\n" +
-			"folded into a single process (brief never touches git: run `furrow sync` first\n" +
-			"on a shared board):\n" +
+		Short: "Show where a session starts: due, active epics, next picks, blocked",
+		Long: "Answer \"where am I?\" at the start of a session, in one read.\n" +
 			"\n" +
-			"  furrow sync && furrow brief    # orient on a shared board\n" +
-			"  furrow brief --json            # the same sections, the picks with bodies\n" +
+			"  furrow sync && furrow brief   # on a shared board: brief never touches git\n" +
+			"  furrow brief --json -n1       # the first pick, with its body\n" +
+			"  furrow brief -r furrow\n" +
+			"  furrow brief -e travel        # one epic, active or not\n" +
 			"\n" +
-			"Scope with -r/-l like every read; human mode is a compact dashboard without\n" +
-			"bodies (prose is --json's payload). Read-only: it never touches git — run\n" +
-			"`furrow sync && furrow brief` to orient on a shared board.\n" +
+			readScope + "\n" +
+			"--json is one object; `furrow schema brief` has the keys. These are the\n" +
+			"sections, by key; the text prints them in this order, without the bodies.\n" +
 			"\n" +
-			"Each section keeps the contract of the command it summarizes. They follow, one\n" +
-			"paragraph per --json key, in the order the read prints them.\n" +
+			"  due_now       the tasks due today or overdue. Only -r, -l and -e narrow this\n" +
+			"                section and start_passed: they hold every repo and every epic. A\n" +
+			"                row that next cannot hand out says why, such as\n" +
+			"                `outside next: assignee-repo <owner/repo>`.\n" +
+			"  start_passed  the other tasks past their start date that nobody has begun.\n" +
+			"  active_epics  the epics next keeps to. With none, `epics_declared` says\n" +
+			"                whether the board has epics at all.\n" +
+			"  next          the first -n rows of `furrow next`, with their bodies.\n" +
+			"                `next_total` counts all of them, and `next_hidden` has the ids\n" +
+			"                left out, by lane. In-progress tasks come after the ready\n" +
+			"                ones, so look there before you start a second task.\n" +
+			"  delegated     the tasks of other repos that are assigned to this one, in any\n" +
+			"                open lane.\n" +
+			"  blocked       the tasks in next's lanes that wait on a dep. `blocked_total`\n" +
+			"                counts those of every open lane.\n" +
+			"  revisit       the ids of the stale tasks and of the epics with a signal\n" +
+			"                (`furrow revisit --help`). It leaves out a stale task whose epic\n" +
+			"                is waiting its turn, and the other signals of a task.\n" +
+			"  drafts        the number of tasks with no repo, on the whole board.\n" +
+			"  lint          the errors `furrow lint` finds, when there are any.\n" +
 			"\n" +
-			"`due_now` LEADS the read — {overdue, today}, longest-overdue first, board-wide\n" +
-			"as to epics and lane-filter-free (dated work is usually parked outside the\n" +
-			"focus; a date is the one thing on the board that EXPIRES), omitted when\n" +
-			"nothing has arrived, and on a board with epics its human header says so\n" +
-			"(`due (N, every epic):`) because the next band below IS scoped — a row next\n" +
-			"cannot hand out under this read's scope says which scope keeps it out:\n" +
-			"`outside next: assignee-repo <owner/repo>` (another repo's checkout works it),\n" +
-			"`repo <owner/repo>` or `draft` (the band ignores the board's repo scope; next\n" +
-			"does not), else `epic <id>` or `unfiled` (nothing active).\n" +
-			"\n" +
-			"`active_epics` = the open+active epic(s) next scopes to, with their member\n" +
-			"roll-up (epics_declared tells a non-participating board apart from \"nothing\n" +
-			"active, so next is deliberately empty\").\n" +
-			"\n" +
-			"`pinned_epics` = the open pinned channel(s) whose actionable tasks lead next\n" +
-			"regardless of the active scope (shown even with nothing active; pinned_quiet\n" +
-			"counts the ones with no open work).\n" +
-			"\n" +
-			"`next` = the top -n actionable tasks (next's predicate) WITH their bodies\n" +
-			"(show's `body` — the follow-up read folded in), plus next_total, the uncapped\n" +
-			"count, so the cap never hides the queue size, and next_hidden, what the cap\n" +
-			"dropped per lane WITH the ids (omitted when nothing was; the human band prints\n" +
-			"them as one … row per lane under the picks): canonical order lists in-progress\n" +
-			"after ready, so with -n or more ready tasks the cap drops the work already in\n" +
-			"flight FIRST — \"1 in-progress hidden\" is the line that stops a session from\n" +
-			"starting a second task beside the one it left open, and the ids are what tell\n" +
-			"a hidden row from the one the due band flagged without re-reading\n" +
-			"(`furrow next` lists them all).\n" +
-			"\n" +
-			"`delegated` = every task delegated to this read's repo (its assignee repo is\n" +
-			"this repo and it belongs to another; `furrow next --help`) in any OPEN lane,\n" +
-			"whatever its epic, each an ls row plus epic_title — next hands out the\n" +
-			"actionable ones after the focus, and this list is what neither -n nor a lane\n" +
-			"next does not read hides ([] when none; the human band is printed only when\n" +
-			"there is one, ★ on a row next can hand out, each row ending with where the\n" +
-			"task belongs and its epic: `(<repos>) epic <epic id> <title>`, or `unfiled`).\n" +
-			"\n" +
-			"`blocked` = next-lane tasks with an unsatisfied dep and their blocked_by\n" +
-			"(started or queued work that plain `next` deliberately hides; its repo scope\n" +
-			"is next's, so a task another repo works is not here), beside blocked_total,\n" +
-			"the same count over every OPEN lane, so the band's own lane filter never reads\n" +
-			"as \"nothing on this board is stuck\".\n" +
-			"\n" +
-			"`revisit` = the summary sync reports ({stale, epic-stuck, …} id arrays, what\n" +
-			"the human line counts).\n" +
-			"\n" +
-			"`drafts` = the repo-less count, board-wide by definition (a draft has no repo,\n" +
-			"so no scope can own it).\n" +
-			"\n" +
-			"`lint` = sync's error-count ride-along (omitted when clean).",
-		Example: "  furrow sync && furrow brief   # session start, one orientation read\n" +
-			"  furrow brief --json -n1       # just the top pick, with its body\n" +
-			"  furrow brief -r furrow",
+			"Under -e every section holds that epic alone, but for `drafts` and `lint`.\n" +
+			"Stderr counts what next left out, as on `furrow next`, but what the active-epic\n" +
+			"scope hid only when next is empty.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
 			if err != nil {
 				return err
 			}
-			o, err := scopedQuery(cmd, a, joinOrFilter(f.label), f.repoValue(), "")
+			o, err := scopedQuery(cmd, a, joinOrFilter(f.label), f.repoValue(), f.epicValue())
 			if err != nil {
 				return err
 			}
@@ -716,15 +644,27 @@ func newBriefCmd() *cobra.Command {
 			if scope == "" {
 				scope = o.ScopeRepo
 			}
+			if mistake := a.EpicLanesMistake(); mistake != "" && jsonMode() && b.EpicsDeclared && len(b.Active) == 0 {
+				// The text says it in its header; in JSON the empty active_epics reads as "nothing active".
+				stderrNote(mistake + ", so furrow cannot tell which epic is active — " + fixEpicLanes)
+			}
 			printBrief(a, b, scope)
+			// next's own notes, in its order, for what no section says.
+			noteHiddenByRepo(cmd, a, o, b.HiddenByRepo)
+			noteHiddenByFocus(cmd, focusHidden(b.NextHiddenByFocus))
+			noteOutsideNextLanes(cmd, a, b.NextOutside, b.NextOutsideStartAhead)
+			noteHeldByStart(cmd, b.NextHeldByStart)
+			noteWorkedElsewhere(cmd, o, b.NextElsewhere)
 			return nil
 		},
 	}
 	addFilterFlags(cmd, &f,
 		want("label"), want("repo"),
+		// next's -e: brief's next band is that read.
+		wantUsage("epic", usageOneEpic),
 		// brief's -n MEANS something different: it caps the body-attached next
 		// PICKS, and next_total stays uncapped — not a row limit.
-		wantUsage("limit", "how many next picks to include, bodies attached (0 = all; next_total is never capped)"))
+		wantUsage("limit", "how many next picks to show (0 = all)"))
 	addStaleDaysFlag(cmd, &staleDays)
 	return cmd
 }
@@ -738,67 +678,53 @@ func newRevisitCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "revisit",
-		Short: "List tasks (or, with --epics, epics) due a second look, each with the signal that says why",
-		Long: "List the tasks worth a fresh judgment, the read-only counterpart to\n" +
-			"`next`. An open task surfaces when it is a draft (no repo), an estimate is unset\n" +
-			"(value/effort), it has gone stale (no update within [revisit].stale_days),\n" +
-			"or a dependency is already done. Every row ends `← code: detail` (several\n" +
-			"signals joined by `; `) — `dep-done: dep t-xxxx is done` names the ONE dep\n" +
-			"that closed, not all of them; the task may still be blocked. --json/--ndjson\n" +
-			"attach the same reasons per task as a `signals` array so an agent can fix\n" +
-			"them with the setters (repo/value/effort/dep); this command never mutates.\n" +
-			"Drafts surface regardless of the board scope. An empty result is healthy\n" +
-			"and exits 0. Use --repo to restrict to a repo and --stale-days to override\n" +
-			"the staleness window (0 disables it).\n\n" +
-			"A terminal lane is out of this read: finished or parked work has nothing\n" +
-			"to re-weigh. A parked lane the board names in [revisit].watch_lanes is\n" +
-			"the exception, watched for the two signals that say a wait may be over:\n" +
-			"dep-done, and stale unless the wait has a clock of its own — a due still\n" +
-			"ahead in a lane [due] tracks, or a dependency this read still reads (one\n" +
-			"frozen in a lane it does not watch never reports back, so it holds\n" +
-			"nothing back). Answer a stale one with `furrow note <id> \"still\n" +
-			"waiting\"`: `updated` advances, stale stays off until the next window,\n" +
-			"and the body keeps the record. dep-done stays, as on an open task, until\n" +
-			"the task leaves the lane or the edge is pruned (`furrow tidy\n" +
-			"--done-deps`). `furrow lint`'s reconcile-gap reads the same lanes.\n\n" +
-			"--epics lists the EPICS with a signal instead — the four epic codes\n" +
-			"(epic-all-done, epic-stuck, epic-stale, epic-dep-done)\n" +
-			"that `sync` and `brief` count — one row per epic ending the same\n" +
-			"`← code: detail`, and in --json/--ndjson the epic record plus the same\n" +
-			"`signals` array (an array of epics, never mixed with task rows: the two\n" +
-			"are different entities). It honors -r, -n and --stale-days (epic-stale)\n" +
-			"and refuses the task-shaped filters -q/-l/-e (exit 2).\n\n" +
-			"The two member signals name a state someone can act on. epic-all-done:\n" +
-			"every member is in the done lane, whether or not the epic is active — ask\n" +
-			"for the close. epic-stuck: an epic `next` reads (open, and active or pinned)\n" +
-			"holds unfinished members and hands out none — open members with none\n" +
-			"actionable, or no open member while some sit parked outside the done lane.\n" +
-			"It is the `stuck` flag epic ls / epic show / ls --tree / brief print. With\n" +
-			"open members, epic-stuck's detail names the first three whose every dep is\n" +
-			"done and counts the rest (`only the lane holds t-a, t-b, t-c, +2 more`):\n" +
-			"`furrow move <id> ready` makes one actionable. A detail that names none means\n" +
-			"every open member waits on a dep. An epic that is neither all-done nor stuck\n" +
-			"stays quiet: one waiting its turn (open, not active, not pinned) is supposed\n" +
-			"to hold unstarted work, and for the same reason its open members are left\n" +
-			"out of the stale count `sync` and `brief` report\n" +
-			"(their line says how many it left out — `N more in epics waiting their\n" +
-			"turn`; this read and `-q is:stale` still list them; a member in a\n" +
-			"[revisit].watch_lanes lane is counted whatever its epic is doing — it\n" +
-			"waits on something outside the epic). A standing epic raises neither\n" +
-			"signal, nor does an epic whose remaining members are parked with a due\n" +
-			"still ahead (`furrow epic show --help`).\n\n" +
-			"-q ANDs a typed query onto the surfaced set — the same language as `ls -q`\n" +
-			"— narrowing WHICH flagged tasks come back (`revisit -q 'label:cli'`); a\n" +
-			"task still needs at least one revisit signal to appear. Within -q,\n" +
-			"is:stale uses this call's staleness window (--stale-days included), so the\n" +
-			"flag and the query share one threshold. is:stale is the age test alone: a\n" +
-			"watched parked task whose wait has its own clock matches it without\n" +
-			"carrying the stale signal.",
-		Example: "  furrow revisit                 # everything worth a fresh look\n" +
-			"  furrow revisit --json -n5\n" +
-			"  furrow revisit --epics         # the epics with a signal (stuck, all done, …)\n" +
-			"  furrow revisit -q 'label:cli'  # only the flagged tasks tagged cli\n" +
-			"  furrow revisit --stale-days 7  # tighter staleness window",
+		Short: "List the tasks (or, with --epics, epics) that need a second look",
+		Long: "List the tasks that need a second look, each with the signals that say why.\n" +
+			"\n" +
+			"  furrow revisit                  # every open task with a signal\n" +
+			"  furrow revisit --epics          # the epics with a signal instead\n" +
+			"  furrow revisit --lane ready -n5 --json\n" +
+			"  furrow revisit -q 'label:cli'   # only the ones with this label\n" +
+			"  furrow revisit --stale-days 7   # a shorter window, for this call\n" +
+			"\n" +
+			readScope + "\n" +
+			"A draft is listed whatever the scope.\n" +
+			"\n" +
+			readRows("revisit") + "\n" +
+			"A row ends `← code: detail`; in --json these are `signals`.\n" +
+			"\n" +
+			"The signals of a task, and what answers each:\n" +
+			"\n" +
+			"  no-repo       it is a draft: `furrow set <id> --add-repo <repo>`.\n" +
+			"  value-unset   `furrow set <id> --value <n>`.\n" +
+			"  effort-unset  `furrow set <id> --effort <n>`.\n" +
+			"  stale         no update in [revisit].stale_days, and no start date ahead:\n" +
+			"                `furrow note <id> \"still waiting\"`.\n" +
+			"  dep-done      every dep of it is done, so it can go to ready. It stays until\n" +
+			"                `furrow tidy --done-deps` drops the deps.\n" +
+			"\n" +
+			"Done and parked lanes are not read, except the parked lanes that\n" +
+			"[revisit].watch_lanes names. A task there has only dep-done and stale, and it\n" +
+			"is not stale while its start or due is ahead, or while a dep of it is in a lane\n" +
+			"that revisit reads.\n" +
+			"\n" +
+			"The signals of an epic (--epics; `furrow schema revisit --epics` has the keys):\n" +
+			"\n" +
+			"  epic-all-done  every member is done. Close it, or move a permanent epic back\n" +
+			"                 to the standing lane: the detail has the commands.\n" +
+			"  epic-stuck     it is active and has unfinished members, and next can hand out\n" +
+			"                 none of them. The detail names those that only their lane\n" +
+			"                 holds: `furrow move <id> ready` frees one. Where it names\n" +
+			"                 none, the open ones wait on a dep or a start date.\n" +
+			"  epic-stale     it is active and was not updated in the window.\n" +
+			"  epic-dep-done  it is not active yet and every dep of it is closed, finished\n" +
+			"                 or dropped: its turn has come.\n" +
+			"\n" +
+			"A member in [epic].dropped_task_lanes does not count. An epic in the standing\n" +
+			"lane has no signal, and one that waits for a date is not stuck (`furrow epic\n" +
+			"show --help`).\n" +
+			"\n" +
+			"is:stale in -q is the age alone, under the same --stale-days.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
@@ -806,17 +732,17 @@ func newRevisitCmd() *cobra.Command {
 				return err
 			}
 			days := staleDaysOr(cmd, a, staleDays)
-			// Presence, not value: `-e ''` is as meaningless on an epic row as
-			// `-e e-x`, so the flag being given at all is the refusal.
-			if epics && (cmd.Flags().Changed("query") || cmd.Flags().Changed("label") || cmd.Flags().Changed("epic")) {
-				return core.Validationf("", "cannot combine --epics with -q/-l/-e (those filter tasks; --epics lists epics)")
+			if epics && slices.ContainsFunc([]string{"query", "label", "epic", "lane"}, cmd.Flags().Changed) {
+				return core.Validationf("", "cannot combine --epics with -q/-l/-e/--lane (those filter tasks; --epics lists epics)")
 			}
 			o, err := scopedQuery(cmd, a, joinOrFilter(f.label), f.repoValue(), f.epicValue())
 			if err != nil {
 				return err
 			}
-			o.Limit = f.limit
-			o.Query = joinQuery(queryStr)
+			o.Lane, o.Limit = joinOrFilter(f.lane), f.limit
+			if o.Query, err = app.JoinQueries(queryStr); err != nil {
+				return err
+			}
 			if epics {
 				all, err := a.RevisitEpics(o, days)
 				if err != nil {
@@ -827,7 +753,10 @@ func newRevisitCmd() *cobra.Command {
 					shown = all[:o.Limit]
 				}
 				hintCapped(len(shown), o.Limit, "", func() (int, error) { return len(all), nil })
-				return emitRevisitEpics(shown)
+				if mistake := a.EpicLanesMistake(); mistake != "" {
+					stderrNote(mistake + ", so epic-all-done and epic-dep-done are left out — " + fixEpicLanes)
+				}
+				return emitRevisitEpics(a, shown)
 			}
 			items, err := a.Revisit(o, days)
 			if err != nil {
@@ -836,6 +765,7 @@ func newRevisitCmd() *cobra.Command {
 			if err := labelDidYouMean(cmd, a, o, len(items)); err != nil {
 				return err
 			}
+			hintUnmatchedIDs(a, o)
 			hintCapped(len(items), f.limit, "", func() (int, error) {
 				u := o
 				u.Limit = 0
@@ -846,9 +776,9 @@ func newRevisitCmd() *cobra.Command {
 			return emitRevisit(a, items)
 		},
 	}
-	addFilterFlags(cmd, &f, want("label"), want("repo"), want("limit"), want("epic"))
+	addFilterFlags(cmd, &f, want("lane"), want("label"), want("repo"), want("limit"), want("epic"))
 	addStaleDaysFlag(cmd, &staleDays)
-	cmd.Flags().BoolVar(&epics, "epics", false, "list the epics with a signal instead of tasks (the epic-* codes sync and brief count)")
+	cmd.Flags().BoolVar(&epics, "epics", false, "list the epics with a signal instead of the tasks")
 	addQueryFlag(cmd, &queryStr)
 	return cmd
 }
@@ -860,40 +790,25 @@ func newStatsCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "stats",
-		Short: "Summarize the board: counts by lane, repo, and label",
-		Long: "Aggregate the tasks in scope into distributions — total, drafts, unlabeled,\n" +
-			"and counts by lane (a complete histogram in configured lane order), by repo,\n" +
-			"and by label (the used vocabulary, most-used first). It honors the same\n" +
-			"--lane/-l/-r scope as `ls`, so a bare `stats` describes THIS repo's slice;\n" +
-			"`stats --all-repos` describes the whole board — the call that learns the\n" +
-			"label/repo vocabulary before guessing a -l/-r value. --json/--ndjson emit one\n" +
-			"object; an all-zero board is a clean result (exit 0).\n\n" +
-			"The counts by label need not add up to the total, nor do the counts by repo:\n" +
-			"a task with two labels is in two rows, and a task with none is in no row.\n" +
-			"`unlabeled` counts the tasks with no label, under every filter the counts by\n" +
-			"label follow. `drafts` counts the tasks with no repo; a draft is in no repo\n" +
-			"scope, so `drafts` ignores the board's scope and -r and follows the other\n" +
-			"filters. Read the counts per label and per repo here, not from\n" +
-			"`ls --json | jq`: `.labels[]` and `.repos[]` yield nothing for an empty array,\n" +
-			"so a jq group_by leaves those tasks out and still exits 0.\n\n" +
-			"-q ANDs a typed query onto the scope — the same language as `ls -q` — so\n" +
-			"the distributions describe the QUERIED slice: `stats -q is:stale` is the\n" +
-			"shape of the stale board, `stats -q 'no:effort'` where the unestimated\n" +
-			"work sits.\n\n" +
-			"--since/--until window by the updated timestamp (a bare\n" +
-			"YYYY-MM-DD, or a full RFC3339 instant; a bare --until includes the whole\n" +
-			"day) AND add a `window` section reporting the FLOW inside those bounds:\n" +
-			"the ids created there and the ids closed there (counts are the lengths).\n" +
-			"Flow membership is decided by `created`/`closed` alone — a task closed in\n" +
-			"the window and touched after it still counts — and the scan unions the\n" +
-			"archive store, so an archive sweep cannot deflate `closed_ids`. That section\n" +
-			"answers \"what did this window create and close\" with ids, so a count\n" +
-			"claimed in prose is checked against `stats --all-repos --since <t0>`.",
-		Example: "  furrow stats               # this repo's board at a glance\n" +
-			"  furrow stats --all-repos --json  # whole-board counts + full label/repo vocab\n" +
-			"  furrow stats -q is:stale   # where the stale work sits\n" +
-			"  furrow stats --all-repos --since 2026-08-02 --json   # today's created/closed flow\n" +
-			"  furrow stats --lane inbox,backlog",
+		Short: "Count the tasks by lane, repo and label",
+		Long: "Count the tasks by lane, repo and label.\n" +
+			"\n" +
+			"  furrow stats\n" +
+			"  furrow stats --all-repos --json   # every label and repo in use\n" +
+			"  furrow stats -q 'is:stale is:open'   # where the stale work sits\n" +
+			"  furrow stats --all-repos --since 2026-08-02 --json   # what was closed since\n" +
+			"\n" +
+			readScope + "\n" +
+			"--json is one object; `furrow schema stats` has the keys.\n" +
+			"\n" +
+			"Count labels and repos here, not with a jq group_by over `ls --json`, which\n" +
+			"drops the tasks that have none. A task with two labels is in two rows, so the\n" +
+			"rows need not add up to `total`. `unlabeled` counts the tasks with no label, and\n" +
+			"`drafts` those with no repo, whatever the scope and -r.\n" +
+			"\n" +
+			"--since and --until also add `window`: the ids of the tasks created and of those\n" +
+			"closed between the two, archived ones too, whenever they were updated. A bare\n" +
+			"day is a UTC day, and --until includes all of it.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
@@ -905,7 +820,9 @@ func newStatsCmd() *cobra.Command {
 				return err
 			}
 			o.Lane = joinOrFilter(f.lane)
-			o.Query = joinQuery(queryStr)
+			if o.Query, err = app.JoinQueries(queryStr); err != nil {
+				return err
+			}
 			if err := f.window(cmd, &o); err != nil {
 				return err
 			}
@@ -920,16 +837,13 @@ func newStatsCmd() *cobra.Command {
 			if err := labelDidYouMean(cmd, a, o, s.Total+s.Drafts); err != nil {
 				return err
 			}
+			hintUnmatchedIDs(a, o)
 			return emitStats(s)
 		},
 	}
 	addFilterFlags(cmd, &f,
 		want("lane"), want("label"), want("repo"), want("epic"),
-		// stats' window MEANS more than ls's: besides filtering by updated it
-		// adds the created/closed flow section, which the canonical line
-		// cannot claim.
-		wantUsage("since", "window on/after this date (YYYY-MM-DD or RFC3339): filters by updated and adds the created/closed flow section"),
-		wantUsage("until", "window on/before this date (YYYY-MM-DD includes the whole day, or RFC3339): the flow window's other bound"))
+		want("since"), want("until"))
 	addQueryFlag(cmd, &queryStr)
 	return cmd
 }
@@ -943,71 +857,41 @@ func newSearchCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "search <term>",
-		Short: "Full-text search over every task's title, checklist, refs and body",
-		Long: "Search every task's text — its title, each checklist item, each ref, then\n" +
-			"its Markdown body — for a case-insensitive substring, in canonical order,\n" +
-			"honoring the same --lane/-l/-r scope and -n limit as `ls` (so a bare `search`\n" +
-			"stays within this repo's board; --all-repos searches the whole board). Epics are\n" +
-			"searched by `furrow epic search`. Each hit reports the first field that\n" +
-			"matched (title, checklist, refs or body) and a one-line snippet: a title,\n" +
-			"checklist item or ref whole, a body as an excerpt with the term in context;\n" +
-			"--json/--ndjson emit the full task plus matched_field and snippet, so an\n" +
-			"agent skips the `grep .furrow` dance. Without --all-matches, a title,\n" +
-			"checklist or ref hit never reads the body. Several words are one literal\n" +
-			"phrase. An empty result is healthy (exit 0), not a miss — the same\n" +
-			"contract as ls/next/revisit.\n\n" +
-			"--all-matches lists each hit's matches, not only the first: the\n" +
-			"title, each checklist item and each ref that holds the term, then each\n" +
-			"body line a match starts on, under the Markdown heading path in force\n" +
-			"there (`## Plan B › ### Measured`; a match on a heading line ends the path\n" +
-			"with that heading). The body's own title heading is left out of every\n" +
-			"path. When that heading reads `# <title>` and the title holds the term, a\n" +
-			"match on the heading line is not listed, because the title's match shows\n" +
-			"the same text; a match whose text runs on into the next line is still\n" +
-			"listed. A `#` line inside a code fence is not a heading. A hit prints its\n" +
-			"id and title, then its matches, under one `field › path` line for each run\n" +
-			"of matches that share both; --json/--ndjson add a matches array of {field,\n" +
-			"headings, snippet}, headings always an array. The body is read even for a\n" +
-			"title hit. -n still counts tasks, not matches.\n\n" +
-			"--regex reads the term as an RE2 pattern over the same fields, still\n" +
-			"case-insensitive unless the pattern clears it with (?-i): `\\bB\\b` finds B\n" +
-			"standing alone rather than inside BGM (\\b is ASCII — beside kana, kanji or a\n" +
-			"space is a boundary, beside a letter, digit or _ is not), and\n" +
-			"`2026-11-21|11/21` finds both spellings of a date in one read. `.` stops at\n" +
-			"a newline; (?m) makes ^ and $ line anchors. A pattern that matches the\n" +
-			"empty string would match every task and is exit 2, as an empty term is.\n\n" +
-			"-q ANDs a typed query onto the hits — the same language as `ls -q` — so\n" +
-			"`search sync -q 'is:open label:cli'` greps only the open cli-tagged tasks.\n" +
-			"(A bare `-q` free-text term IS this search without --regex: `ls -q foo`\n" +
-			"finds what `furrow search foo` finds. `-q` never takes a pattern; `search`\n" +
-			"remains the command that reports match field + snippet, and the term\n" +
-			"argument stays required.)\n\n" +
-			"--archived searches the sibling archive store INSTEAD of the hot board —\n" +
-			"the same meaning it has on ls/show, so digging up why something was done\n" +
-			"stops falling back to grepping .furrow/archive/bodies by hand. -q's graph\n" +
-			"refs then bind against the archive snapshot alone — the boundary\n" +
-			"`furrow ls --help` spells out under --archived.\n\n" +
-			"A search counts on stderr the hits it left in three places it did not\n" +
-			"read, one note per place, each over the whole board: the tasks the repo\n" +
-			"scope hid (a draft keeps its own note), the other task store (the\n" +
-			"archive, or under --archived the hot board) and the epics (`furrow epic\n" +
-			"search`). Each count keeps the read's other filters, but the epic count\n" +
-			"keeps only -l, and --lane, -e or -q, which ask about tasks, leave it out. An\n" +
-			"empty result with no note therefore means that, under the read's other\n" +
-			"filters, no task on the board, hot or archived, holds the term in a\n" +
-			"searched field, and that no epic does either unless --lane, -e or -q left the\n" +
-			"epics out. Neither `search` nor `epic search` reads an asset (a file `furrow\n" +
-			"attach` copied into .furrow/bodies/assets/), even a text file, and no\n" +
-			"note counts one.",
-		Example: "  furrow search teatest\n" +
-			"  furrow search \"single marshaller\" --json\n" +
-			"  furrow search sync --lane backlog -n5\n" +
-			"  furrow search sync -q 'is:open label:cli'   # only open cli-tagged hits\n" +
-			"  furrow search --regex '\\bB\\b'               # B standing alone, not inside BGM\n" +
-			"  furrow search --regex '2026-11-21|11/21'    # one date, two spellings\n" +
-			"  furrow search handover --all-matches       # each hit's matches, under their headings\n" +
-			"  furrow search attach --all-repos  # whole board, not just this repo\n" +
-			"  furrow search reslice --archived  # the retired tasks, not the hot board",
+		Short: "Search every task's title, checklist, refs and body",
+		Long: "Search the text of every task: its title, checklist items, refs and body.\n" +
+			"\n" +
+			"  furrow search teatest\n" +
+			"  furrow search \"single marshaller\" --json   # several words are one phrase\n" +
+			"  furrow search sync -q 'is:open label:cli'  # only among these tasks\n" +
+			"  furrow search handover --all-matches       # every match, under its headings\n" +
+			"  furrow search --regex '2026-11-21|11/21'   # either spelling\n" +
+			"  furrow search --regex '\\bB\\b'              # B alone, not the B of BGM\n" +
+			"  furrow search attach --all-repos           # the whole board\n" +
+			"  furrow search reslice --archived           # the archive INSTEAD of the board\n" +
+			"\n" +
+			readScope + "\n" +
+			"\n" +
+			readRows("search") + "\n" +
+			"\n" +
+			"The term is a substring in any letter case, and closed tasks are searched too.\n" +
+			"A hit shows its first match: `matched_field` (title, checklist, refs or body)\n" +
+			"and `snippet`, one line of the text.\n" +
+			"\n" +
+			"Stderr counts the hits that this read did not list: in other repos, in the\n" +
+			"archive (under --archived, on the board) and in the epics, which `furrow epic\n" +
+			"search` lists. No hit and no note means that nothing holds the term under your\n" +
+			"filters. Two things are not counted: epics under --lane, -e or -q, and the\n" +
+			"files that `furrow attach` copied, which no search reads.\n" +
+			"\n" +
+			"--all-matches lists every match, a body's under the headings it is below. In\n" +
+			"--json they are `matches`, an array of {field, headings, snippet}. When the\n" +
+			"body opens with the task's title as its heading, a match there is listed once,\n" +
+			"as the title's. -n still counts tasks.\n" +
+			"\n" +
+			"--regex reads the term as an RE2 pattern, in any letter case unless it says\n" +
+			"(?-i). \\b is ASCII: kana and kanji are not letters to it. `.` stops at a\n" +
+			"newline, and (?m) makes ^ and $ match at each line. A pattern that matches the\n" +
+			"empty string is exit 2.",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
@@ -1019,13 +903,16 @@ func newSearchCmd() *cobra.Command {
 				return err
 			}
 			o.Lane, o.Limit = joinOrFilter(f.lane), f.limit
-			o.Query = joinQuery(queryStr)
+			if o.Query, err = app.JoinQueries(queryStr); err != nil {
+				return err
+			}
 			o.Archived = f.archived
 			o.AllMatches = allMatches
 			// One run answers the read and every note's count, so they load
 			// each store once and read each body once (t-rc81). Resolving -r or
 			// -e before the run is a load of its own.
-			run, err := a.NewSearchRun(strings.Join(args, " "), regex)
+			term := strings.Join(args, " ")
+			run, err := a.NewSearchRun(term, regex)
 			if err != nil {
 				return err
 			}
@@ -1038,9 +925,9 @@ func newSearchCmd() *cobra.Command {
 			if err := labelDidYouMean(cmd, run, o, len(hits)); err != nil {
 				return err
 			}
-			// The same hidden-drafts disclosure as ls/next. Search has no --drafts
-			// flag, so the adapter re-runs the search drafts-only and the remedy
-			// names the escape hatch search does have (--all-repos).
+			hintUnmatchedIDs(run, o)
+			// The same hidden-drafts disclosure as ls/next, from a drafts-only run
+			// of the search.
 			hintHiddenDrafts(o, func(q app.QueryOpts) ([]core.Task, error) {
 				q.AllMatches = false // the hints count hits; matches are not read
 				hs, err := run.Tasks(q)
@@ -1052,15 +939,15 @@ func newSearchCmd() *cobra.Command {
 					ts[i] = hs[i].Task
 				}
 				return ts, nil
-			}, "furrow search ... --all-repos includes them")
+			}, searchLine(draftsLine(cmd, o, sameFilters(cmd, "search", searchRowFilters...), false), term))
 			total := uncappedCount(len(hits), f.limit, func() (int, error) {
 				u := o
 				u.Limit, u.AllMatches = 0, false
 				return run.Count(u)
 			})
-			hintSearchOutsideScope(run, o, total)
+			hintSearchOutsideScope(cmd, run, term, o, total)
 			hintCapped(len(hits), f.limit, "", total)
-			hintSearchOtherStores(others)
+			hintSearchOtherStores(cmd, term, others)
 			// A zero-match search is a valid clean result (exit 0), not a miss.
 			return emitSearch(hits, allMatches)
 		},

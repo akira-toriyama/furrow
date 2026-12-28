@@ -30,7 +30,7 @@ func TestAllReposIsTheOneSpellingOfTheWholeBoard(t *testing.T) {
 		}
 		for _, empty := range []string{"", " "} {
 			fe, _ := runErr(t, append(slices.Clone(c), "-r", empty)...)
-			if fe == nil || exitOf(fe) != 2 || !strings.Contains(fe.Msg, "-r was given an empty value") || !strings.Contains(fe.Msg, "--all-repos") {
+			if fe == nil || exitOf(fe) != 2 || !strings.Contains(fe.Msg, "--repo was given an empty value") || !strings.Contains(fe.Msg, "--all-repos") {
 				t.Errorf("%s -r %q: want exit 2 naming --all-repos, got %+v", name, empty, fe)
 			}
 		}
@@ -100,8 +100,8 @@ func TestAllReposReadsTheWholeBoard(t *testing.T) {
 func TestLs_CountsRowsOutsideTheScope(t *testing.T) {
 	elsewhereBoard(t)
 	const drafts = "note: 1 draft(s) hidden — " + lsDraftsRemedy + draftRepoRemedy + "\n"
-	outside := func(n, repo string) string {
-		return "note: " + n + " outside " + repo + " hidden — furrow ls ... --all-repos\n"
+	outside := func(n, repo, filters string) string {
+		return "note: " + n + " outside " + repo + " hidden — furrow ls " + filters + "--all-repos\n"
 	}
 	cases := []struct {
 		name   string
@@ -109,13 +109,13 @@ func TestLs_CountsRowsOutsideTheScope(t *testing.T) {
 		stdout string // a title the read lists; "" = none checked
 		stderr string
 	}{
-		{"scoped", []string{"ls"}, "otter demo", drafts + outside("3 task(s)", "me/demo")},
-		{"--tree prints the same notes", []string{"ls", "--tree"}, "otter demo", drafts + outside("3 task(s)", "me/demo")},
-		{"a zero that the scope made", []string{"ls", "-q", "other"}, "", outside("2 task(s)", "me/demo")},
-		{"-l rides along", []string{"ls", "-l", "river"}, "", outside("1 task(s)", "me/demo")},
-		{"-r hides the other repos as the scope does", []string{"ls", "-r", "me/other"}, "otter other two", drafts + outside("1 task(s)", "me/other")},
-		{"the counts come before the -n cap", []string{"ls", "-r", "me/other", "-n", "1"}, "", drafts + outside("1 task(s)", "me/other") + "note: showing 1 of 3 (-n)\n"},
-		{"--archived counts the archive", []string{"ls", "--archived"}, "otter retired from me/demo", outside("1 archived task(s)", "me/demo")},
+		{"scoped", []string{"ls"}, "otter demo", drafts + outside("3 task(s)", "me/demo", "")},
+		{"--tree prints the same notes", []string{"ls", "--tree"}, "otter demo", drafts + outside("3 task(s)", "me/demo", "")},
+		{"a zero that the scope made", []string{"ls", "-q", "other"}, "", outside("2 task(s)", "me/demo", "-q other ")},
+		{"-l rides along", []string{"ls", "-l", "river"}, "", outside("1 task(s)", "me/demo", "-l river ")},
+		{"-r hides the other repos as the scope does", []string{"ls", "-r", "me/other"}, "otter other two", drafts + outside("1 task(s)", "me/other", "")},
+		{"the counts come before the -n cap", []string{"ls", "-r", "me/other", "-n", "1"}, "", drafts + outside("1 task(s)", "me/other", "") + "note: showing 1 of 3 (-n)\n"},
+		{"--archived counts the archive", []string{"ls", "--archived"}, "otter retired from me/demo", outside("1 archived task(s)", "me/demo", "--archived ")},
 		{"nothing outside under the filter", []string{"ls", "-q", "demo"}, "otter demo", ""},
 		{"the drafts, as the note spells the read", []string{"ls", "-q", "is:draft", "--all-repos"}, "otter draft", ""},
 		{"is:draft under the scope is a zero the scope made", []string{"ls", "-q", "is:draft"}, "", drafts},

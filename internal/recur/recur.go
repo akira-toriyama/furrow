@@ -19,7 +19,9 @@ package recur
 import (
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -52,31 +54,228 @@ var weekdays = map[string]rrule.Weekday{
 
 var ordinals = map[string]int{"1st": 1, "2nd": 2, "3rd": 3, "4th": 4, "5th": 5, "last": -1}
 
-var everyRe = regexp.MustCompile(`^every ([0-9]+) (day|days|week|weeks|month|months|year|years)$`)
+// The sign is read so that `every -1 days` is refused as the interval it
+// names, as `INTERVAL=-1` is, not as an unknown spelling.
+var everyRe = regexp.MustCompile(`^every (-?[0-9]+) (day|days|week|weeks|month|months|year|years)$`)
 
-// countTermRe reads the COUNT term out of a raw RRULE line — the one place a
-// zero count survives, since the parsed option cannot hold one.
-var countTermRe = regexp.MustCompile(`(?:^|;)COUNT=([+-]?[0-9]+)(?:;|$)`)
+// rulePart is one NAME=value of a raw RRULE line.
+type rulePart struct{ name, value string }
 
-// namedCount is the count a raw line spells, and whether it spelled one at all.
-func namedCount(raw string) (int, bool) {
-	m := countTermRe.FindStringSubmatch(raw)
-	if m == nil {
-		return 0, false
+// ruleParts splits a raw line, typed or stored, the way the library does. Five
+// things a line says are gone from the option the library parses it into: that
+// a part was written twice (the last one wins), a COUNT=0, an INTERVAL=0 and
+// the 0 of a BYDAY=0FR (each is the option's "none"), and that an UNTIL was a
+// bare DATE. Both doors, Compile and build, read them here, so they cannot
+// disagree about a line.
+func ruleParts(line string) []rulePart {
+	line = strings.ToUpper(strings.TrimSpace(line))
+	line = line[strings.LastIndex(line, "\n")+1:] // a DTSTART may stand on a line of its own
+	var out []rulePart
+	for _, p := range strings.Split(strings.TrimPrefix(line, "RRULE:"), ";") {
+		name, value, _ := strings.Cut(p, "=")
+		out = append(out, rulePart{name, value})
 	}
-	n, err := strconv.Atoi(m[1])
-	if err != nil {
-		return 0, false
-	}
-	return n, true
+	return out
 }
 
-// storedRaw is a stored line in the spelling namedCount reads: trimmed and
-// stripped of its RRULE: prefix as the library strips them (whitespace around
-// the line otherwise hid the term), then upper-cased. build and Count both
-// read through it, so they cannot disagree about whether a line is counted.
-func storedRaw(line string) string {
-	return strings.ToUpper(strings.TrimPrefix(strings.TrimSpace(line), "RRULE:"))
+// repeatedPart names a part the line writes twice, which RFC 5545 §3.3.10
+// forbids.
+func repeatedPart(parts []rulePart) (string, bool) {
+	seen := make(map[string]bool, len(parts))
+	for _, p := range parts {
+		if seen[p.name] {
+			return p.name, true
+		}
+		seen[p.name] = true
+	}
+	return "", false
+}
+
+// partInt is the number a line gives COUNT or INTERVAL, and whether it gives
+// one at all.
+func partInt(parts []rulePart, name string) (int, bool) {
+	for _, p := range parts {
+		if p.name == name {
+			n, err := strconv.Atoi(p.value)
+			return n, err == nil
+		}
+	}
+	return 0, false
+}
+
+// numberFault says what is wrong with the number a COUNT or INTERVAL gives,
+// "" when nothing is. It is read before the library parses a line, which
+// refused a number past an int in Go's own words (`strconv.Atoi: parsing …:
+// value out of range`), and the same way whether the line was typed — in a raw
+// line or a short spelling — or stored, so one mistake reads as one sentence.
+func numberFault(name, value string) string {
+	most := math.MaxInt
+	if name == "INTERVAL" {
+		most = maxInterval
+	}
+	n, err := strconv.Atoi(value)
+	switch {
+	case errors.Is(err, strconv.ErrRange) && !strings.HasPrefix(value, "-"), err == nil && n > most:
+		return fmt.Sprintf("must be at most %d", most)
+	case err != nil || n < 1:
+		return "must be a positive whole number"
+	}
+	return ""
+}
+
+// numberLists are the parts a line gives a list of numbers, with what each
+// number may be: lo to hi and, where the part also counts from the end, -lo to
+// -hi. The bounds are the library's (rrule-go v1.8.2 rrule.go:263).
+var numberLists = map[string]struct {
+	lo, hi  int
+	fromEnd bool
+}{
+	"BYMONTH":    {1, 12, false},
+	"BYMONTHDAY": {1, 31, true},
+	"BYYEARDAY":  {1, 366, true},
+	"BYWEEKNO":   {1, 53, true},
+	"BYSETPOS":   {1, 366, true},
+	"BYEASTER":   {minEaster, maxEaster, false},
+}
+
+// listFault is numberFault for a part of numberLists: one sentence for a value
+// that is no list of numbers and for a number out of the part's bounds. A
+// BYEASTER out of them passes here, because refuseOutOfReach says why it is.
+func listFault(name, value string) string {
+	of := numberLists[name]
+	for _, s := range strings.Split(value, ",") {
+		n, err := strconv.Atoi(s)
+		if err == nil && (n >= of.lo && n <= of.hi || of.fromEnd && -n >= of.lo && -n <= of.hi || name == "BYEASTER") {
+			continue
+		}
+		bounds := fmt.Sprintf("from %d to %d", of.lo, of.hi)
+		if of.fromEnd {
+			bounds += fmt.Sprintf(" or from -%d to -%d", of.lo, of.hi)
+		}
+		return "must be a whole number " + bounds + ", or several with commas between them"
+	}
+	return ""
+}
+
+// weekdayCodes are the weekdays as a raw line spells them.
+var weekdayCodes = []string{"MO", "TU", "WE", "TH", "FR", "SA", "SU"}
+
+// weekdayFault is numberFault for a BYDAY, whose entries are weekdays that may
+// have a number before them. Which numbers have a day to count to depends on
+// the rest of the rule, so a number that can be read is refuseZeroWeekday's
+// and refuseOutOfReach's to judge.
+func weekdayFault(value string) string {
+	for _, s := range strings.Split(value, ",") {
+		if !readsAsWeekday(s) {
+			return fmt.Sprintf("must be a weekday (%s), alone or after a whole number from 1 to 53 or from -1 to -53 (2TU, -1FR), or several with commas between them", strings.Join(weekdayCodes, ", "))
+		}
+	}
+	return ""
+}
+
+// readsAsWeekday reports whether the library reads s as a weekday, with a number
+// before it or without.
+func readsAsWeekday(s string) bool {
+	number, day := "", s
+	if len(s) > 2 {
+		number, day = s[:len(s)-2], s[len(s)-2:]
+	}
+	_, err := strconv.Atoi(number)
+	return slices.Contains(weekdayCodes, day) && (number == "" || err == nil)
+}
+
+// weekStartFault is numberFault for a WKST, which is one weekday. A number
+// before it has no meaning there (RFC 5545 §3.3.10), and the library drops it:
+// such a line is taken, as it was, so a shard that holds one still expands.
+func weekStartFault(value string) string {
+	if readsAsWeekday(value) {
+		return ""
+	}
+	return fmt.Sprintf("must be a weekday (%s)", strings.Join(weekdayCodes, ", "))
+}
+
+// untilFault is numberFault for an UNTIL. The layouts are the library's, which
+// picks one by the length of the value (rrule-go v1.8.2 str.go:27); the one
+// with a clock and no Z is taken and not offered, because it reads as UTC and
+// does not say so.
+func untilFault(value string) string {
+	layout := rrule.DateTimeFormat
+	switch len(value) {
+	case len(rrule.DateFormat):
+		layout = rrule.DateFormat
+	case len(rrule.LocalDateTimeFormat):
+		layout = rrule.LocalDateTimeFormat
+	}
+	if _, err := time.Parse(layout, value); err != nil {
+		return "must be a date that exists, as YYYYMMDD (the whole day), or an instant in UTC, as YYYYMMDDTHHMMSSZ"
+	}
+	return ""
+}
+
+// refuseValues rejects the first part of a line whose value furrow cannot take,
+// before the library parses the line: it refuses a number or a date it cannot
+// read in Go's words. typed is the line as typed, which the refusal names; ""
+// for a stored line, whose refusal names it already.
+//
+// A BYHOUR, BYMINUTE or BYSECOND is refused whatever it says (subDailyParts), so
+// its value is not read: a refusal of the number would ask for another one.
+func refuseValues(parts []rulePart, typed string) error {
+	for _, p := range parts {
+		if subDailyParts[p.name] {
+			return fmt.Errorf("%s makes a rule fire more than once a day, which furrow does not support — it promises a date, not a time of day", p.name)
+		}
+		word, why := p.name, ""
+		switch _, list := numberLists[p.name]; {
+		case p.name == "COUNT" || p.name == "INTERVAL":
+			word, why = strings.ToLower(p.name), numberFault(p.name, p.value)
+		case p.name == "BYDAY":
+			why = weekdayFault(p.value)
+		case p.name == "WKST":
+			why = weekStartFault(p.value)
+		case p.name == "UNTIL":
+			why = untilFault(p.value)
+		case list:
+			why = listFault(p.name, p.value)
+		}
+		if why == "" {
+			continue
+		}
+		if typed == "" {
+			return fmt.Errorf("the %s %s", word, why)
+		}
+		return fmt.Errorf("the %s in %q %s", word, typed, why)
+	}
+	return nil
+}
+
+var zeroWeekdayRe = regexp.MustCompile(`(?:^|,)([+-]?0+[A-Z]{2})`)
+
+// refuseZeroWeekday rejects a weekday numbered 0, which RFC 5545 §3.3.10 has no
+// place for and the library reads as the weekday with no number.
+func refuseZeroWeekday(parts []rulePart) error {
+	for _, p := range parts {
+		if p.name != "BYDAY" {
+			continue
+		}
+		if m := zeroWeekdayRe.FindStringSubmatch(p.value); m != nil {
+			return fmt.Errorf("BYDAY=%s has the number 0, which no weekday has (RFC 5545 counts from +1, or back from -1) — drop the number (BYDAY=%s), or write the one you mean", m[1], m[1][len(m[1])-2:])
+		}
+	}
+	return nil
+}
+
+// untilIsDay reports an UNTIL that is a bare DATE. It names a DAY of the
+// board's calendar, as the short spelling's `until <date>` does; the library
+// reads it as that day's UTC midnight, which ends the series a day short, and
+// two days short west of UTC. An UNTIL with a clock is an instant, and is left
+// as the library reads it.
+func untilIsDay(parts []rulePart) bool {
+	for _, p := range parts {
+		if p.name == "UNTIL" {
+			return len(p.value) == len(rrule.DateFormat)
+		}
+	}
+	return false
 }
 
 // The two terminator introducers, matched case-insensitively on the ORIGINAL
@@ -90,12 +289,12 @@ var (
 //
 // Two forms are accepted, deliberately: a short spelling (Spellings) and a raw
 // RRULE line for anything the short grammar cannot say — except a DTSTART,
-// which is refused: the series start is the task's repeat_anchor. Either way the
+// which is refused: a series counts from the task's repeat_anchor. Either way the
 // result is re-rendered by the library, so what lands on disk is always a rule
 // the expander can read back.
 //
-// resolveDate resolves the `until <date>` suffix with furrow's own date rules;
-// it is only called when that suffix is present.
+// resolveDate resolves the `until <date>` suffix, and a raw line's bare-DATE
+// UNTIL, with furrow's own date rules; it is only called when one is present.
 func Compile(spec string, resolveDate func(string) (time.Time, error)) (string, error) {
 	spec = strings.TrimSpace(spec)
 	if spec == "" {
@@ -107,7 +306,7 @@ func Compile(spec string, resolveDate func(string) (time.Time, error)) (string, 
 		return "", err
 	}
 
-	opt, err := parseHead(head)
+	opt, err := parseHead(head, resolveDate)
 	if err != nil {
 		return "", err
 	}
@@ -133,7 +332,7 @@ func Compile(spec string, resolveDate func(string) (time.Time, error)) (string, 
 	// furrow promises DATES. A sub-daily rule is not just useless here — it is a
 	// denial of service: one close would expand millions of occurrences. FREQ is
 	// only half of it, since BYHOUR/BYMINUTE/BYSECOND multiply a DAILY rule into
-	// the same thing.
+	// the same thing: refuseValues has turned those away.
 	if err := refuseSubDaily(opt); err != nil {
 		return "", err
 	}
@@ -142,6 +341,9 @@ func Compile(spec string, resolveDate func(string) (time.Time, error)) (string, 
 	// accepting one would store a rule that silently disagrees with what was
 	// typed. Refusing keeps the promise the shard schema already publishes.
 	if err := refuseDtstart(opt); err != nil {
+		return "", err
+	}
+	if err := refuseOutOfReach(opt); err != nil {
 		return "", err
 	}
 	// Round-trip through the library: it both validates the combination and
@@ -157,19 +359,13 @@ func Compile(spec string, resolveDate func(string) (time.Time, error)) (string, 
 	return line, nil
 }
 
-// refuseSubDaily rejects everything that would make one rule fire more than once
-// a day, whichever spelling asks for it.
+// subDailyParts are the parts that make a DAILY rule fire more than once a day.
+var subDailyParts = map[string]bool{"BYHOUR": true, "BYMINUTE": true, "BYSECOND": true}
+
+// refuseSubDaily rejects a FREQ that makes a rule fire more than once a day.
 func refuseSubDaily(opt *rrule.ROption) error {
 	if opt.Freq > rrule.DAILY {
 		return fmt.Errorf("a recurrence finer than daily is not supported — furrow promises a date, not a time of day")
-	}
-	for _, f := range []struct {
-		name string
-		vals []int
-	}{{"BYHOUR", opt.Byhour}, {"BYMINUTE", opt.Byminute}, {"BYSECOND", opt.Bysecond}} {
-		if len(f.vals) > 0 {
-			return fmt.Errorf("%s makes a rule fire more than once a day, which furrow does not support — it promises a date, not a time of day", f.name)
-		}
 	}
 	return nil
 }
@@ -178,15 +374,100 @@ func refuseSubDaily(opt *rrule.ROption) error {
 // the `;`-list, or a leading `DTSTART:`/`DTSTART;TZID=…` line) — the parsed
 // ROption carries both the same way.
 //
-// furrow's series start is repeat_anchor, the first due, and nothing else: the
-// stored line is rendered without a DTSTART and the expander assigns the anchor
-// over whatever one was parsed. So a DTSTART can only ever be a value furrow
+// A series counts from repeat_anchor, the first occurrence's own date, and from
+// nothing else: the stored line is rendered without a DTSTART and the expander
+// assigns the anchor over whatever one was parsed. So a DTSTART can only ever be a value furrow
 // took and then ignored, which is the one outcome worse than a refusal.
 func refuseDtstart(opt *rrule.ROption) error {
 	if !opt.Dtstart.IsZero() {
-		return fmt.Errorf("a DTSTART is not accepted in a rule — the series starts at the task's due date, which furrow stores as its repeat_anchor; drop the DTSTART")
+		return fmt.Errorf("a DTSTART is not accepted in a rule — the series counts from the task's own date (its due, or its start when it has no due), which furrow stores as its repeat_anchor; drop the DTSTART")
 	}
 	return nil
+}
+
+// Easter falls on March 22 to April 25, so these are the offsets that stay
+// inside Easter's own year whichever day it is: January 1 at the earliest,
+// December 31 at the latest.
+const (
+	minEaster = -80
+	maxEaster = 250
+)
+
+// refuseOutOfReach rejects a number with no day to count to: one that counts past
+// its period (a weekday past the 5th of a month, a day from Easter that leaves
+// Easter's year), and a numbered weekday in a rule with no period to count it in.
+//
+// The library bounds neither of the first two (it holds every BYDAY number to
+// the year's 53, and a BYEASTER to nothing) and indexes its day tables with the
+// result unchecked (rrule-go v1.8.2 rrule.go:469, :472 and :485), so expanding
+// `FREQ=MONTHLY;BYDAY=+20FR` or `FREQ=YEARLY;BYEASTER=300` was a panic.
+//
+// A BYDAY number counts within a month under MONTHLY, and under YEARLY when a
+// BYMONTH narrows it (RFC 5545 §3.3.10); under YEARLY alone it counts within the
+// year, where a 20th Friday is a date like any other. The RFC allows it nowhere
+// else, and the library gives those rules another meaning in silence. Under
+// WEEKLY and DAILY it drops the number (rrule.go:212), so
+// `FREQ=WEEKLY;BYDAY=+20FR` was every Friday. Beside a BYWEEKNO it still counts
+// within the year or the month and keeps what falls in those weeks, so
+// `FREQ=YEARLY;BYWEEKNO=20;BYDAY=+20FR` skipped each year whose 20th Friday is in
+// week 19.
+func refuseOutOfReach(opt *rrule.ROption) error {
+	inMonth := countsInMonth(opt)
+	for _, w := range opt.Byweekday {
+		n, plain := w.N(), w.Nth(0)
+		switch {
+		case n == 0:
+		case opt.Freq > rrule.MONTHLY:
+			return fmt.Errorf("BYDAY=%s numbers a weekday, which has no effect under FREQ=%s (RFC 5545 counts one only within a month or a year) — drop the number (BYDAY=%s), or use FREQ=MONTHLY to count within the month", w, opt.Freq, plain)
+		case len(opt.Byweekno) > 0:
+			return fmt.Errorf("BYDAY=%s numbers a weekday beside a BYWEEKNO, and a week has only one of each weekday (RFC 5545 forbids the pair) — drop the number (BYDAY=%s), or drop the BYWEEKNO", w, plain)
+		case inMonth && (n > 5 || n < -5):
+			return fmt.Errorf("BYDAY=%s counts within a month, and no month has more than 5 of one weekday, so it has no occurrence — use +1 to +5, or -1 to -5", w)
+		}
+	}
+	for _, n := range opt.Byeaster {
+		if n < minEaster || n > maxEaster {
+			return fmt.Errorf("BYEASTER=%d can fall outside Easter's own year, where it has no occurrence — use %d to %d", n, minEaster, maxEaster)
+		}
+	}
+	return nil
+}
+
+// countsInMonth reports whether a BYDAY number counts within a month rather than
+// the year, under the two frequencies that count one at all.
+func countsInMonth(opt *rrule.ROption) bool {
+	return opt.Freq == rrule.MONTHLY || opt.Freq == rrule.YEARLY && len(opt.Bymonth) > 0
+}
+
+// everyWeekday is a BYDAY list as the library must be given it to land on ANY of
+// its entries, which is what RFC 5545 §3.3.10 means by one. The library files
+// the numbered and the un-numbered entries as two filters and lands only on a
+// day that passes both (rrule-go v1.8.2 rrule.go:596), so `MO,+1FR` never landed
+// and `FR,+1FR` was the first Friday alone. In a list that mixes them, each
+// un-numbered entry becomes every number its period has, and one filter is left:
+// `MO` is `+1MO` to `+5MO` in a month. A number the period lacks lands nowhere.
+//
+// It is for an expansion alone. The line on disk keeps the list as typed.
+func everyWeekday(opt *rrule.ROption) []rrule.Weekday {
+	numbered := func(w rrule.Weekday) bool { return w.N() != 0 }
+	if !slices.ContainsFunc(opt.Byweekday, numbered) {
+		return opt.Byweekday
+	}
+	most := 53
+	if countsInMonth(opt) {
+		most = 5
+	}
+	var out []rrule.Weekday
+	for _, w := range opt.Byweekday {
+		if numbered(w) {
+			out = append(out, w)
+			continue
+		}
+		for n := 1; n <= most; n++ {
+			out = append(out, w.Nth(n))
+		}
+	}
+	return out
 }
 
 // splitTerminator peels a trailing `until <date>` or `for <n> times` off the
@@ -228,17 +509,16 @@ func splitTerminator(spec string, resolveDate func(string) (time.Time, error)) (
 		if len(tail) != 2 || (tail[1] != "times" && tail[1] != "time") {
 			return "", time.Time{}, 0, fmt.Errorf("the count spelling is `for <n> times`")
 		}
-		n, cerr := strconv.Atoi(tail[0])
-		if cerr != nil || n < 1 {
-			return "", time.Time{}, 0, fmt.Errorf("`for %s times`: the count must be a positive whole number", tail[0])
+		if why := numberFault("COUNT", tail[0]); why != "" {
+			return "", time.Time{}, 0, fmt.Errorf("the count in %q %s", spec, why)
 		}
-		count = n
+		count, _ = strconv.Atoi(tail[0])
 		head = strings.TrimSpace(spec[:fi])
 	}
 	return head, until, count, nil
 }
 
-func parseHead(head string) (*rrule.ROption, error) {
+func parseHead(head string, resolveDate func(string) (time.Time, error)) (*rrule.ROption, error) {
 	typed := strings.TrimSpace(head)
 	h := strings.ToLower(typed)
 	if h == "" {
@@ -247,22 +527,7 @@ func parseHead(head string) (*rrule.ROption, error) {
 
 	// A raw RRULE line, for anything the short grammar cannot say.
 	if strings.Contains(h, "=") {
-		raw := strings.ToUpper(strings.TrimPrefix(head, "RRULE:"))
-		opt, err := rrule.StrToROption(raw)
-		if err != nil {
-			return nil, fmt.Errorf("not a usable RRULE line: %v", err)
-		}
-		// The COUNT term has to be read off the TEXT, because rrule.ROption
-		// spells "COUNT=0" and "no COUNT at all" with the same zero value. Left
-		// to the struct, a zero passes the terminator checks below (they read the
-		// same zero as "no terminator"), RRuleString() drops the term on the way
-		// to disk, and the operator's bounded rule is stored — at exit 0 — as an
-		// endless one. `daily for 0 times` is refused; this is the same mistake
-		// in the other spelling.
-		if n, ok := namedCount(raw); ok && n < 1 {
-			return nil, fmt.Errorf("a count must be a positive whole number, got %d", n)
-		}
-		return opt, nil
+		return parseRaw(typed, resolveDate)
 	}
 
 	// `on <...>` tail, shared by the weekly and monthly forms.
@@ -298,6 +563,41 @@ func parseHead(head string) (*rrule.ROption, error) {
 	return opt, nil
 }
 
+// parseRaw reads a typed RRULE line. Every refusal here is of a line the
+// library accepts and rewrites (ruleParts): RRuleString() would put a rule on
+// disk that nobody typed, at exit 0. A `COUNT=2;COUNT=0` and a lone `COUNT=0`
+// were both stored as a series with no end. An INTERVAL past maxInterval is
+// refused here too, in the short spelling's words: it went on to the
+// expansion, which called the rule just typed a stored one.
+func parseRaw(typed string, resolveDate func(string) (time.Time, error)) (*rrule.ROption, error) {
+	parts := ruleParts(typed)
+	if name, ok := repeatedPart(parts); ok {
+		return nil, fmt.Errorf("%s is written twice in %q; a rule takes each part once (RFC 5545)", name, typed)
+	}
+	if err := refuseValues(parts, typed); err != nil {
+		return nil, err
+	}
+	opt, err := parseLine(typed)
+	if err != nil {
+		return nil, fmt.Errorf("not a usable RRULE line: %v", err)
+	}
+	if err := refuseZeroWeekday(parts); err != nil {
+		return nil, err
+	}
+	if untilIsDay(parts) {
+		if resolveDate == nil {
+			return nil, fmt.Errorf("an UNTIL that is a bare date is not accepted here")
+		}
+		day := opt.Until.Format(time.DateOnly)
+		until, err := resolveDate(day)
+		if err != nil {
+			return nil, fmt.Errorf("the UNTIL %s: %v", day, err)
+		}
+		opt.Until = until.UTC()
+	}
+	return opt, nil
+}
+
 func parseFreq(h, typed string) (rrule.Frequency, int, error) {
 	switch h {
 	case "daily":
@@ -313,13 +613,10 @@ func parseFreq(h, typed string) (rrule.Frequency, int, error) {
 	if m == nil {
 		return 0, 0, fmt.Errorf("unknown recurrence spelling %q; expected one of: %s (or a raw RRULE line)", typed, strings.Join(Spellings, ", "))
 	}
-	n, err := strconv.Atoi(m[1])
-	if err != nil || n < 1 {
-		return 0, 0, fmt.Errorf("the interval in %q must be a positive whole number", typed)
+	if why := numberFault("INTERVAL", m[1]); why != "" {
+		return 0, 0, fmt.Errorf("the interval in %q %s", typed, why)
 	}
-	if n > maxInterval {
-		return 0, 0, fmt.Errorf("the interval in %q must be at most %d", typed, maxInterval)
-	}
+	n, _ := strconv.Atoi(m[1])
 	switch strings.TrimSuffix(m[2], "s") {
 	case "day":
 		return rrule.DAILY, n, nil
@@ -406,7 +703,8 @@ func applyMonthlyOn(opt *rrule.ROption, on string) error {
 }
 
 // Next returns the first occurrence strictly after `after`, expanding the rule
-// from `anchor` in the calendar loc.
+// from `anchor` in the calendar loc. edge says which of a task's dates the
+// series counts from (Edge), as it does for every expansion below.
 //
 // ok=false means the series is over — an UNTIL that has passed, a COUNT spent,
 // or a rule that can never match again. That is the case the library reports
@@ -418,9 +716,9 @@ func applyMonthlyOn(opt *rrule.ROption, on string) error {
 // hour. loc is the calendar that clock is read in, and it is a parameter rather
 // than the zone `anchor` happens to carry: the answer must not depend on whether
 // a caller remembered to hand the stored (UTC) anchor over in board time.
-func Next(line string, anchor, after time.Time, loc *time.Location) (time.Time, bool, error) {
+func Next(line string, anchor time.Time, edge Edge, after time.Time, loc *time.Location) (time.Time, bool, error) {
 	loc = calendar(loc)
-	r, err := build(line, anchor, loc)
+	r, err := build(line, anchor, edge, loc)
 	if err != nil {
 		return time.Time{}, false, err
 	}
@@ -443,10 +741,11 @@ func Next(line string, anchor, after time.Time, loc *time.Location) (time.Time, 
 	// So the walk starts one reach early, and a point is handed out only when
 	// its reading is later than `after` both as an instant and as a wall clock.
 	// A point a gap moved later passes both tests. The wall clock is for the hour
-	// a zone repeats: its two passes are one occurrence (see naked), and an east
-	// zone reads that occurrence at its SECOND pass, so with the instant alone a
-	// close at the first pass — the due it settles, London's 01:30 BST — saw the
-	// occurrence still ahead and handed it back as 01:30 GMT. The first point
+	// a zone repeats: its two passes are one occurrence (see naked), and an end
+	// of day is read at its SECOND pass (Wall), so with the instant alone a close
+	// at the first pass — a due stored there before t-bc99 — saw the occurrence
+	// still ahead and handed it back an hour later. Before Wall read a timed
+	// clock at its first pass everywhere, London's 01:30 did the same. The first point
 	// that qualifies is the earliest: a rule fires at most once a day at the
 	// anchor's clock (sub-daily rules are refused), and zoned moves a point by
 	// at most one gap.
@@ -468,9 +767,9 @@ func Next(line string, anchor, after time.Time, loc *time.Location) (time.Time, 
 // It is what makes a late close honest: closing a monthly task two months after
 // its due skips two occurrences, and `furrow done` says so rather than quietly
 // pretending the series never lapsed.
-func CountBetween(line string, anchor, lo, hi time.Time, loc *time.Location) (int, error) {
+func CountBetween(line string, anchor time.Time, edge Edge, lo, hi time.Time, loc *time.Location) (int, error) {
 	loc = calendar(loc)
-	r, err := build(line, anchor, loc)
+	r, err := build(line, anchor, edge, loc)
 	if err != nil {
 		return 0, err
 	}
@@ -509,8 +808,8 @@ var ErrNothingLeft = errors.New("that rule has no occurrence after the first one
 // that parses, is accepted, and then produces NOTHING is the worst of both — the
 // shard says the task recurs and the first close ends the series without anyone
 // having asked for that.
-func Bindable(line string, anchor time.Time, loc *time.Location) error {
-	_, ok, err := Next(line, anchor, anchor, loc)
+func Bindable(line string, anchor time.Time, edge Edge, loc *time.Location) error {
+	_, ok, err := Next(line, anchor, edge, anchor, loc)
 	if err != nil {
 		return err
 	}
@@ -523,11 +822,10 @@ func Bindable(line string, anchor time.Time, loc *time.Location) error {
 // Valid reports whether a stored rule can be expanded at all: everything build
 // refuses, which is a line that stopped parsing (a hand-edited shard, or one
 // written by a furrow that knows a spelling this one does not) or that the
-// library cannot use, and the four shapes the bind door turns away. `furrow
-// lint` uses it to name, before anyone closes it, the task every close path
-// refuses.
-func Valid(line string, anchor time.Time, loc *time.Location) error {
-	_, err := build(line, anchor, loc)
+// library cannot use, and the shapes the bind door turns away. `furrow lint`
+// uses it to name, before anyone closes it, the task every close path refuses.
+func Valid(line string, anchor time.Time, edge Edge, loc *time.Location) error {
+	_, err := build(line, anchor, edge, loc)
 	return err
 }
 
@@ -539,50 +837,73 @@ func Valid(line string, anchor time.Time, loc *time.Location) error {
 // wider than any series worth a board.
 const maxInterval = 10000
 
-func parseStored(line string) (*rrule.ROption, error) {
-	opt, err := rrule.StrToROption(line)
+// parseLine is the library's parse of a raw line, typed or stored, in any case:
+// the library reads only capitals, and ruleParts reads a line in capitals. The
+// typed door always upper-cased one, the stored door did not, so `add` stored
+// `freq=daily;count=2` as FREQ=DAILY;COUNT=2 while the same line written into a
+// shard was refused by lint and every close (t-ha50).
+func parseLine(line string) (*rrule.ROption, error) {
+	return rrule.StrToROption(strings.ToUpper(line))
+}
+
+// parseStored reads a line off a shard. Compile stores every UNTIL as an
+// instant; one a shard was hand-edited to hold as a bare DATE is read as typed,
+// a day of loc, so binding the line again cannot move the end of the series.
+func parseStored(line string, loc *time.Location) (*rrule.ROption, error) {
+	opt, err := parseLine(line)
 	if err != nil {
 		return nil, fmt.Errorf("stored recurrence rule %q does not parse: %v", line, err)
+	}
+	if untilIsDay(ruleParts(line)) {
+		y, mo, d := opt.Until.Date()
+		opt.Until = Wall(y, mo, d, 23, 59, 59, 0, loc).UTC()
 	}
 	return opt, nil
 }
 
 // build is the one door every expansion of a STORED rule passes, so it refuses
-// the four shapes the bind door (Compile, then Bindable) turns away: a
-// sub-daily rule, a DTSTART, an INTERVAL past maxInterval and a COUNT below
-// one.
+// the shapes the bind door (Compile, then Bindable) turns away: a sub-daily
+// rule, a DTSTART, a number with no day to count to, a part written twice, an
+// INTERVAL below one or past maxInterval, a COUNT below one, and a weekday
+// numbered 0.
 // A shard can carry any of them without passing that door — a hand-edit, a
 // merge, another furrow version (v6 capped no INTERVAL) — and a close that
 // expanded one anyway handed the rule on to a new occurrence: a sub-daily one
 // after one hour, a SECONDLY one after counting millions of skipped
 // occurrences (t-4qy8).
-func build(line string, anchor time.Time, loc *time.Location) (*rrule.RRule, error) {
+func build(line string, anchor time.Time, edge Edge, loc *time.Location) (series, error) {
 	loc = calendar(loc)
-	opt, err := parseStored(line)
+	// The parts first: the library refuses a value it cannot read in Go's words.
+	parts := ruleParts(line)
+	if name, ok := repeatedPart(parts); ok {
+		return series{}, fmt.Errorf("stored recurrence rule %q: %s is written twice; a rule takes each part once (RFC 5545)", line, name)
+	}
+	if err := refuseValues(parts, ""); err != nil {
+		return series{}, fmt.Errorf("stored recurrence rule %q: %v", line, err)
+	}
+	opt, err := parseStored(line, loc)
 	if err != nil {
-		return nil, err
+		return series{}, err
 	}
 	// The refusals read the PARSED LINE, before the anchor is assigned over
 	// Dtstart below — a DTSTART check after it would refuse every rule.
 	if err := refuseSubDaily(opt); err != nil {
-		return nil, fmt.Errorf("stored recurrence rule %q: %v", line, err)
+		return series{}, fmt.Errorf("stored recurrence rule %q: %v", line, err)
 	}
 	if err := refuseDtstart(opt); err != nil {
-		return nil, fmt.Errorf("stored recurrence rule %q: %v", line, err)
+		return series{}, fmt.Errorf("stored recurrence rule %q: %v", line, err)
 	}
-	if opt.Interval > maxInterval {
-		return nil, fmt.Errorf("stored recurrence rule %q: the interval must be at most %d", line, maxInterval)
+	if err := refuseOutOfReach(opt); err != nil {
+		return series{}, fmt.Errorf("stored recurrence rule %q: %v", line, err)
 	}
-	// A COUNT=0 term is invisible on the parsed option (the zero means "no
-	// COUNT"); Compile reads it off the text, and so must the stored-line check.
-	if n, ok := namedCount(storedRaw(line)); ok && n < 1 {
-		return nil, fmt.Errorf("stored recurrence rule %q: a count must be a positive whole number, got %d", line, n)
+	if err := refuseZeroWeekday(parts); err != nil {
+		return series{}, fmt.Errorf("stored recurrence rule %q: %v", line, err)
 	}
-	// The anchor IS the series start: a DTSTART the line carries is overwritten,
-	// never honoured, which is why Compile and the refusal above turn one away.
-	// It enters the library in the gap-free frame, so every occurrence comes back
-	// in that frame too.
-	opt.Dtstart = anchorFrame(anchor, loc)
+	// The anchor is what the series counts from: a DTSTART the line carries is
+	// overwritten, never honoured, which is why Compile and the refusal above
+	// turn one away. It enters the library in the gap-free frame, so every
+	// occurrence comes back in that frame too.
+	opt.Dtstart = anchorFrame(anchor, edge, loc)
 	if !opt.Until.IsZero() {
 		// UNTIL is stored as a true instant and the library compares it against
 		// the occurrences it builds, so it is read in the same frame as they are —
@@ -592,15 +913,102 @@ func build(line string, anchor time.Time, loc *time.Location) (*rrule.RRule, err
 		// second its clock (22:59:59 on America/Nuuk's 2027-03-27) is below the
 		// frame's 23:59:59 that day's occurrence is built at — read naked, the
 		// series ended a day short, and one bound the day before was refused as
-		// having nothing left. The line on disk is untouched: it is rendered
-		// from OrigOptions in Compile, never from a built rule.
-		opt.Until = anchorFrame(opt.Until, loc)
+		// having nothing left. DayEnds whatever the series counts from: an until
+		// is a last day, and a series of start dates has that day's occurrence at
+		// its first instant, inside it. The line on disk is untouched: it is
+		// rendered from OrigOptions in Compile, never from a built rule.
+		opt.Until = anchorFrame(opt.Until, DayEnds, loc)
+	}
+	opt.Byweekday = everyWeekday(opt)
+	from, err := widenFirstWeek(opt)
+	if err != nil {
+		return series{}, fmt.Errorf("stored recurrence rule %q is not usable: %v", line, err)
 	}
 	r, err := rrule.NewRRule(*opt)
 	if err != nil {
-		return nil, fmt.Errorf("stored recurrence rule %q is not usable: %v", line, err)
+		return series{}, fmt.Errorf("stored recurrence rule %q is not usable: %v", line, err)
 	}
-	return r, nil
+	return series{r, from}, nil
+}
+
+// series is a stored rule as build hands it out: the library's rule, and the
+// first point it may yield. from is zero unless widenFirstWeek moved the
+// rule's DTSTART back; the points before it are the widened days', and no
+// occurrence of the series. Only the two walks the expansions use are offered,
+// so none can read the rule past from.
+type series struct {
+	r    *rrule.RRule
+	from time.Time
+}
+
+// After is the library's After, from from on.
+func (s series) After(t time.Time, inc bool) time.Time {
+	if t.Before(s.from) {
+		t, inc = s.from, true
+	}
+	return s.r.After(t, inc)
+}
+
+// Iterator is the library's Iterator, from from on.
+func (s series) Iterator() rrule.Next {
+	next := s.r.Iterator()
+	return func() (time.Time, bool) {
+		for {
+			t, ok := next()
+			if !ok || !t.Before(s.from) {
+				return t, ok
+			}
+		}
+	}
+}
+
+// widenFirstWeek starts a WEEKLY rule with a BYSETPOS on the first day of its
+// anchor's week, and returns the anchor: the first point the series may yield.
+// It returns zero, and changes nothing, for any other rule.
+//
+// BYSETPOS picks from the set one period of the rule holds, and the period of
+// a WEEKLY rule is a week from its WKST (RFC 5545 §3.3.10). The library builds
+// the first week from DTSTART on instead (rrule-go v1.8.2 rrule.go:501, after
+// python-dateutil), so `FREQ=WEEKLY;BYDAY=MO,WE,FR;BYSETPOS=1,-1` anchored on
+// Tuesday 2028-02-29 handed out Wednesday 03-01 as that week's first: the
+// week's first is Monday 02-28, before the anchor, and its last Friday 03-03.
+// MONTHLY and YEARLY build their whole period, and DAILY's is one day.
+//
+// A rule that names no day takes its DTSTART's weekday (RFC 5545 §3.3.10; the
+// library's NewRRule does), so that day is written out before DTSTART moves: a
+// `FREQ=WEEKLY;BYSETPOS=1` anchored on a Wednesday is every Wednesday, and
+// with the widened DTSTART alone it became every Monday.
+//
+// A COUNT counts from the anchor (Count), so it grows by the points the
+// widened days hold.
+func widenFirstWeek(opt *rrule.ROption) (time.Time, error) {
+	if opt.Freq != rrule.WEEKLY || len(opt.Bysetpos) == 0 {
+		return time.Time{}, nil
+	}
+	from := opt.Dtstart
+	day := (int(from.Weekday()) + 6) % 7 // the library's MO is 0
+	back := (day - opt.Wkst.Day() + 7) % 7
+	if back == 0 {
+		return time.Time{}, nil
+	}
+	if len(opt.Byweekday) == 0 && len(opt.Bymonthday) == 0 && len(opt.Byyearday) == 0 &&
+		len(opt.Byweekno) == 0 && len(opt.Byeaster) == 0 {
+		opt.Byweekday = []rrule.Weekday{[]rrule.Weekday{rrule.MO, rrule.TU, rrule.WE, rrule.TH, rrule.FR, rrule.SA, rrule.SU}[day]}
+	}
+	opt.Dtstart = from.AddDate(0, 0, -back)
+	if opt.Count > 0 {
+		lead := *opt
+		lead.Count = 0
+		r, err := rrule.NewRRule(lead)
+		if err != nil {
+			return time.Time{}, err
+		}
+		next := r.Iterator()
+		for t, ok := next(); ok && t.Before(from); t, ok = next() {
+			opt.Count++
+		}
+	}
+	return from, nil
 }
 
 // naked carries a wall clock across the library boundary, as if it were UTC.
@@ -632,22 +1040,27 @@ func naked(t time.Time, loc *time.Location) time.Time {
 // A wall clock the zone SKIPS has no instant of its own, and Wall's two rules
 // say where its lattice point comes back: a timed clock the gap's width LATER,
 // at a clock the rule never named; 23:59:59, the end of day a bare-date series
-// sits on, EARLIER, on the last second that day has.
+// sits on, EARLIER, on the last second that day has. The 00:00:00 a series of
+// bare start dates sits on is a timed clock here, and later is right for it:
+// where the gap opens at midnight, that is the day's first instant.
 func zoned(t time.Time, loc *time.Location) time.Time {
 	y, mo, d := t.Date()
 	h, mi, s := t.Clock()
 	return Wall(y, mo, d, h, mi, s, 0, loc)
 }
 
-// Wall is time.Date for a wall clock the calendar may not have. A clock loc has
-// is time.Date's own answer untouched, the hour a zone REPEATS included — which
-// of its two passes that is stays time.Date's choice. A clock loc SKIPS is read
-// by one of two rules, the same in every zone. A nil loc is UTC (calendar).
+// Wall is time.Date for a wall clock the calendar may not have, or have twice. A
+// timed clock loc has once is time.Date's own answer untouched. A clock loc
+// SKIPS or REPEATS, and the end of a day, are read by the rules below, the same
+// in every zone. A nil loc is UTC (calendar).
 //
-//   - A timed clock lands the gap's width LATER, never earlier:
+//   - A timed clock the zone skips lands the gap's width LATER, never earlier:
 //     America/New_York's 02:30 on a spring-forward day is 03:30 EDT,
 //     Europe/London's 01:30 is 02:30 BST, America/Santiago's 00:30 is 01:30,
 //     America/Nuuk's 23:30 is 00:30 the next morning.
+//   - A timed clock the zone repeats is its FIRST pass: America/New_York's
+//     01:30 on a fall-back night is 01:30 EDT, Europe/London's 01:30 is
+//     01:30 BST.
 //   - 23:59:59 is not a time but the END OF A DAY — what a bare date binds
 //     (app's parseDueAt) and the lattice a bare-date series sits on — and it
 //     keeps its day: the last second of it the zone has. America/Nuuk and
@@ -656,15 +1069,24 @@ func zoned(t time.Time, loc *time.Location) time.Time {
 //     chore out on a Sunday (t-1x3s A) and puts two points of a daily series
 //     on one calendar day, where a close that settles the day takes both. A
 //     day the zone skips whole (Pacific/Apia's 2011-12-30) has no second to
-//     keep and reads later, as a timed clock does.
+//     keep and reads later, as a timed clock does. Where the zone shows
+//     23:59:59 TWICE (America/Santiago falls back from midnight to 23:00), the
+//     day ends at the second pass: time.Date names the first one west of UTC,
+//     and a due bound there was overdue for the day's whole last hour (t-bc99).
 //
-// time.Date cannot be left to either. It promises an instant "correct in one
-// of the two zones involved in the transition" and not which, and the side it
-// takes follows the zone's offset: from UTC east it reads a skipped clock
+// time.Date cannot be left to any of them. It promises an instant "correct in
+// one of the two zones involved in the transition" and not which, and the side
+// it takes follows the zone's offset: from UTC east it reads a skipped clock
 // under the offset in force BEFORE the gap, which shows the gap's width later,
 // and west of UTC under the one after it, which shows it EARLIER. A daily 02:30
 // moved an hour back in New York where a daily 01:30 moved an hour on in
-// London (t-qfbx).
+// London (t-qfbx). A repeated clock it reads at the first pass west of UTC and
+// at the second east of it, so a typed `--due 2027-11-07T01:30` was 01:30 EDT
+// on a New York board and the same night's 01:30 on a London one was GMT.
+//
+// For the repeated clock, RFC 5545 §3.3.5: a local time that "occurs more than
+// once ... refers to the first occurrence". The end of a day is not a clock
+// typed for its own sake, and stays at the last second the day has.
 //
 // For "later", RFC 5545 answers twice. §3.3.10: recurrence instances with a
 // "nonexistent local time ... MUST be ignored and MUST NOT be counted as part
@@ -690,14 +1112,19 @@ func Wall(year int, month time.Month, day, hour, minute, sec, nsec int, loc *tim
 	shown := got.Add(time.Duration(off) * time.Second)
 	asked := time.Date(year, month, day, hour, minute, sec, nsec, time.UTC)
 	short := asked.Sub(shown)
+	h, m, s := asked.Clock()
+	dayEnds := h == 23 && m == 59 && s == 59
 	if short == 0 {
-		return got
+		if dayEnds {
+			return lastPass(got)
+		}
+		return firstPass(got)
 	}
 	later := got
 	if short > 0 {
 		later = got.Add(short)
 	}
-	if h, m, s := asked.Clock(); h != 23 || m != 59 || s != 59 {
+	if !dayEnds {
 		return later
 	}
 	// later sits under the offset the gap opened, which took force at the
@@ -712,6 +1139,38 @@ func Wall(year int, month time.Month, day, hour, minute, sec, nsec int, loc *tim
 	return last.Add(time.Duration(asked.Nanosecond()))
 }
 
+// firstPass is the first instant that shows t's wall clock: the first pass when
+// t is the second one of an hour its zone repeats, t itself otherwise.
+func firstPass(t time.Time) time.Time {
+	start, _ := t.ZoneBounds()
+	if start.IsZero() {
+		return t
+	}
+	_, before := start.Add(-time.Second).Zone()
+	_, after := t.Zone()
+	again := t.Add(-time.Duration(before-after) * time.Second)
+	if before <= after || !again.Before(start) {
+		return t
+	}
+	return again
+}
+
+// lastPass is the last instant that shows t's wall clock: the second pass when t
+// is the first one of an hour its zone repeats, t itself otherwise.
+func lastPass(t time.Time) time.Time {
+	_, change := t.ZoneBounds()
+	if change.IsZero() {
+		return t
+	}
+	_, before := t.Zone()
+	_, after := change.Zone()
+	again := t.Add(time.Duration(before-after) * time.Second)
+	if after >= before || again.Before(change) {
+		return t
+	}
+	return again
+}
+
 // DayEnd reports whether t is the END of its calendar day in loc: the instant a
 // bare date binds, Wall of that day's 23:59:59, read at the whole second. It is
 // how a bare date is told from a timed one, and the clock alone does not say.
@@ -722,11 +1181,12 @@ func Wall(year int, month time.Month, day, hour, minute, sec, nsec int, loc *tim
 //
 // Wall's instant alone does not say either. On the day a zone REPEATS its last
 // hour (America/Santiago's 2026-04-04 runs 23:00 twice) two instants show
-// 23:59:59 and Wall names one of them, time.Date's choice. Both end that day —
-// the two passes of a repeated hour are one occurrence (naked) — so a clock of
-// 23:59:59 is an end of day at either pass, and Wall is asked only about the
-// clocks that are not: held to its instant, a due written at the other pass
-// (`--due 2026-04-04T23:59:59-04:00`) ran as a timed series.
+// 23:59:59 and Wall names the second. Both end that day — the two passes of a
+// repeated hour are one occurrence (naked) — so a clock of 23:59:59 is an end of
+// day at either pass, and Wall is asked only about the clocks that are not: held
+// to its instant, a due written at the other pass
+// (`--due 2026-04-04T23:59:59-03:00`, or a bare date stored before Wall named
+// the second) would run as a timed series.
 func DayEnd(t time.Time, loc *time.Location) bool {
 	loc = calendar(loc)
 	w := t.In(loc)
@@ -737,18 +1197,67 @@ func DayEnd(t time.Time, loc *time.Location) bool {
 	return t.Truncate(time.Second).Equal(Wall(y, mo, d, 23, 59, 59, 0, loc))
 }
 
-// anchorFrame is the anchor in the frame: naked, except that a bare date's end
-// of day (DayEnd) is the frame's 23:59:59 whatever clock the zone left that
-// day. A series bound on the day its last second is skipped then sits on the
-// lattice of one bound the day before, not on a 22:59:59 of its own. build
-// reads a rule's UNTIL through it too, so a bare `until <day>` is the frame
-// point that day's own occurrence is built at.
-func anchorFrame(anchor time.Time, loc *time.Location) time.Time {
-	if !DayEnd(anchor, loc) {
+// DayStart reports whether t is the START of its calendar day in loc: the
+// instant a bare start date binds, Wall of that day's 00:00:00, read at the
+// whole second. It is DayEnd's twin, and the clock alone does not say here
+// either: on the day a zone skips its own midnight (America/Santiago's
+// 2026-09-06 begins at 01:00) the day starts at a later clock. A clock of
+// 00:00:00 starts its day at either pass of a repeated hour, as 23:59:59 ends
+// one.
+func DayStart(t time.Time, loc *time.Location) bool {
+	loc = calendar(loc)
+	w := t.In(loc)
+	if h, m, s := w.Clock(); h == 0 && m == 0 && s == 0 {
+		return true
+	}
+	y, mo, d := w.Date()
+	return t.Truncate(time.Second).Equal(Wall(y, mo, d, 0, 0, 0, 0, loc))
+}
+
+// Edge is the end of a calendar day a series' bare dates sit on, which follows
+// from the date the series counts from: a deadline given as a bare date is the
+// END of that day, a start date given as one is its first instant. The caller
+// passes it, because an anchor alone does not say: a timed due may stand at
+// 00:00, and a timed start at 23:59:59.
+type Edge int
+
+const (
+	DayEnds   Edge = iota // counted from a due: a bare date is DayEnd
+	DayStarts             // counted from a start: a bare date is DayStart
+)
+
+// Bare reports whether t is a bare date of a series counted on this edge: the
+// test that tells a series promising DAYS from one promising instants.
+func (e Edge) Bare(t time.Time, loc *time.Location) bool {
+	if e == DayStarts {
+		return DayStart(t, loc)
+	}
+	return DayEnd(t, loc)
+}
+
+// Clock is the wall clock a bare date of this edge is asked for: Wall of it is
+// the instant the date binds, on a day whose zone skips that clock too.
+func (e Edge) Clock() (hour, minute, sec int) {
+	if e == DayStarts {
+		return 0, 0, 0
+	}
+	return 23, 59, 59
+}
+
+// anchorFrame is the anchor in the frame: naked, except that a bare date
+// (Edge.Bare) is the frame's 23:59:59 or 00:00:00 of its day, whatever clock
+// the zone left that day. A series bound on the day its last second is skipped
+// then sits on the lattice of one bound the day before, not on a 22:59:59 of
+// its own, and one bound on a day with no midnight not on a 01:00. build reads
+// a rule's UNTIL through it too, so a bare `until <day>` is the frame point
+// that day's own occurrence is built at.
+func anchorFrame(anchor time.Time, edge Edge, loc *time.Location) time.Time {
+	if !edge.Bare(anchor, loc) {
 		return naked(anchor, loc)
 	}
 	y, mo, d := anchor.In(loc).Date()
-	return time.Date(y, mo, d, 23, 59, 59, 0, time.UTC)
+	h, m, s := edge.Clock()
+	return time.Date(y, mo, d, h, m, s, 0, time.UTC)
 }
 
 // calendar is the zone an expansion is read in. A nil one is UTC, never the
@@ -773,20 +1282,23 @@ const (
 )
 
 // Skip is one rule's missing-day problem: the day it names, and the period that
-// day is missing from. A day-of-month skip sets Day and leaves Nth, Weekday and
-// Month zero; a weekday skip sets Nth (5 or -5) and Weekday, and Month when the
-// Period is Years. Nth is what tells the two apart: Weekday's zero is Sunday.
+// day is missing from. Exactly one of Day, YearDay, Week and Nth is set, and it
+// tells the four apart; each is negative when the rule counts from the end of
+// the period.
 type Skip struct {
-	Day     int
 	Period  Period
-	Nth     int
-	Weekday time.Weekday
-	Month   time.Month
+	Day     int          // of the month: 29 to 31
+	YearDay int          // of the year: 366
+	Week    int          // of the year: 53
+	Nth     int          // of one Weekday: the 5th of a month, the 53rd of a year
+	Weekday time.Weekday // with Nth; its zero is Sunday
+	Month   time.Month   // the month a 5th Weekday is missing from, when the Period is Years
 }
 
 // Skips reports whether a rule names a day that some periods do not have — a
-// day of the month past 28, or a ±5th weekday of the month — which RFC 5545
-// answers by SKIPPING the period instead of clamping into it. The caller says
+// day of the month past 28, a ±5th weekday of the month, or a day only some
+// years have (yearSkip), each counted from either end — which RFC 5545 answers
+// by SKIPPING the period instead of clamping into it. The caller says
 // so once, at bind time: the operator who typed `monthly on 31` usually meant
 // `monthly on last`, the one who typed `monthly on 5th fri` gets 4 or 5
 // occurrences a year, and the one who anchored a yearly rule on February 29
@@ -798,6 +1310,11 @@ type Skip struct {
 // on February 29 and skips years like any other leap-day rule. A frequency test
 // would get both backwards.
 //
+// The answer is read off the shape too, not off an expansion: each shape has
+// its own remedy, and a calendar year is the wrong bin for a week number, whose
+// first Monday can fall in December. A shape whose skipped periods no one day
+// names stays silent.
+//
 // loc is the board's calendar, as for Next/Valid/OffLattice: the day a rule
 // lands on is a wall-clock fact, and an anchor handed over in UTC — how the
 // shard stores it — reads as the NEXT day east of Greenwich after 23:59:59,
@@ -805,51 +1322,200 @@ type Skip struct {
 // went silent. Skips used to be the one sibling that left the conversion to
 // its caller (t-ax4c).
 func Skips(line string, anchor time.Time, loc *time.Location) (Skip, bool) {
-	opt, err := rrule.StrToROption(line)
+	opt, err := parseLine(line)
 	if err != nil {
 		return Skip{}, false
 	}
 	anchor = anchor.In(calendar(loc))
-	day, ok := namedDay(opt, anchor)
-	if !ok {
-		return weekdaySkip(opt, anchor)
+	takeAnchorsDay(opt, anchor)
+	opt.Byweekday = dropCovered(opt.Byweekday)
+	if skip, ok := yearSkip(opt); ok {
+		return skip, true
 	}
-	var lacking, landing int
-	for _, m := range firingMonths(opt, anchor) {
-		if monthLacks(m, day) {
-			lacking++
-		} else {
-			landing++
+	if skip, ok := daySkip(opt, anchor); ok {
+		return skip, true
+	}
+	return weekdaySkip(opt, anchor)
+}
+
+// takeAnchorsDay writes out the day a rule that selects none takes from its
+// ANCHOR, as the library does when it expands one: `monthly` anchored on the
+// 31st skips exactly the months `monthly on 31` does while naming no day at
+// all. That is the spelling an operator reaches for first, so it is the one
+// that most needs the note. A YEARLY rule takes the anchor's month as well,
+// unless a BYMONTH names its own. Only a monthly or yearly period can miss a
+// day: a daily or weekly rule lands on whatever day comes next.
+func takeAnchorsDay(opt *rrule.ROption, anchor time.Time) {
+	if len(opt.Bymonthday) > 0 || len(opt.Byweekday) > 0 || len(opt.Byyearday) > 0 ||
+		len(opt.Byweekno) > 0 || len(opt.Byeaster) > 0 {
+		return
+	}
+	switch opt.Freq {
+	case rrule.YEARLY:
+		if len(opt.Bymonth) == 0 {
+			opt.Bymonth = []int{int(anchor.Month())}
 		}
-	}
-	switch {
-	case lacking == 0:
-		return Skip{}, false
-	case day == 29 && landing == 0:
-		// February is the only month this rule fires in, and February 29 is the
-		// only day of the month a whole YEAR can lack.
-		return Skip{Day: day, Period: Years}, true
-	default:
-		return Skip{Day: day, Period: Months}, true
+		opt.Bymonthday = []int{anchor.Day()}
+	case rrule.MONTHLY:
+		opt.Bymonthday = []int{anchor.Day()}
 	}
 }
 
-// weekdaySkip is Skips' answer for a rule that names no day past 28: a ±5th
-// weekday (fifthWeekday) always skips, the years when the rule fires in one
-// month of the year and the months otherwise.
-//
-// A YEARLY rule's months are its BYMONTH, not firingMonths: freqMonths narrows a
-// YEARLY rule without a BYMONTHDAY to the ANCHOR's month, which for `BYMONTH=1`
-// anchored in March is a month the rule never fires in.
+// dropCovered is a BYDAY list without the numbered entries whose weekday it also
+// holds un-numbered. They add no day (everyWeekday), so `FR,+1FR` skips what `FR`
+// does, and is read as the one weekday it names.
+func dropCovered(list []rrule.Weekday) []rrule.Weekday {
+	return slices.DeleteFunc(slices.Clone(list), func(w rrule.Weekday) bool {
+		return w.N() != 0 && slices.Contains(list, w.Nth(0))
+	})
+}
+
+// position is the BYSETPOS entry nearest an end of the set it picks from, and 0
+// for a rule without one. The entry nearest an end needs the fewest days, so it
+// alone decides whether the rule lands in a period.
+func position(opt *rrule.ROption) int {
+	nearest := 0
+	for _, p := range opt.Bysetpos {
+		if nearest == 0 || max(p, -p) < max(nearest, -nearest) {
+			nearest = p
+		}
+	}
+	return nearest
+}
+
+// daysNeeded is how many of the days a rule names its period must have for the
+// rule to land there: one, unless a BYSETPOS asks for a later one. The set a
+// BYSETPOS picks from is the FREQ's own period, so it says nothing about a
+// month or a year unless that is the FREQ.
+func daysNeeded(opt *rrule.ROption, period rrule.Frequency) int {
+	if opt.Freq != period {
+		return 1
+	}
+	p := position(opt)
+	return max(1, p, -p)
+}
+
+// held is how many different days a list names in a period of that length.
+// `30,-1` names two in a month of 31 days and one in a month of 30.
+func held(days []int, length int) int {
+	on := make(map[int]bool, len(days))
+	for _, d := range days {
+		if d < 0 {
+			d += length + 1
+		}
+		if d >= 1 && d <= length {
+			on[d] = true
+		}
+	}
+	return len(on)
+}
+
+// firstLacking is the day whose absence makes a rule skip: of periods of these
+// lengths, shortest first, the ones that hold fewer than need of the days are
+// exactly the ones that lack it. False when every length holds enough, when none
+// does, or when a longer one holds fewer than a shorter one (`2,-30` is two days
+// in a month of 30 and one in a month of 31), which no one day explains.
+func firstLacking(days []int, need int, lengths []int) (int, bool) {
+	lands := func(length int) bool { return held(days, length) >= need }
+	i := slices.IndexFunc(lengths, lands)
+	if i < 1 {
+		return 0, false
+	}
+	for _, length := range lengths[i:] {
+		if !lands(length) {
+			return 0, false
+		}
+	}
+	return dayBetween(days, lengths[i-1], lengths[i]), true
+}
+
+// dayBetween is the first day a period of short days lacks and one of long days
+// has, as the list writes it — from the start or from the end — and the longer
+// period's last day when the list names none of them: `30,-1;BYSETPOS=2` is the
+// 31st.
+func dayBetween(days []int, short, long int) int {
+	day := 0
+	for _, d := range days {
+		n := max(d, -d)
+		if n > short && n <= long && (day == 0 || n < max(day, -day)) {
+			day = d
+		}
+	}
+	if day == 0 {
+		return long
+	}
+	return day
+}
+
+// daySkip is Skips' answer for a rule that lands on days of the month. A list
+// lands in every month that has ANY of its days (`15,31` and `30,-1` never
+// skip, and `30,31` misses February alone), and under a BYSETPOS in every
+// period that has ENOUGH of them: `1,31;BYSETPOS=2` misses each month without a
+// 31st.
+func daySkip(opt *rrule.ROption, anchor time.Time) (Skip, bool) {
+	months := firingMonths(opt, anchor)
+	if opt.Freq == rrule.YEARLY && len(opt.Bysetpos) > 0 {
+		// The set is the whole year's, so a month that lacks the day costs
+		// nothing while the others hold enough: `BYMONTHDAY=31;BYSETPOS=-1` is
+		// every December 31. Only February's length tells two years apart.
+		var common, leap int
+		for _, m := range months {
+			n := monthDays(m)
+			leap += held(opt.Bymonthday, n)
+			if m == int(time.February) {
+				n--
+			}
+			common += held(opt.Bymonthday, n)
+		}
+		if need := daysNeeded(opt, rrule.YEARLY); common >= need || leap < need {
+			return Skip{}, false
+		}
+		return Skip{Day: dayBetween(opt.Bymonthday, 28, 29), Period: Years}, true
+	}
+	day, ok := firstLacking(opt.Bymonthday, daysNeeded(opt, rrule.MONTHLY), monthLengths(months))
+	if !ok {
+		return Skip{}, false
+	}
+	if len(months) == 1 {
+		// The one month that has the day in some YEARS and lacks it in others is
+		// February.
+		return Skip{Day: day, Period: Years}, true
+	}
+	return Skip{Day: day, Period: Months}, true
+}
+
+// yearSkip is Skips' answer for a rule that names a day only some YEARS have:
+// the 366th day, a day of week 53, or the 53rd of one weekday, from either end.
+// It is asked first, because such a rule lands in no other year whatever else
+// it names. A list skips a year only when it has too few days there:
+// `BYYEARDAY=1,366` lands each January 1, and with `BYSETPOS=2` in leap years
+// alone.
+func yearSkip(opt *rrule.ROption) (Skip, bool) {
+	if day, ok := firstLacking(opt.Byyearday, daysNeeded(opt, rrule.YEARLY), []int{365, 366}); ok {
+		return Skip{Period: Years, YearDay: day}, true
+	}
+	// A BYSETPOS counts the days of the weeks, not the weeks, so any one week is
+	// enough to land.
+	if week, ok := firstLacking(opt.Byweekno, 1, []int{52, 53}); ok {
+		return Skip{Period: Years, Week: week}, true
+	}
+	// A BYMONTH makes the number count within the month, which has no 53rd.
+	nth, weekday, ok := numberedWeekday(opt)
+	if ok && (nth == 53 || nth == -53) && opt.Freq == rrule.YEARLY && len(opt.Bymonth) == 0 {
+		return Skip{Period: Years, Nth: nth, Weekday: weekday}, true
+	}
+	return Skip{}, false
+}
+
+// weekdaySkip is Skips' answer for a rule that lands on a ±5th weekday
+// (fifthWeekday), which always skips: the years when the rule fires in one month
+// of the year, and the months otherwise.
 func weekdaySkip(opt *rrule.ROption, anchor time.Time) (Skip, bool) {
 	nth, weekday, ok := fifthWeekday(opt)
 	if !ok {
 		return Skip{}, false
 	}
-	months := opt.Bymonth
-	if opt.Freq == rrule.MONTHLY {
-		months = firingMonths(opt, anchor)
-	}
+	months := firingMonths(opt, anchor)
 	switch len(months) {
 	case 0:
 		return Skip{}, false
@@ -865,57 +1531,48 @@ func weekdaySkip(opt *rrule.ROption, anchor time.Time) (Skip, bool) {
 // has a fifth of one every year, so such a rule always skips.
 //
 // Only the shapes that mean exactly that qualify, under MONTHLY or a YEARLY
-// rule narrowed by BYMONTH: one BYDAY entry numbered ±5, or BYSETPOS [5] or
-// [-5] over one un-numbered BYDAY entry — every 5th-weekday short spelling is
-// one of them. A longer list stays silent by choice, though only some land
-// every month: one that pairs the ±5 entry with a weekday every month has
-// does (`BYDAY=+5FR,-1FR`: where a 5th Friday exists it is the last), while
-// ±5 entries alone (`+5MO,+5FR`) or a ±5 entry beside its own un-numbered
-// weekday (`+5FR,FR`, which the library reads as the 5th Friday) skip — raw
-// lines only, and telling them apart would take expanding the rule. A YEARLY
-// rule without BYMONTH counts the weekday across the year, which always has a
-// 5th. A YEARLY BYSETPOS picks from the whole year's set, so it means a
+// rule narrowed by BYMONTH: one BYDAY entry numbered ±5, or a BYSETPOS no
+// nearer an end than ±5 over one un-numbered BYDAY entry — every 5th-weekday
+// short spelling is one of them. A longer BYDAY list stays silent by choice,
+// though only some land every month: one that pairs the ±5 entry with a weekday
+// every month has does (`BYDAY=+5FR,-1FR`: where a 5th Friday exists it is the
+// last), while ±5 entries alone (`+5MO,+5FR`) skip — raw lines only, and telling
+// them apart would take expanding the rule.
+// A YEARLY rule without BYMONTH counts the weekday across the year, which always
+// has a 5th. A YEARLY BYSETPOS picks from the whole year's set, so it means a
 // month's 5th only when BYMONTH names one month:
-// `FREQ=YEARLY;BYMONTH=1,4;BYDAY=FR;BYSETPOS=5` lands every year.
+// `FREQ=YEARLY;BYMONTH=1,4;BYDAY=FR;BYSETPOS=5` lands every year. Over several
+// months' ±5th weekdays it picks one of the few a year has, and whether every
+// year has that many depends on the months, so that shape is silent too.
 func fifthWeekday(opt *rrule.ROption) (nth int, weekday time.Weekday, ok bool) {
+	nth, weekday, ok = numberedWeekday(opt)
+	if !ok || (nth != 5 && nth != -5) {
+		return 0, 0, false
+	}
+	switch {
+	case opt.Freq == rrule.MONTHLY:
+		return nth, weekday, true
+	case opt.Freq == rrule.YEARLY && len(opt.Bymonth) > 0:
+		numbered := opt.Byweekday[0].N() != 0
+		return nth, weekday, len(opt.Bymonth) == 1 || numbered && len(opt.Bysetpos) == 0
+	}
+	return 0, 0, false
+}
+
+// numberedWeekday is the one weekday a rule names and the number it gives it,
+// by either spelling: `BYDAY=+5FR`, or `BYDAY=FR;BYSETPOS=5`. What the number
+// counts within is the caller's question.
+func numberedWeekday(opt *rrule.ROption) (nth int, weekday time.Weekday, ok bool) {
 	if len(opt.Byweekday) != 1 {
 		return 0, 0, false
 	}
-	if opt.Freq != rrule.MONTHLY && (opt.Freq != rrule.YEARLY || len(opt.Bymonth) == 0) {
-		return 0, 0, false
-	}
 	w := opt.Byweekday[0]
-	switch n := w.N(); {
-	case n == 5 || n == -5:
-		nth = n
-	case n == 0 && len(opt.Bysetpos) == 1 && (opt.Bysetpos[0] == 5 || opt.Bysetpos[0] == -5) &&
-		(opt.Freq == rrule.MONTHLY || len(opt.Bymonth) == 1):
-		nth = opt.Bysetpos[0]
-	default:
-		return 0, 0, false
+	nth = w.N()
+	if nth == 0 {
+		nth = position(opt)
 	}
 	// rrule-go numbers the weekdays from Monday (0) to Sunday (6).
-	return nth, time.Weekday((w.Day() + 1) % 7), true
-}
-
-// namedDay is the day of the month a rule lands on, reported only when it is
-// past the 28th — the days below that exist everywhere and have nothing to say.
-//
-// A rule that selects no day of its own takes the ANCHOR's, so `monthly`
-// anchored on the 31st skips exactly the months `monthly on 31` does while
-// naming no day at all. That is the spelling an operator reaches for first, so
-// it is the one that most needs the note. Only a monthly or yearly period can
-// miss a day: a daily or weekly rule lands on whatever day comes next.
-func namedDay(opt *rrule.ROption, anchor time.Time) (int, bool) {
-	for _, d := range opt.Bymonthday {
-		if d >= 29 {
-			return d, true
-		}
-	}
-	if selectsNoDay(opt) && (opt.Freq == rrule.MONTHLY || opt.Freq == rrule.YEARLY) && anchor.Day() >= 29 {
-		return anchor.Day(), true
-	}
-	return 0, false
+	return nth, time.Weekday((w.Day() + 1) % 7), nth != 0
 }
 
 // OffLattice reports whether the anchor is NOT itself an occurrence of the
@@ -939,14 +1596,14 @@ func namedDay(opt *rrule.ROption, anchor time.Time) (int, bool) {
 // It EXPANDS the rule, so it runs in the same naked frame Next and CountBetween
 // do: asked in the zone's own instants, a zone whose local midnight does not
 // exist would answer off by a day and report a lattice date as off-lattice.
-func OffLattice(line string, anchor time.Time, loc *time.Location) (first time.Time, off bool) {
+func OffLattice(line string, anchor time.Time, edge Edge, loc *time.Location) (first time.Time, off bool) {
 	loc = calendar(loc)
-	r, err := build(line, anchor, loc)
+	r, err := build(line, anchor, edge, loc)
 	if err != nil {
 		return time.Time{}, false
 	}
 	// Inclusive: an anchor ON the lattice is the rule's own first occurrence.
-	bare := anchorFrame(anchor, loc)
+	bare := anchorFrame(anchor, edge, loc)
 	next := r.After(bare, true)
 	if next.IsZero() || next.Equal(bare) {
 		return time.Time{}, false
@@ -975,9 +1632,9 @@ func OffLattice(line string, anchor time.Time, loc *time.Location) (first time.T
 // the second one off the series would send an operator to re-bind a rule at
 // the clock it already names. t is read at the whole second, the resolution a
 // shard holds.
-func Lands(line string, anchor, t time.Time, loc *time.Location) (bool, error) {
+func Lands(line string, anchor time.Time, edge Edge, t time.Time, loc *time.Location) (bool, error) {
 	loc = calendar(loc)
-	r, err := build(line, anchor, loc)
+	r, err := build(line, anchor, edge, loc)
 	if err != nil {
 		return false, err
 	}
@@ -1002,30 +1659,23 @@ func Lands(line string, anchor, t time.Time, loc *time.Location) (bool, error) {
 const reach = 48 * time.Hour
 
 // Count is the COUNT a stored rule carries, and whether it carries one, read
-// off the line as build's refusal reads it (storedRaw). It is the one
+// off the line as build's refusal reads it (ruleParts). It is the one
 // terminator measured FROM the anchor — an UNTIL is a date and stays where it
 // is — so binding a counted rule again starts the count over, and a caller
 // that suggests a rebind owes that sentence.
 func Count(line string) (int, bool) {
-	return namedCount(storedRaw(line))
+	return partInt(ruleParts(line), "COUNT")
 }
 
 // Until is the UNTIL a stored rule carries, and whether it carries one: the
-// other terminator a caller words a message from (Count is the first). A line
-// that does not parse carries none.
-func Until(line string) (time.Time, bool) {
-	opt, err := parseStored(line)
+// other terminator a caller words a message from (Count is the first). loc is
+// the calendar a bare DATE is a day of. A line that does not parse carries none.
+func Until(line string, loc *time.Location) (time.Time, bool) {
+	opt, err := parseStored(line, loc)
 	if err != nil || opt.Until.IsZero() {
 		return time.Time{}, false
 	}
 	return opt.Until, true
-}
-
-// selectsNoDay reports a rule that picks no day for itself in any spelling, so
-// the anchor's day stands in for it.
-func selectsNoDay(opt *rrule.ROption) bool {
-	return len(opt.Bymonthday) == 0 && len(opt.Byweekday) == 0 &&
-		len(opt.Byyearday) == 0 && len(opt.Byweekno) == 0
 }
 
 // firingMonths is the months a rule can fire in: the months its FREQUENCY
@@ -1041,13 +1691,9 @@ func firingMonths(opt *rrule.ROption, anchor time.Time) []int {
 	if len(opt.Bymonth) == 0 {
 		return months
 	}
-	reached := make(map[int]bool, len(months))
-	for _, m := range months {
-		reached[m] = true
-	}
 	var out []int
-	for _, m := range opt.Bymonth {
-		if reached[m] {
+	for _, m := range months {
+		if slices.Contains(opt.Bymonth, m) {
 			out = append(out, m)
 		}
 	}
@@ -1057,20 +1703,17 @@ func firingMonths(opt *rrule.ROption, anchor time.Time) []int {
 // freqMonths is the months the frequency alone reaches, before BYMONTH narrows
 // them.
 //
-// A YEARLY rule that names no day narrows to the anchor's month — measured
-// against the library, a YEARLY rule WITH a BYMONTHDAY expands across all
-// twelve months exactly like a MONTHLY one (`FREQ=YEARLY;BYMONTHDAY=29`
-// anchored in January fires next in March), so it skips the Februarys, not the
-// years.
+// A YEARLY rule reaches all twelve, exactly like a MONTHLY one: measured
+// against the library, `FREQ=YEARLY;BYMONTHDAY=29` anchored in January fires
+// next in March, so it skips the Februarys, not the years. One that names
+// neither a day nor a month fires in the anchor's month alone, which
+// takeAnchorsDay writes out.
 //
-// A MONTHLY rule's INTERVAL is the other narrowing, and the one that was
-// missed: `every 6 months on 31` reaches January and July, both of which have a
-// 31st, so it never skips a month — yet the note said it did, and prescribed
-// `on last` for a rule that always lands.
+// A MONTHLY rule's INTERVAL is the one narrowing, and it was missed once:
+// `every 6 months on 31` reaches January and July, both of which have a 31st,
+// so it never skips a month — yet the note said it did, and prescribed `on last`
+// for a rule that always lands.
 func freqMonths(opt *rrule.ROption, anchor time.Time) []int {
-	if opt.Freq == rrule.YEARLY && len(opt.Bymonthday) == 0 {
-		return []int{int(anchor.Month())}
-	}
 	if opt.Freq == rrule.MONTHLY && opt.Interval > 1 {
 		return intervalMonths(int(anchor.Month()), opt.Interval)
 	}
@@ -1093,15 +1736,27 @@ func intervalMonths(start, interval int) []int {
 
 var everyMonth = []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}
 
-// monthLacks reports a month that does not have that day of the month.
-// February counts for 29 even though three years in four it has one: the rule
-// still misses every year it does not.
-func monthLacks(month, day int) bool {
+// monthLengths is how many days long the months can be, each length once and
+// the shortest first. February has two.
+func monthLengths(months []int) []int {
+	var out []int
+	for _, m := range months {
+		if m == int(time.February) {
+			out = append(out, 28)
+		}
+		out = append(out, monthDays(m))
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// monthDays is the length of a month in the longest year it has.
+func monthDays(month int) int {
 	switch time.Month(month) {
 	case time.February:
-		return day >= 29
+		return 29
 	case time.April, time.June, time.September, time.November:
-		return day > 30
+		return 30
 	}
-	return false
+	return 31
 }

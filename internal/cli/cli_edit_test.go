@@ -54,7 +54,7 @@ func TestCLISetVerb(t *testing.T) {
 // both in one call.
 func TestCLIDepVariadic(t *testing.T) {
 	initStore(t)
-	base := addTask(t, "base", "--lane", "ready")
+	base := addTask(t, "base")
 	d1 := addTask(t, "d1", "--lane", "ready")
 	d2 := addTask(t, "d2", "--lane", "ready")
 
@@ -73,16 +73,16 @@ func TestCLIDepVariadic(t *testing.T) {
 // a `--` hint, not a bare cobra usage error.
 func TestCLIAddDashTitleHint(t *testing.T) {
 	initStore(t)
-	fe, _ := runErr(t, "add", "--bogus-title")
+	fe, _ := runErr(t, "add", "-1 day")
 	if fe == nil || fe.Code != core.CodeValidation {
 		t.Fatalf("a dash-leading title should exit 2, got %+v", fe)
 	}
-	if !strings.Contains(fe.Msg, "--") {
+	if !strings.Contains(fe.Msg, "needs a `--` separator") {
 		t.Errorf("the error should hint at the `--` separator: %q", fe.Msg)
 	}
 	// the `--` separator makes it work.
-	if _, code := run(t, "add", "--", "-a real title"); code != 0 {
-		t.Errorf("`add -- \"-title\"` should succeed, got %d", code)
+	if _, code := run(t, "add", "--", "-1 day"); code != 0 {
+		t.Errorf("`add -- \"-1 day\"` should succeed, got %d", code)
 	}
 }
 
@@ -91,8 +91,10 @@ func TestCLIAddDashTitleHint(t *testing.T) {
 // and either holds whitespace or ends the command line. A mistyped flag gets
 // the bare unknown-flag error every other command gives — `add "Write tests"
 // --lable x` carried the hint, and `add -- "Write tests" --lable x` files a
-// task titled "Write tests --lable x". `note`, `epic add`, the two searches
-// and `config set` take a text the same way and answer the same way.
+// task titled "Write tests --lable x". A last `--name` spelled as a flag's
+// name is a flag too: `add --stdin` carried the hint, and `add -- --stdin`
+// filed a task titled "--stdin". `note`, `epic add`, the two searches and
+// `config set` take a text the same way and answer the same way.
 func TestCLIDashHintIsForATextNotAMistypedFlag(t *testing.T) {
 	initStore(t)
 	id := addTask(t, "target")
@@ -106,14 +108,18 @@ func TestCLIDashHintIsForATextNotAMistypedFlag(t *testing.T) {
 		{[]string{"add", "Write tests", "-s", "ready"}, ""},
 		{[]string{"add", "-x", "title"}, ""},
 		{[]string{"add", "--lable", "x", "title"}, ""},
-		// --stdin and --batch bring the titles: no flag error is one beside them.
-		{[]string{"add", "--stdin", "--jsno"}, ""},
+		// A flag furrow does not have, alone: no title follows, and none is it.
+		{[]string{"add", "--stdin"}, ""},
+		{[]string{"add", "--bogus-title"}, ""},
+		{[]string{"add", "--no_such"}, ""},
+		// --batch brings the titles: no flag error is one beside it.
 		{[]string{"add", "--batch", "-", "--jsno"}, ""},
 		// The title itself.
 		{[]string{"add", "-x is broken"}, "furrow add -- \"<title>\""},
 		{[]string{"add", "- bullet", "--lane", "ready"}, "furrow add -- \"<title>\""},
-		{[]string{"add", "--bogus-title"}, "furrow add -- \"<title>\""},
 		{[]string{"add", "-webkit"}, "furrow add -- \"<title>\""},
+		{[]string{"add", "--1"}, "furrow add -- \"<title>\""},
+		{[]string{"add", "--> next"}, "furrow add -- \"<title>\""},
 
 		{[]string{"note", id, "x", "--prepnd"}, ""},
 		{[]string{"note", id, "--prepnd", "x"}, ""},
@@ -124,7 +130,9 @@ func TestCLIDashHintIsForATextNotAMistypedFlag(t *testing.T) {
 
 		{[]string{"epic", "add", "E", "--gaol", "x"}, ""},
 		{[]string{"epic", "add", "- dash epic"}, "furrow epic add -- \"<title>\""},
+		{[]string{"epic", "add", "--stdin"}, ""},
 		{[]string{"search", "--regx", "foo"}, ""},
+		{[]string{"search", "--regx"}, ""},
 		{[]string{"search", "-foo bar"}, "furrow search -- \"<term>\""},
 		{[]string{"epic", "search", "- x"}, "furrow epic search -- \"<term>\""},
 		{[]string{"config", "set", "priority.step", "5", "--usr"}, ""},
@@ -375,6 +383,8 @@ func TestCLICheckEchoesTheItemItTouched(t *testing.T) {
 
 func TestCLIDepAddRemove(t *testing.T) {
 	initStore(t)
+	// So that --add-dep takes an open dep onto a task in a lane next reads.
+	mustRun(t, "config", "set", "lint.severity.ready-blocked", "warn")
 	base := addTask(t, "base", "--lane", "ready")
 	dependent := addTask(t, "dependent", "--lane", "ready")
 
@@ -432,34 +442,6 @@ func TestCLISetLabelAddRemove(t *testing.T) {
 	}
 }
 
-func TestCLIBatchAddStdin(t *testing.T) {
-	initStore(t)
-	out, code := runIn(t, "alpha\nbeta\n\ngamma\n", "--ndjson", "add", "--stdin", "--lane", "ready")
-	if code != 0 {
-		t.Fatalf("batch add exit = %d:\n%s", code, out)
-	}
-	// the blank line is skipped -> exactly 3 created tasks (one NDJSON line each).
-	lines := 0
-	for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
-		if strings.TrimSpace(l) != "" {
-			lines++
-		}
-	}
-	if lines != 3 {
-		t.Errorf("expected 3 created tasks, got %d:\n%s", lines, out)
-	}
-	ls, _ := run(t, "--ndjson", "ls", "--lane", "ready")
-	for _, want := range []string{"alpha", "beta", "gamma"} {
-		if !strings.Contains(ls, want) {
-			t.Errorf("ready lane should contain %q:\n%s", want, ls)
-		}
-	}
-	// --stdin combined with positional args is a usage error.
-	if _, code := runIn(t, "x\n", "add", "--stdin", "extra"); code != int(core.CodeValidation) {
-		t.Errorf("--stdin with title args should exit 2, got %d", code)
-	}
-}
-
 func TestCLIValueEffort(t *testing.T) {
 	initStore(t)
 	id := addTask(t, "estimate me", "--lane", "ready")
@@ -481,12 +463,6 @@ func TestCLIValueEffort(t *testing.T) {
 	out, _ := run(t, "show", id, "--json")
 	if !strings.Contains(out, `"value": 4`) || !strings.Contains(out, `"effort": 2`) {
 		t.Errorf("show --json missing value/effort:\n%s", out)
-	}
-
-	// clamp-don't-reject: 9 lands as 5.
-	res = setOne(t, id, "--value", "9")
-	if res.After.Value == nil || *res.After.Value != 5 {
-		t.Errorf("out-of-range value should clamp to 5, got %v", res.After.Value)
 	}
 
 	// --clear-value returns the task to unset.

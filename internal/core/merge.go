@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -40,18 +41,46 @@ const (
 // mergeTimestamps names the keys whose both-sides-changed case is a CLOCK
 // disagreement rather than a disagreement about the task, and how it resolves:
 // `updated` is advanced by every write, so the later stamp is the truthful
-// "last written"; an epic's `activated` is the same kind of clock (`epic
-// activate` can only ever press "now", and the field says when the epic was
-// LAST activated, so two activations are one, the later); `closed` set by
+// "last written"; an epic's `activated` is the same kind of clock (a move
+// into the active lane can only ever press "now", and the field says when the
+// epic was LAST activated, so two activations are one, the later); `closed` set by
 // both sides means both closed it, and the first close is when it was closed
 // (the double-`done` of a PR footer and a session closing the same task).
-// Anything else that both sides set to different values is a real conflict —
-// and so is ANY `closed` difference on a shard any side of which carries a
+// Anything else that both sides set to different values is a real conflict
+// (but for the priority of a shard both closed, closedOrderField) — and so is
+// ANY `closed` difference on a shard any side of which carries a
 // `repeat` rule (see repeatCloseConflict).
 var mergeTimestamps = map[string]func(a, b time.Time) time.Time{
 	"updated":   latestStamp,
 	"closed":    earliestStamp,
 	"activated": latestStamp,
+}
+
+// closedOrderField is the key whose both-sides-changed case is no dispute
+// where both sides CLOSED the shard into one lane: a close keeps the task's
+// priority, or gives it the lane's tail when that number is taken there, and
+// each side counted the tail among the tasks it had closed — the second close
+// of one task stopped the sync on two free numbers nobody chose (t-rbvq). No
+// one orders a closed lane either: `done` says nothing of the number it took,
+// and lint leaves closed tasks out of priority-duplicate. The merge takes the
+// first close's number with its `closed` (firstClose).
+const closedOrderField = "priority"
+
+// firstClose is the side whose close came first, of two that both closed the
+// shard into one lane — ours (upstream) when the two stamps agree — and nil
+// when either side is open or the two lanes differ (that difference is the
+// dispute, and lane names it).
+func firstClose(ours, theirs map[string]json.RawMessage) map[string]json.RawMessage {
+	ot, oOK := timestampValue(ours["closed"])
+	tt, tOK := timestampValue(theirs["closed"])
+	lane := compactValue(ours["lane"])
+	if !oOK || !tOK || lane == nil || !bytes.Equal(lane, compactValue(theirs["lane"])) {
+		return nil
+	}
+	if tt.Before(ot) {
+		return theirs
+	}
+	return ours
 }
 
 func latestStamp(a, b time.Time) time.Time {
@@ -75,7 +104,8 @@ func earliestStamp(a, b time.Time) time.Time {
 // Per key: unchanged on one side takes the other side's value (set, changed,
 // or removed); the same change on both sides is kept once; a key both sides
 // changed differently is a conflict — except the timestamps mergeTimestamps
-// names. conflicts lists those keys, sorted; when it is non-empty merged is nil
+// names and the priority of a shard both sides closed (closedOrderField).
+// conflicts lists those keys, sorted; when it is non-empty merged is nil
 // and the caller keeps the shard as it was (the sync aborts its rebase).
 //
 // A shard both sides created is merged against the kind's EMPTY shard, so a
@@ -90,6 +120,26 @@ func earliestStamp(a, b time.Time) time.Time {
 // result the decoder refuses (a side was not a valid shard) is a validation
 // error, and the caller treats it as a conflict.
 func MergeShard(kind ShardKind, base, ours, theirs []byte) (merged []byte, conflicts []string, err error) {
+	return mergeShard(kind, base, ours, theirs, false)
+}
+
+// MergeAddedShard is MergeShard for a shard both sides ADDED at its path, with
+// base the shard the two diverged from where one was found elsewhere (nil for
+// none): each side moved the task between the board and archive/, or took it
+// away and put it back. A repeat rule only base carries does not make `closed`
+// a conflict here. Two closes of a repeating task are stopped before the
+// rebase, on the occurrences they minted — one from each, or one from the
+// local close alone where upstream's ended the series (app's seriesForks) —
+// and the steps that stop and the removed-against-written one print end in
+// this merge: a conflict here would be a stop after the last step, on a stamp
+// no command sets. What is left is a series the local close ended and
+// upstream's carries on, which the app says (noteSeriesGoingOn). A rule on
+// either side keeps the conflict.
+func MergeAddedShard(kind ShardKind, base, ours, theirs []byte) (merged []byte, conflicts []string, err error) {
+	return mergeShard(kind, base, ours, theirs, true)
+}
+
+func mergeShard(kind ShardKind, base, ours, theirs []byte, added bool) (merged []byte, conflicts []string, err error) {
 	if len(base) == 0 {
 		if base, err = emptyShard(kind); err != nil {
 			return nil, nil, err
@@ -107,7 +157,8 @@ func MergeShard(kind ShardKind, base, ours, theirs []byte) (merged []byte, confl
 	if err != nil {
 		return nil, nil, Validationf("", "merge: one side is not a JSON object: %v", err)
 	}
-	repeating := repeatCloseConflict(b, o, t)
+	repeating := repeatCloseConflict(o, t) || !added && repeatCloseConflict(b)
+	expandMeta(b, o, t)
 
 	keys := map[string]bool{}
 	for _, m := range []map[string]json.RawMessage{b, o, t} {
@@ -129,14 +180,15 @@ func MergeShard(kind ShardKind, base, ours, theirs []byte) (merged []byte, confl
 			v = tv
 		case bytes.Equal(tv, bv): // only ours changed
 			v = ov
-		case k == "claim":
-			pick, ok := mergeClaim(ov, tv)
-			if !ok {
+		default:
+			if k == closedOrderField {
+				if first := firstClose(o, t); first != nil {
+					v = compactValue(first[k])
+					break
+				}
 				conflicts = append(conflicts, k)
 				continue
 			}
-			v = pick
-		default:
 			pick, ok := mergeTimestamps[k]
 			if !ok {
 				conflicts = append(conflicts, k)
@@ -162,6 +214,9 @@ func MergeShard(kind ShardKind, base, ours, theirs []byte) (merged []byte, confl
 		sort.Strings(conflicts)
 		return nil, conflicts, nil
 	}
+	if err := foldMeta(out); err != nil {
+		return nil, nil, Internalf("", "merge: compose: %v", err)
+	}
 	compact, err := composeObject(out)
 	if err != nil {
 		return nil, nil, Internalf("", "merge: compose: %v", err)
@@ -173,100 +228,9 @@ func MergeShard(kind ShardKind, base, ours, theirs []byte) (merged []byte, confl
 	return merged, nil, nil
 }
 
-// mergeClaim settles a task's `claim` when both sides changed it, to
-// different values. It never conflicts on two well-formed sides, because a
-// claim conflict has no remedy: the operator cannot write the other side's
-// claim (`claim` signs with the caller's own name and stamps its own
-// deadline), so the sync that hit one could never push again. The answer
-// depends on the two values alone, so both machines compute the same one:
-//
-//   - one side holds a claim and the other holds none (it released, or the
-//     base's claim was dropped): the claim stays. A release that crossed a
-//     claim it never saw did not release THAT claim.
-//   - both hold the same name's claim (it claimed again on both machines):
-//     the later deadline — one holder, and the last word on how long.
-//   - two names: the claim with the EARLIER deadline. Every claim runs
-//     ClaimTTL from when it was taken, so that is the claim taken first — the
-//     rule one machine applies when it refuses the second `claim` — unless
-//     its holder had claimed again before the two met, which the shard does
-//     not record. An exact tie goes to the name that sorts first, only so
-//     that it goes the same way on both machines.
-//
-// The rule reads no clock: the claim it keeps can be one that has run out,
-// and then the task is free for the next `claim`. ok is false when a side's
-// value is not a claim at all (a hand edit); that one is a conflict like any
-// other field. The losing side learns of it from a sync — its own, when that
-// is the one merging (MergedClaim's caller), or its next pull
-// (app.incomingChanges): the merge is a write nobody typed.
-func mergeClaim(ours, theirs json.RawMessage) (json.RawMessage, bool) {
-	o, oHeld, ok := rawClaim(ours)
-	if !ok {
-		return nil, false
-	}
-	t, tHeld, ok := rawClaim(theirs)
-	if !ok {
-		return nil, false
-	}
-	switch {
-	case !oHeld:
-		return theirs, true
-	case !tHeld:
-		return ours, true
-	case o.By == t.By:
-		if t.Until.After(o.Until) {
-			return theirs, true
-		}
-		return ours, true
-	case t.Until.Before(o.Until), t.Until.Equal(o.Until) && t.By < o.By:
-		return theirs, true
-	}
-	return ours, true
-}
-
-// ClaimOutcome is what a field-grain merge made of a claim one side wrote:
-// Kept is the claim the merged shard carries, and Lost the claim that side
-// had written in its place (nil when what it wrote was a release).
-type ClaimOutcome struct {
-	Kept Claim
-	Lost *Claim
-}
-
-// MergedClaim reports what the merge of one task shard did to the claim that
-// local wrote: nil when local did not change the claim from base, or when the
-// merged shard carries what local wrote (the same holder — a later deadline
-// of its own is not a loss). Otherwise the merge kept another holder's claim
-// over local's claim or release, and the caller owes its operator a line.
-// Shards that do not parse report nil: MergeShard has refused them already.
-func MergedClaim(base, local, merged []byte) *ClaimOutcome {
-	value := func(shard []byte) (json.RawMessage, Claim, bool, bool) {
-		obj, err := rawObject(shard)
-		if err != nil {
-			return nil, Claim{}, false, false
-		}
-		c, held, ok := rawClaim(obj["claim"])
-		return compactValue(obj["claim"]), c, held, ok
-	}
-	bRaw, _, _, ok := value(base)
-	if !ok {
-		return nil
-	}
-	lRaw, l, lHeld, ok := value(local)
-	if !ok || bytes.Equal(bRaw, lRaw) {
-		return nil
-	}
-	_, m, mHeld, ok := value(merged)
-	if !ok || !mHeld || (lHeld && l.By == m.By) {
-		return nil
-	}
-	out := &ClaimOutcome{Kept: m}
-	if lHeld {
-		out.Lost = &l
-	}
-	return out
-}
-
-// repeatCloseConflict reports whether ANY of the three shards carries a repeat
-// rule, in which case a `closed` that differs between the sides is a conflict
+// repeatCloseConflict reports whether ANY of the shards it is given (a merge's
+// three; MergeAddedShard gives the two sides alone) carries a repeat rule, in
+// which case a `closed` that differs between the sides is a conflict
 // however it differs — never a clock to resolve, never a one-sided change to
 // take. Closing a repeating task MINTS its occurrence from the state the closer
 // saw: a double close has minted two live occurrences (two shards with distinct
@@ -291,9 +255,9 @@ func repeatCloseConflict(shards ...map[string]json.RawMessage) bool {
 func emptyShard(kind ShardKind) ([]byte, error) {
 	switch kind {
 	case ShardTask:
-		return MarshalTask(&Task{})
+		return TaskShards.Marshal(&Task{})
 	case ShardEpic:
-		return MarshalEpic(&Epic{})
+		return EpicShards.Marshal(&Epic{})
 	}
 	return nil, Internalf("", "merge: unknown shard kind %d", kind)
 }
@@ -321,6 +285,7 @@ func SettleFromTip(ours, theirs, tip []byte, fields []string) (settledTheirs []b
 	if err != nil {
 		return nil, false, Validationf("", "merge: the local tip is not a JSON object: %v", err)
 	}
+	expandMeta(o, t, p)
 	for _, k := range fields {
 		if !bytes.Equal(compactValue(o[k]), compactValue(p[k])) {
 			return nil, false, nil
@@ -330,6 +295,9 @@ func SettleFromTip(ours, theirs, tip []byte, fields []string) (settledTheirs []b
 		} else {
 			delete(t, k)
 		}
+	}
+	if err := foldMeta(t); err != nil {
+		return nil, false, err
 	}
 	out, err := composeObject(t)
 	if err != nil {
@@ -348,6 +316,7 @@ func ShardFieldValues(data []byte, fields []string) (map[string]string, error) {
 	if err != nil {
 		return nil, Validationf("", "shard is not a JSON object: %v", err)
 	}
+	expandMeta(o)
 	out := make(map[string]string, len(fields))
 	for _, k := range fields {
 		if v, ok := o[k]; ok {
@@ -372,6 +341,7 @@ func ChangedShardFields(from, to []byte) ([]string, error) {
 	if err != nil {
 		return nil, Validationf("", "shard is not a JSON object: %v", err)
 	}
+	expandMeta(f, t)
 	var changed []string
 	for k := range t {
 		if !bytes.Equal(compactValue(f[k]), compactValue(t[k])) {
@@ -385,6 +355,74 @@ func ChangedShardFields(from, to []byte) ([]string, error) {
 	}
 	sort.Strings(changed)
 	return changed, nil
+}
+
+// metaField is the key of a record's meta (Task.Meta, Epic.Meta), and
+// metaItem the prefix of one item of it opened by expandMeta.
+const (
+	metaField = "meta"
+	metaItem  = metaField + "."
+)
+
+// expandMeta opens the `meta` object of each of sides, in place, into one key
+// per item, meta.<key>, so that the four readers of a shard's fields above
+// take an item as their unit, as they take a field: two clones that set two
+// different keys both land, and only one key set to two values is a conflict,
+// named meta.<key>. The unit is still the whole value: an array is one value,
+// and its elements are not merged. foldMeta closes the object again.
+//
+// It opens none when a side's meta is not an object (a hand edit), or when a
+// side carries a top-level key that already reads meta.<...>: there the
+// object stays one field, as before.
+func expandMeta(sides ...map[string]json.RawMessage) {
+	items := make([]map[string]json.RawMessage, len(sides))
+	for i, m := range sides {
+		for k := range m {
+			if strings.HasPrefix(k, metaItem) {
+				return
+			}
+		}
+		v, ok := m[metaField]
+		if !ok {
+			continue
+		}
+		obj, err := rawObject(v)
+		if MetaType(v) != JSONObject || err != nil {
+			return
+		}
+		items[i] = obj
+	}
+	for i, m := range sides {
+		if _, ok := m[metaField]; !ok {
+			continue
+		}
+		delete(m, metaField)
+		for k, v := range items[i] {
+			m[metaItem+k] = v
+		}
+	}
+}
+
+// foldMeta is expandMeta undone: the meta.<key> entries of m become one
+// `meta` object again. With none left, m has no `meta`, and the decoder reads
+// the record's as {}.
+func foldMeta(m map[string]json.RawMessage) error {
+	items := map[string]json.RawMessage{}
+	for k, v := range m {
+		if name, ok := strings.CutPrefix(k, metaItem); ok {
+			items[name] = v
+			delete(m, k)
+		}
+	}
+	if len(items) == 0 {
+		return nil
+	}
+	obj, err := composeObject(items)
+	if err != nil {
+		return err
+	}
+	m[metaField] = obj
+	return nil
 }
 
 // compactValue normalises a raw value for comparison: a hand-edit's whitespace
@@ -446,23 +484,20 @@ func composeObject(m map[string]json.RawMessage) ([]byte, error) {
 func canonicalShard(kind ShardKind, data []byte) ([]byte, error) {
 	switch kind {
 	case ShardTask:
-		t, err := UnmarshalTask(data)
-		if err != nil {
-			return nil, err
-		}
-		if t.ID == "" {
-			return nil, Validationf("", "merge: result has no id")
-		}
-		return MarshalTask(t)
+		return canonical(TaskShards, data)
 	case ShardEpic:
-		e, err := UnmarshalEpic(data)
-		if err != nil {
-			return nil, err
-		}
-		if e.ID == "" {
-			return nil, Validationf("", "merge: result has no id")
-		}
-		return MarshalEpic(e)
+		return canonical(EpicShards, data)
 	}
 	return nil, Internalf("", "merge: unknown shard kind %d", kind)
+}
+
+func canonical[T any](k Shards[T], data []byte) ([]byte, error) {
+	rec, err := k.Unmarshal(data)
+	if err != nil {
+		return nil, err
+	}
+	if k.ID(rec) == "" {
+		return nil, Validationf("", "merge: result has no id")
+	}
+	return k.Marshal(rec)
 }

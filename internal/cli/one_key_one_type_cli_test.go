@@ -2,12 +2,15 @@ package cli
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 )
 
-// The shapes behind root help's "a key is one thing wherever it appears",
+// A key is one thing in every command's output. The shapes behind that,
 // read off the commands themselves. TestJSONKeysHaveOneBaseType holds the
 // types; this holds what each renamed key carries.
 
@@ -21,35 +24,27 @@ func keysOf(t *testing.T, raw string) map[string]json.RawMessage {
 	return m
 }
 
-// brief lists epics under `active_epics` / `pinned_epics`, where `active` and
-// `pinned` are an epic's own bools, and what has come due under `due_now`,
-// where `due` is a task's date.
+// brief lists epics under `active_epics`, not under the bare `active` that is a
+// lane's name, and what has come due under `due_now`, where `due` is a task's
+// date.
 func TestBriefKeysDoNotReuseARecordsKeys(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "focus", "-r", "me/r1")
-	mustRun(t, "epic", "activate", box)
-	channel := addEpic(t, "channel", "-r", "me/r1")
-	mustRun(t, "epic", "set", channel, "--standing", "--pinned")
-	addTask(t, "in the channel", "--lane", "ready", "-r", "me/r1", "-e", channel)
+	box := addEpic(t, "focus")
+	mustRun(t, "epic", "move", box, "active")
 	addTask(t, "overdue", "--lane", "ready", "-r", "me/r1", "-e", box, "--due", "2020-01-01")
 
 	brief := keysOf(t, mustRun(t, "--json", "brief"))
-	for _, gone := range []string{"active", "pinned", "due", "next_up"} {
+	for _, gone := range []string{"active", "due", "next_up"} {
 		if _, there := brief[gone]; there {
 			t.Errorf("brief --json still carries %q", gone)
 		}
 	}
 	var epics []struct {
-		ID     string `json:"id"`
-		Active *bool  `json:"active"`
-		Pinned *bool  `json:"pinned"`
+		ID   string `json:"id"`
+		Lane string `json:"lane"`
 	}
-	if err := json.Unmarshal(brief["active_epics"], &epics); err != nil || len(epics) != 1 || epics[0].ID != box || epics[0].Active == nil || !*epics[0].Active {
-		t.Errorf("active_epics = %s (%v), want [%s] with its own active: true", brief["active_epics"], err, box)
-	}
-	epics = nil
-	if err := json.Unmarshal(brief["pinned_epics"], &epics); err != nil || len(epics) != 1 || epics[0].ID != channel || epics[0].Pinned == nil || !*epics[0].Pinned {
-		t.Errorf("pinned_epics = %s (%v), want [%s] with its own pinned: true", brief["pinned_epics"], err, channel)
+	if err := json.Unmarshal(brief["active_epics"], &epics); err != nil || len(epics) != 1 || epics[0].ID != box || epics[0].Lane != "active" {
+		t.Errorf("active_epics = %s (%v), want [%s] in the active lane", brief["active_epics"], err, box)
 	}
 	var due struct {
 		Overdue []struct {
@@ -66,16 +61,21 @@ func TestBriefKeysDoNotReuseARecordsKeys(t *testing.T) {
 // `brief` after it. `successor` stays the declared id.
 func TestSuccessorResolvedIsTheSameObjectInShowDoneAndBrief(t *testing.T) {
 	initStore(t)
-	from := addEpic(t, "from", "-r", "me/r1")
-	to := addEpic(t, "to", "-r", "me/r1")
+	from := addEpic(t, "from")
+	to := addEpic(t, "to")
 	mustRun(t, "epic", "set", from, "--successor", to)
-	mustRun(t, "epic", "activate", from)
+	mustRun(t, "epic", "move", from, "active")
 
 	show := keysOf(t, mustRun(t, "--json", "epic", "show", from))
 	if got := string(show["successor"]); got != `"`+to+`"` {
 		t.Errorf("epic show: successor = %s, want the declared id", got)
 	}
 	ahead := string(show["successor_resolved"])
+	for k, v := range map[string]string{"reason": "null", "held": "null"} {
+		if got := string(keysOf(t, ahead)[k]); got != v {
+			t.Errorf("epic show: successor_resolved.%s = %q, want %s: the key is there whether it has a value or not", k, got, v)
+		}
+	}
 	var s struct {
 		ID, Title, State, Declared string
 		DeclaredBy                 string   `json:"declared_by"`
@@ -104,9 +104,22 @@ func TestSuccessorResolvedIsTheSameObjectInShowDoneAndBrief(t *testing.T) {
 	if human := mustRun(t, "brief"); !strings.Contains(human, to+` "to" was declared to follow `+from) {
 		t.Errorf("brief's line names the plan and its declarer:\n%s", human)
 	}
+	// A closed epic may carry no stamp (its lane was closed by the config
+	// afterwards, or by a merge): the line then says only that it closed.
+	shard := filepath.Join(os.Getenv("FURROW_DIR"), "epics", from+".json")
+	raw, err := os.ReadFile(shard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(shard, regexp.MustCompile(`"closed": "[^"]*"`).ReplaceAll(raw, []byte(`"closed": null`)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if human := mustRun(t, "brief"); !strings.Contains(human, "to follow "+from+", closed: `furrow epic move "+to+" active`") {
+		t.Errorf("brief on a closed declarer with no stamp:\n%s", human)
+	}
 
 	// Taken: the plan leaves brief the moment an epic is active again.
-	mustRun(t, "epic", "activate", to)
+	mustRun(t, "epic", "move", to, "active")
 	if _, there := keysOf(t, mustRun(t, "--json", "brief"))["successor_resolved"]; there {
 		t.Errorf("an epic is active, so brief carries no successor_resolved")
 	}
@@ -135,8 +148,15 @@ func TestTidyAndUpgradeReportPendingNotChanged(t *testing.T) {
 		{[]string{"tidy", "--done-deps", "--yes"}, false, true},
 		{[]string{"tidy"}, false, false},
 		{[]string{"upgrade"}, false, false},
+		{[]string{"tidy", "--unknown-keys", "--yes"}, false, false},
+		{[]string{"upgrade", "--yes"}, false, false},
 	} {
 		rep := keysOf(t, mustRun(t, append([]string{"--json"}, c.args...)...))
+		// The key every other preview has, so that `if .dry_run then "preview"
+		// else "applied" end` reads these two as well (t-yp8r).
+		if preview := !slices.Contains(c.args, "--yes"); string(rep["dry_run"]) != boolJSON(preview) {
+			t.Errorf("%v: dry_run=%s, want %v", c.args, rep["dry_run"], preview)
+		}
 		if _, old := rep["changed"]; old {
 			t.Errorf("%v still carries `changed`", c.args)
 		}
@@ -158,4 +178,39 @@ func boolJSON(b bool) string {
 		return "true"
 	}
 	return "false"
+}
+
+// `epic show --json` has every key of the epic's `epic ls` row, with its value,
+// as `show` has a task's `ls` row. `open_deps` was in the row alone, so a reader
+// of the detail got null for an epic that waits (t-yp8r).
+func TestEpicShowHasEveryKeyOfItsRow(t *testing.T) {
+	initStore(t)
+	first := addEpicIn(t, "first", "o/r")
+	closed := addEpicIn(t, "closed", "o/r")
+	then := addEpicIn(t, "then", "o/r")
+	mustRun(t, "epic", "set", then, "--add-dep", first, "--add-dep", closed)
+	mustRun(t, "epic", "move", closed, "dropped")
+
+	for _, id := range []string{first, then} {
+		row := map[string]json.RawMessage{}
+		for line := range strings.Lines(mustRun(t, "--ndjson", "epic", "ls", "--all", "--all-repos")) {
+			if r := keysOf(t, line); string(r["id"]) == `"`+id+`"` {
+				row = r
+			}
+		}
+		if len(row) == 0 {
+			t.Fatalf("epic ls does not list %s", id)
+		}
+		for _, args := range [][]string{{"epic", "show", id}, {"epic", "show", id, "--no-body"}, {"show", id}} {
+			detail := keysOf(t, mustRun(t, append([]string{"--ndjson"}, args...)...))
+			for k, want := range row {
+				if got, ok := detail[k]; !ok || string(got) != string(want) {
+					t.Errorf("%v: %s = %s, epic ls has %s", args, k, got, want)
+				}
+			}
+		}
+	}
+	if got := keysOf(t, mustRun(t, "--ndjson", "epic", "show", then))["open_deps"]; string(got) != `["`+first+`"]` {
+		t.Errorf("open_deps = %s, want the open dep alone", got)
+	}
 }

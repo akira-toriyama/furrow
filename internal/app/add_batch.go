@@ -56,7 +56,7 @@ func (a *App) AddBatch(specs []BatchSpec) ([]core.Task, []string, error) {
 		if j, dup := byKey[k]; dup {
 			return nil, nil, specErr(batchSource, i, &s.AddSpec, core.Validationf("", "key %q is already used by %s (%q)", k, specCoord(j, specs[j].Line), specs[j].Title))
 		}
-		if idx.Has(k) {
+		if idx.Has(idx.ResolveID(k)) {
 			return nil, nil, specErr(batchSource, i, &s.AddSpec, core.Validationf("", "key %q is an existing task id — pick a key that is not an id", k))
 		}
 		byKey[k] = i
@@ -90,12 +90,12 @@ func (a *App) AddBatch(specs []BatchSpec) ([]core.Task, []string, error) {
 		spec.Deps = nil
 		for _, d := range s.Deps {
 			switch {
-			case idx.Has(d):
-				spec.Deps = append(spec.Deps, d)
+			case idx.Has(idx.ResolveID(d)):
+				spec.Deps = append(spec.Deps, idx.ResolveID(d))
 			default:
 				id, ok := idOfKey(d)
 				if !ok {
-					return nil, nil, specErr(batchSource, i, &s.AddSpec, core.Validationf("", "dependency %q is neither an existing task id nor a key in this batch", d))
+					return nil, nil, specErr(batchSource, i, &s.AddSpec, a.depMissErr("", d, "is neither an existing task id nor a key in this batch"))
 				}
 				if id == ids[i] {
 					return nil, nil, specErr(batchSource, i, &s.AddSpec, core.Validationf("", "a task cannot depend on itself (key %q)", d))

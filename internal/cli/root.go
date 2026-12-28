@@ -5,11 +5,12 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
 	"os/signal"
-	"sort"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -41,9 +42,9 @@ var autoCommitApp *app.App
 // they are absent; so are, deliberately, `init` (it creates the store
 // this hook would commit INTO, and never opens an App, so an entry for it
 // could not fire) and `sync` itself (its own git ritual). `edit` is in: its
-// --body/--body-file arm is a store write like note's (it was missing here, so
-// that arm's body landed neither committed nor journaled while `furrow note`
-// beside it was — t-m0v2); its $EDITOR / print-the-path arms write nothing
+// --body, --body-file and --replace arms are store writes like note's (it was
+// missing here, so a body they wrote landed neither committed nor journaled
+// while `furrow note` beside it was — t-m0v2); its $EDITOR / print-the-path arms write nothing
 // in-process and disarm the hook themselves (disarmAutoCommit). `config` is in
 // for the one arm that writes the board, `config set` on the board's
 // config.toml (t-cjtb: left out, the edit stayed uncommitted until the next
@@ -55,8 +56,7 @@ var autoCommitApp *app.App
 // change — it rides in on the next mutating command's commit — a graceful
 // degradation, never data loss.
 var mutatingCommands = map[string]bool{
-	"add": true, "claim": true, "release": true,
-	"note": true, "reconcile": true, "attach": true, "edit": true, "done": true,
+	"add": true, "note": true, "reconcile": true, "attach": true, "edit": true, "done": true,
 	"move": true, "set": true, "check": true, "epic": true,
 	"apply": true, "archive": true,
 	"unarchive": true, "rm": true, "tidy": true, "upgrade": true, "config": true,
@@ -98,11 +98,28 @@ var (
 	// commandLine is the argument list the root parses. cobra hands a
 	// flag-error hook the error and the command, never the arguments.
 	commandLine []string
+	// stdinRead is what the running command has read on stdin (readStdin), for
+	// the failure that comes after it: LockBoardAfterStdin and
+	// keepRefusedStdin keep it.
+	stdinRead   []byte
 	boardUnlock func()
 	// boardLockCmd is the command that took boardUnlock's lock — how openApp
 	// tells a lock a finished command left behind from the running one's own.
 	boardLockCmd *cobra.Command
+	// heldCopyWarning is the warning that the board is a git worktree's copy
+	// (app.CopyWarning), while the running command is one that writes: the
+	// refusal of the write says the same, so it is printed only when the
+	// command ends another way (sayCopyWarning).
+	heldCopyWarning string
 )
+
+// sayCopyWarning prints the held warning, once.
+func sayCopyWarning() {
+	if heldCopyWarning != "" {
+		stderrWarn(heldCopyWarning)
+		heldCopyWarning = ""
+	}
+}
 
 // noteHiddenBoard is the one stderr line a writing command prints while a
 // repo-local board hides the central board configured for the cwd
@@ -176,9 +193,8 @@ func Execute() int {
 	ctx, caught, stop := installSignalTrap(context.Background())
 	defer stop()
 
-	root := newRootCmd()
 	commandLine = os.Args[1:]
-	err := root.ExecuteContext(ctx)
+	err := runSteady(ctx, newRootCmd)
 	// After everything that reads or writes the board: the post-run hook on
 	// success, classifyFailure's notes on failure.
 	defer releaseBoardLock()
@@ -193,9 +209,18 @@ func Execute() int {
 	return int(fe.Code)
 }
 
+// asFailure is err as the *core.Error the envelope renders: app/core always
+// return one, and a bare error is a cobra usage/parse problem, a validation
+// error by contract.
+func asFailure(err error) *core.Error {
+	if fe := core.AsError(err); fe != nil {
+		return fe
+	}
+	return &core.Error{Code: core.CodeValidation, Kind: core.KindValidation, Msg: err.Error()}
+}
+
 // classifyFailure turns a failed root run into the *core.Error the envelope
-// renders — app/core always return one; a bare error is a cobra usage/parse
-// problem, a validation error by contract — and settles the queued notes
+// renders (asFailure) and settles the queued notes
 // for a run that FAILED. cobra skips PersistentPostRunE on a failed
 // RunE, so a note queued before a later failure would be lost:
 // it is printed here, ahead of the envelope. A body the failed
@@ -203,17 +228,20 @@ func Execute() int {
 // the hook that would have done it does not run. Shared with the test
 // harness (runCLI/runSplit) so the suite exercises the path the binary runs.
 func classifyFailure(err error) *core.Error {
-	fe := core.AsError(err)
-	if fe == nil {
-		fe = &core.Error{Code: core.CodeValidation, Kind: core.KindValidation, Msg: err.Error()}
+	fe := asFailure(err)
+	if fe.Kind == core.KindWorktreeCopy {
+		heldCopyWarning = ""
 	}
+	sayCopyWarning()
+	fe = laneFirst(fe)
 	if a := autoCommitApp; a != nil {
 		autoCommitApp = nil
+		fe = keepRefusedStdin(a, fe) // before settleWrites, which forgets the touched bodies
 		printNotes(a)
 		// A command can fail after one of its writes landed (an `apply` whose
 		// second directive names an unknown id); that write's error still
 		// deserves the note the success path would print.
-		noteNewLintErrors(a)
+		noteWriteFindings(a)
 		// A body it wrote is owed more: what a successful command's gets.
 		// Left out, that body was neither committed nor journaled — on an
 		// autocommit board it stayed modified with no warning, since a flush
@@ -229,6 +257,36 @@ func classifyFailure(err error) *core.Error {
 	return fe
 }
 
+// keepRefusedStdin keeps what a failed command read on stdin (app.KeepStdin)
+// and says where, in the returned copy of fe: a heredoc is gone once read, so
+// without this a mistyped id lost the text (t-tfs0). It is here and not in each
+// command, so an arm that starts to read stdin has it too. The message alone
+// carries the path: candidates are the refusal's own (the lanes there are).
+//
+// Three failures leave no file:
+//   - a refusal at the board lock, board-busy and every other kind
+//     (app.StdinKept): LockBoardAfterStdin kept the text, and names the whole
+//     re-run. A second file and a second command said it twice (t-7hj5).
+//   - a command that changed a body: the text can be in that body already, and
+//     passing it again would put it there twice.
+//   - apply: its text is a pull request's, which still has it, and a CI job
+//     deletes its checkout, the kept file included.
+func keepRefusedStdin(a *app.App, fe *core.Error) *core.Error {
+	if len(bytes.TrimSpace(stdinRead)) == 0 || fe.Kind == core.KindBoardBusy || a.StdinKept() || a.TouchedBodies() {
+		return fe
+	}
+	if top, _ := topLevel(runningCmd); top == "apply" {
+		return fe
+	}
+	kept := *fe
+	if path, err := a.KeepStdin(stdinRead); err != nil {
+		kept.Msg += fmt.Sprintf(". What this command read on stdin could not be kept (%v)", err)
+	} else {
+		kept.Msg += fmt.Sprintf(". What this command read on stdin is kept — pass it to the corrected command with `< %s`, after editing that file if the fix belongs in it", core.ShellQuote(path))
+	}
+	return &kept
+}
+
 // settleWrites gives a mutating command's writes their place in git: the
 // autocommit on a board that opted in, then the touched-bodies journal for
 // whatever body the flush did not commit. The success path (the root
@@ -241,7 +299,7 @@ func classifyFailure(err error) *core.Error {
 func settleWrites(cmd *cobra.Command, a *app.App, args []string) {
 	ctx := context.WithoutCancel(cmd.Context())
 	// The gate is keyed by the TOP-LEVEL name: cobra hands the hook the
-	// LEAF command, so `epic activate` used to arrive as "activate", miss
+	// LEAF command, so an epic's activation used to arrive as "activate", miss
 	// the set, and leave the activated line it wrote into the epic's
 	// body neither committed nor journaled (measured 2026-09-10: a plain
 	// sync reported it pending). The `epic` entry always meant the whole
@@ -320,134 +378,97 @@ func newRootCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "furrow",
 		Short: "Plain-text task tracker in git (per-task JSON shards + markdown bodies)",
-		Long: "furrow — a plain-text task tracker that lives in a git repo: an alternative\n" +
-			"to GitHub Projects/Issues. A person and a coding agent drive the same CLI.\n" +
-			"This help is the contract; `furrow <command> --help` is each command's.\n" +
-			"\n" +
-			"Files: structured metadata lives in one .furrow/tasks/<id>.json shard per\n" +
-			"task; long-form prose lives in .furrow/bodies/<id>.md. The bodies are YOURS\n" +
-			"— edit them by hand freely. Every other file furrow writes — tasks/*.json,\n" +
-			"epics/*.json, meta.json — is furrow-OWNED: NEVER hand-edit those. One\n" +
-			"deterministic marshaller writes them, so a manual edit fights the next\n" +
-			"write; change them through commands. furrow is CLI-only; the front-end\n" +
-			"(ridge, a TUI) is a separate repo that speaks this CLI's JSON. `furrow\n" +
-			"board` prints the board this directory resolves to, its lanes, and whether\n" +
-			"it is writable.\n" +
+		Long: "furrow — a plain-text task tracker that lives in a git repo. This help is the\n" +
+			"contract; `furrow <command> --help` is each command's.\n" +
 			"\n" +
 			"A session on a shared board (one with a git remote):\n" +
-			"  furrow sync && furrow brief    # converge, then orient: due, active epic,\n" +
-			"                                 # next picks, blocked, revisit\n" +
+			"\n" +
+			"  furrow sync && furrow brief    # pull, then: due, active epic, next picks\n" +
 			"  furrow show <id>               # one task, with its body\n" +
-			"  FURROW_AS=<name> furrow claim <id>    # where several sessions write\n" +
 			"  furrow move <id> in-progress\n" +
-			"  furrow note <id> \"<text>\"      # append to the body ('-' reads stdin)\n" +
-			"  furrow done <id>\n" +
+			"  furrow note <id> \"<text>\"      # append to the body (- reads stdin)\n" +
+			"  furrow done <id>               # names the tasks this close unblocked\n" +
 			"  furrow sync                    # publish what was written\n" +
-			"`furrow sync` before reading a shared board and after writing to it. A\n" +
-			"standalone board (`mode = \"standalone\"`, no remote) has nothing to sync.\n" +
 			"\n" +
-			"Where the verbs live: every field edit is a flag of `set <id>` (--title,\n" +
-			"--lane, --priority, --value, --effort, --add-label, --add-repo, --add-ref,\n" +
-			"--add-dep, …; `furrow set --help`). A task joins an epic with `set <id> -e\n" +
-			"<epic>` (`epic add` only CREATES an epic), and `show <id>` reads a task's\n" +
-			"dependency edges both ways (`deps` and `blocks`). The prose writes — `note`,\n" +
-			"`edit --body` / `--body-file`, a transition's `--note`, `attach`, `apply`'s\n" +
-			"annotation, `reconcile` — change the body AND advance `updated` whenever\n" +
-			"they write; a hand edit of bodies/<id>.md never advances it, which is what\n" +
-			"lint's reconcile-gap reads (`furrow reconcile <id>` answers that warning\n" +
-			"when the re-read changed nothing).\n" +
+			"Run `furrow sync` before you read a shared board and after you write to it. On\n" +
+			"a standalone board (`mode = \"standalone\"`, no remote) it only commits.\n" +
 			"\n" +
-			"Reads: a listing read answers for the board's repo scope — in a checkout\n" +
-			"the board scopes to a repo, that repo's tasks — and `ls` and `epic ls` list\n" +
-			"what is open. A read never narrows or truncates silently: when a scope, a\n" +
-			"default filter or a -n cap hides rows, one stderr note counts them (\"N\n" +
-			"closed task(s) hidden\", \"N task(s) outside <repo> hidden\", \"N draft(s)\n" +
-			"hidden\", \"showing N of M\"), and so does a -q selection on done/move/set.\n" +
-			"--all adds the closed rows, -r reads another repo and --all-repos the whole\n" +
-			"board, drafts included; each read's --help names its own notes. `revisit`\n" +
-			"and `stats` read under the same scope and print no such count. An explicit\n" +
-			"filter that matched nothing while almost resolving — an unknown lane, an\n" +
-			"unknown repo short name, a label uniquely naming a repo — is exit 2 with\n" +
-			"candidates, never a confident empty result.\n" +
+			"Commands:\n" +
+			commandListSlot +
 			"\n" +
-			"Exit codes: 0 ok (an empty query result is still 0) · 1 the command ran and\n" +
-			"the answer is negative: a task id was not found (kind not-found), `doctor`\n" +
-			"found problems (doctor-unhealthy), `lint` found errors (lint-errors), an\n" +
-			"`apply` directive failed (apply-failed) · 2 refused: fix the arguments, the\n" +
-			"board's state or where the command runs, then run it again — as typed it\n" +
-			"will not pass (an epic, repo or lane that names nothing is here, with\n" +
-			"candidates) · 3+ internal or environment: git, IO, a board newer than this\n" +
-			"furrow (a `sync` that a SIGINT/SIGTERM interrupted exits 130/143).\n" +
+			"Files: a task is .furrow/tasks/<id>.json, and its prose .furrow/bodies/<id>.md.\n" +
+			"The bodies are YOURS: edit them by hand freely. tasks/*.json, epics/*.json and\n" +
+			"meta.json are furrow-OWNED: NEVER hand-edit those, a command changes them.\n" +
 			"\n" +
-			"Errors: a non-zero exit writes one\n" +
-			"{\"error\":{kind,retryable,exit,message[,subject][,details][,candidates]}}\n" +
-			"object to stderr; stdout stays pure data (JSON with --json), so piping\n" +
-			"stdout to jq is always clean. Branch on `kind` (a closed kebab-case\n" +
-			"vocabulary — `furrow vocab error-kinds` prints it) and on `retryable` (true\n" +
-			"= re-running the same command is the documented recovery), never on the\n" +
-			"message prose.\n" +
+			"Writes: `set <id>` edits every field, and its -e <epic> files a task in an epic.\n" +
+			"`note`, `edit --body`, `edit --replace` and a --note write to the body and\n" +
+			"advance `updated`. A hand edit does not, nor does a write that changes nothing.\n" +
 			"\n" +
-			"JSON shapes are read off the signature: a command that takes ONE id (show,\n" +
-			"epic show) emits an OBJECT, a command whose Use says <id>... (done, move,\n" +
-			"set, unarchive) emits an ARRAY at every arity (the preview of a -q\n" +
-			"selection is one {dry_run, tasks} object instead), a one-id mutation emits\n" +
-			"{before, after, changed}, a command that creates (add, epic add) emits\n" +
-			"what it created, and the report-shaped commands (rm, archive, tidy,\n" +
-			"upgrade, apply) emit ONE object whatever they took. To read several tasks\n" +
-			"at once, `ls --all-repos -q 'id:a,b,c'` returns their rows (show takes one\n" +
-			"id; a second is exit 2). A mutation that changes nothing leaves `updated`\n" +
-			"alone — an idempotent retry writes no shard. A key has the same JSON type\n" +
-			"in every command's output (`epic` is an id and `active` a bool on every\n" +
-			"row). Keys are snake_case; the values of a closed vocabulary (kinds, codes)\n" +
-			"are kebab-case, and so is an object keyed by them. An instant is RFC 3339\n" +
-			"in UTC, a calendar day YYYY-MM-DD.\n" +
+			"Reads: in a checkout that the board scopes to a repo, a read covers that repo's\n" +
+			"tasks, and `ls` and `epic ls` list the open ones. A stderr note counts the rows\n" +
+			"that a scope, a default filter or -n hid (`revisit` and `stats` print none).\n" +
+			"--all adds the closed rows, -r reads another repo, and --all-repos the whole\n" +
+			"board, drafts included.\n" +
 			"\n" +
-			"Destructive operations preview unless --yes — the one list: archive, rm,\n" +
-			"epic rm, tidy, upgrade, a day move on `epic set --anchor` that re-dates a\n" +
-			"follower (with no follower it writes at once), and a -q selection on\n" +
-			"done/move/set. rm refuses a target something still references (kind\n" +
-			"referenced, details.references) unless --force; archive has no force.\n" +
+			"An empty flag or id is exit 2, with nothing read or written: `-e \"$EPIC\"` with\n" +
+			"EPIC unset is not a call without -e.\n" +
+			"\n" +
+			"What --json prints (--ndjson: one value per line):\n" +
+			"  show, epic show                     one OBJECT\n" +
+			"  a write to one <id>                 {before, after, changed}\n" +
+			"  a write to <id>...                  an ARRAY of those, for one id too\n" +
+			"  add, epic add                       what was created\n" +
+			"  rm, epic rm, archive, tidy,\n" +
+			"  upgrade, apply                      ONE report object\n" +
+			"`furrow schema <read>` (`furrow schema ls`) prints a read's keys and this\n" +
+			"board's lanes: check a jq filter against it. A write to a task is `furrow\n" +
+			"schema envelope`, one to an epic `furrow schema epic envelope`. A row has every\n" +
+			"key: null, [] or \"\" where it has no value.\n" +
+			"\n" +
+			"A non-zero exit ends stderr with one line (indented at a terminal),\n" +
+			"{\"error\":{kind,retryable,exit,message[,subject][,details][,candidates]}}, and\n" +
+			"stdout holds only data. Branch on `kind` (`furrow vocab error-kinds` lists them)\n" +
+			"and on `retryable` (true = run the same command again), never on the message.\n" +
+			"\n" +
+			"Exit codes:\n" +
+			"  0   ok, also for an empty result\n" +
+			"  1   it ran, and the answer is no: a task id that is not there (not-found),\n" +
+			"      doctor-unhealthy, lint-errors, apply-failed\n" +
+			"  2   refused: fix the arguments, the board or the directory first. An epic,\n" +
+			"      repo or lane that names nothing is here, with candidates\n" +
+			"  3+  internal or environment: git, IO, a board newer than this furrow\n" +
+			"\n" +
+			"Preview: archive, rm, epic rm, tidy, upgrade, a -q selection on done, move or\n" +
+			"set, and an `epic set --anchor` that moves the dates of other tasks write\n" +
+			"nothing without --yes.\n" +
+			"\n" +
+			"A write lands whole or not at all: if one is killed, the next write puts the\n" +
+			"board back first, and says so. `apply`, `archive`, `unarchive`, `tidy` and\n" +
+			"`upgrade` can stop half-way: run again, they go on from there.\n" +
 			"\n" +
 			"Several writers on one board:\n" +
-			"  claim          `furrow claim <id>` holds a task for 24 hours under the\n" +
-			"                 name in FURROW_AS (one word, yours to choose); `furrow\n" +
-			"                 release <id>` ends it. Only a second name's `claim` is\n" +
-			"                 refused (claim-held, exit 2). Every other write to a\n" +
-			"                 claimed task goes through and says on stderr who holds\n" +
-			"                 it. `furrow claim --help`.\n" +
-			"  board-busy     (exit 3, retryable) writes to one board take turns on this\n" +
-			"                 machine. One that waited 30s gave up with nothing read or\n" +
-			"                 written — re-run it. Reads never wait. (A `sync` that waits\n" +
-			"                 after a refused push has committed: `furrow sync --help`.)\n" +
-			"  stale-read     (exit 2) one write can lose what another writer made since\n" +
-			"                 you read: the replacement of a whole body (`edit --body` /\n" +
-			"                 `--body-file`). Pass that read's `updated` as\n" +
-			"                 --expect-updated and a task or epic written since is\n" +
-			"                 refused with nothing written. `furrow edit --help`.\n" +
-			"  worktree-copy  (exit 2) the .furrow in a linked git worktree of a repo\n" +
-			"                 that holds a configured board is a copy of it. Reads\n" +
-			"                 answer from the copy and warn on stderr; writes and sync\n" +
-			"                 are refused, and the error names the FURROW_DIR=<path>\n" +
-			"                 that reaches the board.\n" +
+			"  board-busy     (exit 3, retryable) another write held the board for 30s, or a\n" +
+			"                 git rebase is in progress there. Nothing was written.\n" +
+			"  stale-read     (exit 2) `edit --body` replaces what others wrote since you\n" +
+			"                 read, unless you pass that read's `updated` as\n" +
+			"                 --expect-updated: then it is refused.\n" +
+			"  worktree-copy  (exit 2) the .furrow in a git worktree is a copy of the board.\n" +
+			"                 Reads answer from it and warn; writes are refused, and the\n" +
+			"                 error names the FURROW_DIR=<path> that reaches the board.\n" +
 			"\n" +
-			"Layout version: a furrow reads and writes only a board on its own layout,\n" +
-			"and an ordinary write never raises a board's version. Only `furrow upgrade`\n" +
-			"does, and that is a flag day — afterwards no older furrow, pinned CI\n" +
-			"included, can use the board: read `furrow upgrade --help` before running\n" +
-			"it. Three kinds say which side is stale; branch on the kind, not the exit\n" +
-			"code:\n" +
-			"  schema-upgrade-required (exit 2)  the BOARD is behind this binary\n" +
-			"  schema-too-new          (exit 3)  the BINARY is behind the board: update\n" +
-			"                                    furrow (in CI: bump the pin)\n" +
-			"  schema-too-old          (exit 2)  the board is below the layout `furrow\n" +
-			"                                    upgrade` starts from\n" +
-			"`furrow board --json` reports the state (schema_state / writable) without\n" +
-			"failing: read it as a pre-flight.",
+			"Schema: a board declares a schema version, and a furrow reads and writes only\n" +
+			"its own. Only `furrow upgrade` raises a board, and afterwards no older furrow,\n" +
+			"pinned CI included, can use it: read `furrow upgrade --help` before running it.\n" +
+			"The kind says which side is behind:\n" +
+			"  schema-upgrade-required  (exit 2) the BOARD\n" +
+			"  schema-too-old           (exit 2) the BOARD, too old for this `upgrade`\n" +
+			"  schema-too-new           (exit 3) this FURROW: update it (in CI: bump the pin)\n" +
+			"`furrow board --json` never fails on this: read its `writable` first.",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		// An unknown TOP-LEVEL command gets the same structured error every
 		// child parent (`config`, `epic`, …) already returns — kind
-		// unknown-subcommand + the known names in candidates — instead of
+		// unknown-subcommand, the known names in the message — instead of
 		// cobra's tab-formatted prose, which carried neither. ArbitraryArgs is
 		// what routes the unknown token here: with Args nil, cobra's
 		// root-only legacyArgs check (inside Find) intercepts it with that
@@ -462,13 +483,14 @@ func newRootCmd() *cobra.Command {
 			if len(args) == 0 {
 				return cmd.Help()
 			}
-			return unknownSubcommandErr(cmd, args[0])
+			return unknownSubcommandErr(cmd, args)
 		},
 		// Record the running command for openApp's board-lock decision. No
 		// subcommand defines a persistent pre-run of its own, so cobra runs
 		// this one for every command.
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 			runningCmd, runningArgs = cmd, args
+			stdinRead, heldCopyWarning = nil, ""
 			return nil
 		},
 		// After a SUCCESSFUL mutating command, autocommit the board when it opted
@@ -480,6 +502,7 @@ func newRootCmd() *cobra.Command {
 		// it returns warnings), so a commit hiccup can't turn a successful mutation
 		// into a non-zero exit and make an agent retry.
 		PersistentPostRunE: func(cmd *cobra.Command, args []string) error {
+			sayCopyWarning()
 			a := autoCommitApp
 			autoCommitApp = nil // consume: the next command re-populates via openApp
 			if a == nil {
@@ -489,7 +512,7 @@ func newRootCmd() *cobra.Command {
 			// envelope to annotate (add): a no-op when an envelope path
 			// already drained them.
 			printNotes(a)
-			noteNewLintErrors(a)
+			noteWriteFindings(a)
 			settleWrites(cmd, a, args)
 			return nil
 		},
@@ -505,8 +528,8 @@ func newRootCmd() *cobra.Command {
 		CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: false},
 	}
 	root.SetVersionTemplate("{{.Version}}\n")
-	root.PersistentFlags().BoolVar(&flagJSON, "json", false, "output JSON to stdout (reads, mutations, and reports)")
-	root.PersistentFlags().BoolVar(&flagNDJSON, "ndjson", false, "compact JSON, one value per line — honored wherever --json is, and it wins when both are given")
+	root.PersistentFlags().BoolVar(&flagJSON, "json", false, "print JSON on stdout")
+	root.PersistentFlags().BoolVar(&flagNDJSON, "ndjson", false, "print compact JSON, one value per line (wins over --json)")
 
 	root.AddCommand(
 		newInitCmd(),
@@ -519,10 +542,7 @@ func newRootCmd() *cobra.Command {
 		newSearchCmd(),
 		newStatsCmd(),
 		newBoardCmd(),
-		newBoardsCmd(),
 		newDoctorCmd(),
-		newClaimCmd(),
-		newReleaseCmd(),
 		newEditCmd(),
 		newNoteCmd(),
 		newReconcileCmd(),
@@ -546,7 +566,13 @@ func newRootCmd() *cobra.Command {
 		newCommandsCmd(),
 		newVocabCmd(),
 	)
+	root.Long = strings.Replace(root.Long, commandListSlot, commandList(root), 1)
 	usageOnArity(root)
+	refuseEmptyArgs(root)
+	refuseMisread(root)
+	decimalIntFlags(root)
+	refuseEmptyFlags(root)
+	guideMistypes(root)
 	return root
 }
 
@@ -579,35 +605,13 @@ func usageOnArity(cmd *cobra.Command) {
 
 // topLevel resolves the command the root registered for cmd (cmd itself, or
 // the ancestor just below the root) and cmd's path without the root name
-// (`epic activate`) — the gate key and the autocommit subject respectively.
+// (`epic move`) — the gate key and the autocommit subject respectively.
 func topLevel(cmd *cobra.Command) (name, path string) {
 	top := cmd
 	for top.HasParent() && top.Parent().HasParent() {
 		top = top.Parent()
 	}
 	return top.Name(), strings.TrimPrefix(cmd.CommandPath(), cmd.Root().Name()+" ")
-}
-
-// unknownSubcommandErr is the validation error a parent command returns for an
-// unrecognized subcommand: exit 2 with the known subcommand names in
-// candidates, so an agent branches on the array instead of the exit-0 help
-// prose cobra prints by default (the root's own unknown-command path already
-// exits 2 — this gives a parent like `config` the same contract).
-func unknownSubcommandErr(cmd *cobra.Command, sub string) *core.Error {
-	var names []string
-	for _, c := range cmd.Commands() {
-		if c.Hidden || c.Name() == "help" || c.Name() == "completion" {
-			continue
-		}
-		names = append(names, c.Name())
-	}
-	sort.Strings(names)
-	return &core.Error{
-		Code:       core.CodeValidation,
-		Kind:       core.KindUnknownSubcommand,
-		Msg:        fmt.Sprintf("unknown subcommand %q for %q (known: %s)", sub, cmd.CommandPath(), strings.Join(names, ", ")),
-		Candidates: names,
-	}
 }
 
 // testClock, when set, replaces the wall clock of every App this process
@@ -617,12 +621,12 @@ var testClock core.Clock
 
 // openApp discovers the .furrow store from the current directory. Any
 // discovery-time scope warnings (e.g. a central board activated with no
-// enclosing git repo for an auto label) go to stderr, so stdout stays pure data.
+// usable origin in the checkout for an auto label) go to stderr, so stdout stays pure data.
 //
 // A writing command (lockingCommand) also takes the board lock here, before
 // anything of the store is read, and holds it until the process ends: the
 // write, the autocommit and the body journal all happen inside it. A wait
-// that runs out is board-busy, with nothing read or written.
+// that runs out is board-busy, with nothing written and stdin kept.
 func openApp() (*app.App, error) {
 	a, lock, err := openAppLockLater()
 	if err != nil {
@@ -637,8 +641,8 @@ func openApp() (*app.App, error) {
 // openAppLockLater is openApp for the arms that read stdin: it opens the
 // board WITHOUT the lock and returns the function that takes it. Such an arm
 // reads stdin to its end first and locks after, so a slow producer
-// (`make test | furrow note <id> -`, a person typing titles into `add
-// --stdin`) never makes every other writer on the board wait for it. lock
+// (`make test | furrow note <id> -`, a person typing NDJSON into `add
+// --batch -`) never makes every other writer on the board wait for it. lock
 // must run before the first read of the store — a read made outside the lock
 // is exactly the stale read the lock exists to prevent — and it is a no-op
 // for a command that is not a writer.
@@ -660,16 +664,26 @@ func openAppLockLater() (a *app.App, lock func() error, err error) {
 	if testClock != nil {
 		a.Clock = testClock
 	}
+	cmd := runningCmd
+	// A read of the board waits here for a pull that is rewriting it, and
+	// holds what it prints until the run is known to have read a board that
+	// stood still (steadyread.go).
+	if err := beginRead(cmd, a); err != nil {
+		return nil, nil, err
+	}
 	autoCommitApp = a // hand the resolved App to the root PersistentPostRunE autocommit hook
 	for _, w := range a.ScopeWarnings {
 		stderrWarn(w)
 	}
-	cmd := runningCmd
+	heldCopyWarning = a.CopyWarning()
+	if readsBoard(cmd) {
+		sayCopyWarning()
+	}
 	lock = func() error {
 		if !lockingCommand(cmd) || boardUnlock != nil {
 			return nil
 		}
-		unlock, err := a.LockBoard(cmd.Context())
+		unlock, err := a.LockBoardAfterStdin(cmd.Context(), stdinRead, rerunFrom)
 		if err != nil {
 			return err
 		}
@@ -678,6 +692,40 @@ func openAppLockLater() (a *app.App, lock func() error, err error) {
 		return nil
 	}
 	return a, lock, nil
+}
+
+// rerunFrom is the running command as one shell line that takes its stdin from
+// path. The variables for the board and the writer's name go in front: set as a
+// prefix of the first run, they are not in the shell that runs this line.
+//
+// The line runs the same from any directory: it starts by changing to the one
+// this run started in, and a relative FURROW_DIR is made absolute. A board
+// found from the cwd (its own .furrow, a pointer, a [[board]] scope) is found
+// again there, with the same repo scope; a FURROW_DIR naming that board would
+// have dropped the scope (FURROW_DIR injects none), so `add` would draft and a
+// -q selection would widen to the whole board.
+func rerunFrom(path string) string {
+	var words []string
+	if cwd, err := os.Getwd(); err == nil {
+		words = append(words, "cd", core.ShellQuote(cwd), "&&")
+	}
+	for _, name := range []string{app.EnvDir, app.EnvBoard, app.EnvAs} {
+		v := os.Getenv(name)
+		if v == "" {
+			continue
+		}
+		if name == app.EnvDir {
+			if abs, err := filepath.Abs(v); err == nil {
+				v = abs
+			}
+		}
+		words = append(words, name+"="+core.ShellQuote(v))
+	}
+	words = append(words, "furrow")
+	for _, arg := range commandLine {
+		words = append(words, core.ShellQuote(arg))
+	}
+	return strings.Join(words, " ") + " < " + core.ShellQuote(path)
 }
 
 // renderError prints a structured error object to stderr (never stdout, so a
@@ -706,8 +754,12 @@ func renderError(fe *core.Error) {
 		Error errBody `json:"error"`
 	}
 	env := envelope{Error: errBody{Kind: fe.Kind, Subject: fe.Subject, Retryable: fe.Retryable, Exit: int(fe.Code), Msg: fe.Msg, Details: fe.Details, Candidates: fe.Candidates}}
-	// Errors are always JSON on stderr — machine-readable for Claude/scripts,
-	// still readable for humans.
-	b := mustJSON(env)
-	fmt.Fprintln(errOut, string(b)) // stderr-raw: the error envelope is JSON, never a prefixed line
+	// Errors are always JSON on stderr. A person at a terminal gets it indented;
+	// any other reader gets one line, because a caller that cuts output by lines
+	// (`2>&1 | tail -3`) lost the message of an envelope spread over several.
+	text := jsonLine(env)
+	if stderrIsTTY() && !flagNDJSON {
+		text = string(mustJSON(env))
+	}
+	fmt.Fprintln(errOut, text) // stderr-raw: the error envelope is JSON, never a prefixed line
 }

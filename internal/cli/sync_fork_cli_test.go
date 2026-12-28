@@ -29,7 +29,7 @@ func (c *closeBoards) stop() *core.Error {
 	if fe == nil || fe.Kind != core.KindSyncConflict || fe.Code != core.CodeInternal {
 		c.t.Fatalf("sync = %+v, want sync-conflict (exit 3)\n%s%s", fe, stdout, stderr)
 	}
-	if !strings.Contains(stdout, "pulled=false pushed=false conflict=true") {
+	if !strings.Contains(stdout, "pulled=false pushed=false conflict=true") || !strings.HasSuffix(stdout, " failed=sync-conflict\n") {
 		c.t.Errorf("the progress line of a stopped sync reads:\n%s", stdout)
 	}
 	return fe
@@ -90,7 +90,7 @@ func TestSyncSameSecondDoubleCloseStopsBeforeTheRebase(t *testing.T) {
 		"so sync stopped before it; no rebase is in progress and nothing is stashed, and your local sync commit is intact. " +
 			"The steps settle the fork: a field the two sides set differently on another task is found only by the " +
 			"rebase, and stops the next sync with its own message. Settle " + id + " on upstream's side. In this order: (1) ",
-		"redo the work on " + theirs + ", the live task that carries " + id + "'s series upstream",
+		"redo the work on " + theirs + ", the open task that carries " + id + "'s series upstream",
 	} {
 		if !strings.Contains(fe.Msg, want) {
 			t.Errorf("message lacks %q:\n%s", want, fe.Msg)
@@ -184,18 +184,17 @@ func TestSyncForkStopNamesEveryFieldTheForkedTaskDisputes(t *testing.T) {
 	if len(fields) != 1 || !slices.Equal(fields[closedShard(id)], []string{"title"}) {
 		t.Errorf("details.fields = %v, want the title the two sides dispute on %s", details["fields"], id)
 	}
-	if want := "Decide " + closedShard(id) + ": title first: to take the other side's value, set it with a furrow " +
-		"command on this checkout (" + c.showUpstream(id) + " prints it); to keep yours, take theirs now and set " +
-		"yours again after the sync. Settle " + id + " on upstream's side. In this order: (1) "; !strings.Contains(fe.Msg, want) {
+	set := "furrow set " + id + " --title 'plants upstream'"
+	if want := "Decide " + closedShard(id) + ": title first (upstream's shard: " + c.showUpstream(id) + "). To take " +
+		"upstream's value, set it with a furrow command on this checkout: `" + set + "`. To keep yours, take upstream's " +
+		"now and set yours again after the sync. Settle " + id + " on upstream's side. In this order: (1) "; !strings.Contains(fe.Msg, want) {
 		t.Errorf("message lacks %q:\n%s", want, fe.Msg)
 	}
 	if strings.Contains(fe.Msg, "checkout @{u}") {
 		t.Errorf("the closes agree, and the message takes upstream's shard:\n%s", fe.Msg)
 	}
 
-	c.on(c.b)
-	mustRun(t, "set", id, "--title", "plants upstream")
-	c.follow(fe.Msg, strings.Trim(c.showUpstream(id), "`"), "furrow rm "+mine+" --yes", "furrow sync")
+	c.follow(fe.Msg, strings.Trim(c.showUpstream(id), "`"), set, "furrow rm "+mine+" --yes", "furrow sync")
 	c.wantSettled([]string{theirs}, mine)
 	if got := c.tasks(c.b)[id].Title; got != "plants upstream" {
 		t.Errorf("the title = %q, want the value both sides now agree on", got)

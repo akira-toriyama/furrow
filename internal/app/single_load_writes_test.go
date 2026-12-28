@@ -53,7 +53,7 @@ func TestWritesLoadTheBoardOnce(t *testing.T) {
 // reads used to put the slot check and the write on different snapshots).
 func TestBoxWritesReadTheBoxesOnce(t *testing.T) {
 	a, spy := spyApp(t)
-	box, err := a.EpicAdd("epic", EpicAddOpts{Repos: []string{"me/x"}})
+	box, err := a.EpicAdd("epic", EpicAddOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,11 +74,11 @@ func TestBoxWritesReadTheBoxesOnce(t *testing.T) {
 		t.Errorf("set -e over 3 ids read the epics %d times; want at most 2, never per task", spy.epicLoads)
 	}
 	spy.epicLoads = 0
-	if _, _, _, err := a.EpicActivate(box.ID, ""); err != nil {
+	if _, _, _, err := epicActivate(a, box.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if spy.epicLoads != 1 {
-		t.Errorf("epic activate read the epics %d times; want 1", spy.epicLoads)
+		t.Errorf("epic move read the epics %d times; want 1", spy.epicLoads)
 	}
 }
 

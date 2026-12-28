@@ -2,9 +2,12 @@ package cli
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v11/internal/app"
+	"github.com/akira-toriyama/furrow/v11/internal/config"
 	"github.com/spf13/cobra"
 )
 
@@ -16,34 +19,55 @@ import (
 func newBoardCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "board",
-		Short: "Print the active board: store path, mode/layout, scope, lane vocabulary, and schema state",
-		Long: "Print the resolved board furrow is acting on: the store path (where writes\n" +
-			"land), how it was discovered (env | local | pointer | user-config), the two\n" +
-			"board axes — mode (shared | standalone, from the board's config.toml) and\n" +
-			"layout (central | repo-local, derived from the source and never configured)\n" +
-			"— the repo scope that filters reads, and the lane vocabulary (lanes /\n" +
-			"next-lanes / default / done / terminal) plus the stale/archive windows. It is the\n" +
-			"introspection call for \"what lanes exist and what scope is active\" — so a\n" +
-			"typo'd `--lane`/`move` need not be provoked to learn the lanes. --json emits the\n" +
-			"object; --ndjson emits it as one compact line.\n\n" +
-			"It also answers \"can I write here, and if not, which side is stale?\" without\n" +
-			"provoking an error:\n" +
-			"  schema_version         the layout the BOARD declares (0 = unstamped)\n" +
-			"  binary_schema_version  the layout THIS furrow writes\n" +
-			"  schema_state           current | outdated | too-new | unreadable\n" +
-			"  writable               true only when the two agree and copy_of is empty\n" +
-			"  copy_of                the board this store is a git worktree's copy of\n" +
-			"                         (\"\" = not a copy). Writes here are refused (kind\n" +
-			"                         worktree-copy); FURROW_DIR=<copy_of> reaches the board\n" +
-			"Both stores are covered — a board that has archived anything is TWO stores\n" +
-			"(.furrow/ and .furrow/archive/), each with its own layout version; the worst\n" +
-			"state wins. This command NEVER fails on a version mismatch — it reports it, so\n" +
-			"it is the one thing that still answers when nothing else can. Read it as a\n" +
-			"pre-flight (`writable != true` -> stop) instead of watching every task read\n" +
-			"fail with \"task not found\".",
-		Example: "  furrow board            # human summary\n" +
-			"  furrow board --json     # {store, copy_of, source, mode, layout, scope_repo, lanes, writable, ...}\n" +
-			"  furrow board --json | jq -e '.writable'   # CI pre-flight: is this board writable?",
+		Short: "Print the board in use: its store, mode, scope, lanes and schema",
+		Long: "Print the board furrow uses here: its store, mode, scope, lanes and schema.\n" +
+			"\n" +
+			"  furrow board\n" +
+			"  furrow board --json | jq -e .writable          # a CI pre-flight\n" +
+			"  furrow board --json | jq -r '.lanes[]'\n" +
+			"  furrow schema board | jq '.properties | keys'  # every key of --json\n" +
+			"\n" +
+			"It never fails on a schema that is not this furrow's, so read it first where\n" +
+			"every other command may be refused.\n" +
+			"\n" +
+			"The board:\n" +
+			"  store        the directory that writes land in\n" +
+			"  source       how it was found: env, local, pointer or user-config\n" +
+			"  mode         shared or standalone, from the board's config.toml\n" +
+			"  layout       central (outside the repos it serves) or repo-local (inside one).\n" +
+			"               It follows from `source`, so no key sets it\n" +
+			"  scope_repo   the repo that reads keep to (\"\" = the whole board)\n" +
+			"\n" +
+			"The lanes of tasks: `lanes` is all of them, and next_lanes those that `furrow\n" +
+			"next` reads; it never takes a task from `terminal`. A start date says nothing\n" +
+			"in start_ignore_lanes, nor does a due date in due_ignore_lanes.\n" +
+			"\n" +
+			"The lanes of epics have other names on every board, so read one by its role:\n" +
+			"  epic_default_lane    where a new epic goes\n" +
+			"  epic_active_lane     the epics being worked\n" +
+			"  epic_standing_lane   the permanent epics (\"\" = the board has no such lane)\n" +
+			"  epic_done_lane       where a finished epic goes\n" +
+			"  epic_closed_lanes    every closed lane, epic_done_lane included\n" +
+			"A mistake in [epic.lanes] puts furrow's defaults here, and `furrow lint` names\n" +
+			"the key. epic_max_active_per_repo is how many epics of the active lane may use\n" +
+			"one repo (0 = no limit).\n" +
+			"\n" +
+			"meta_keys is what --meta takes: {\"<key>\": {\"type\", \"description\"}}.\n" +
+			"\n" +
+			"Can I write here, and if not, which side is behind?\n" +
+			"  writable                true when the store is on this furrow's schema, is no\n" +
+			"                          copy, and has no symbolic link that stops its writes\n" +
+			"                          (`furrow doctor`)\n" +
+			"  schema_version          the schema of the board (0 = none declared)\n" +
+			"  binary_schema_version   the schema this furrow writes\n" +
+			"  schema_state            current, outdated, too-new or unreadable\n" +
+			"  copy_of                 the board that this store is a git worktree's copy of\n" +
+			"                          (\"\" = no copy). Writes here are refused;\n" +
+			"                          FURROW_DIR=<copy_of> reaches the board\n" +
+			"An archive has a schema of its own, and schema_version and schema_state give the\n" +
+			"worse of the two. So `writable` true beside another state than current means\n" +
+			"that only what opens the archive is refused: `ls --archived`, `lint`, `archive`\n" +
+			"and `rm`.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
@@ -58,88 +82,6 @@ func newBoardCmd() *cobra.Command {
 			printBoardHuman(info)
 			return nil
 		},
-	}
-}
-
-// newBoardsCmd lists every CONFIGURED board — the machine-wide view `board`
-// cannot give, because `board` answers for one cwd and exits 2 where no board
-// is in scope. `boards` never resolves against cwd at all, so it answers
-// everywhere; a GUI front-end running at cwd=/ reads it to locate the central
-// board instead of re-parsing furrow's config format itself.
-func newBoardsCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "boards",
-		Short: "List the configured boards (user-level config), independent of cwd",
-		Long: "List every [[board]] in the user-level config\n" +
-			"(${XDG_CONFIG_HOME:-~/.config}/furrow/config.toml), in file order, WITHOUT\n" +
-			"resolving against cwd — this works (exit 0) exactly where other commands\n" +
-			"exit 2 because no board is in scope, so it is the diagnosis call for \"which\n" +
-			"boards does this machine know about?\" and the one-call bootstrap for a GUI\n" +
-			"front-end. The JSON is {config, boards: []}: `config` names the file read\n" +
-			"(whether or not it exists), and each entry carries the resolved store path\n" +
-			"and scopes, the DECLARED repo (\"auto\" cannot resolve without a\n" +
-			"checkout), `exists` (a store is there) beside `on_disk` (a directory is\n" +
-			"there at all — unreadable and missing differ), and the same vocabulary + schema keys as\n" +
-			"`furrow board` (one parser reads both). A missing board keeps an EMPTY\n" +
-			"vocabulary — reported, never guessed. No config or no usable [[board]] is\n" +
-			"boards: [] with exit 0 — that emptiness is the finding. The FURROW_BOARD env\n" +
-			"override is a per-invocation redirect, not machine config, so it is not\n" +
-			"listed; while it is set, a stderr note names it and its one scope (or the\n" +
-			"FURROW_DIR that outranks it), because discovery then reads none of the\n" +
-			"listed entries.",
-		Example: "  furrow boards           # human summary of every configured board\n" +
-			"  furrow boards --json    # {config, boards: [{store, scopes, repo, exists, on_disk, lanes, writable, ...}]}\n" +
-			"  furrow boards --json | jq -r '.boards[].store'",
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			list, warns, err := app.Boards()
-			if err != nil {
-				return err
-			}
-			for _, w := range warns {
-				fmt.Fprintf(errOut, "note: %s\n", w)
-			}
-			if jsonMode() {
-				emitObject(list)
-				return nil
-			}
-			printBoardsHuman(list)
-			return nil
-		},
-	}
-}
-
-// printBoardsHuman renders the configured-board listing: the config path, then
-// one small block per board (details live in --json).
-// boardStateLine is the one-line state a configured board gets in `boards` and
-// `doctor` alike: the schema state, or what stands in for it when the store is
-// not there at all. One definition, so the two listings cannot word the same
-// board differently.
-func boardStateLine(b app.BoardEntry) string {
-	state := b.SchemaState
-	switch {
-	case !b.Exists && b.OnDisk:
-		state = "not a furrow store"
-	case !b.Exists:
-		state = "missing (not on disk)"
-	}
-	repo := b.Repo
-	if repo == "" {
-		repo = "(none)"
-	}
-	return fmt.Sprintf("  repo: %s  state: %s  writable: %t", repo, state, b.Writable)
-}
-
-func printBoardsHuman(l *app.BoardsList) {
-	fmt.Fprintf(out, "config: %s\n", l.Config)
-	if len(l.Boards) == 0 {
-		fmt.Fprintln(out, "no boards configured — `furrow config init` writes the template")
-		return
-	}
-	for _, b := range l.Boards {
-		fmt.Fprintf(out, "\n%s\n", b.Store)
-		fmt.Fprintln(out, boardStateLine(b))
-		fmt.Fprintf(out, "  scopes: %s\n", strings.Join(b.Scopes, ", "))
 	}
 }
 
@@ -171,7 +113,25 @@ func printBoardHuman(b app.BoardInfo) {
 	fmt.Fprintf(out, "default:  %s\n", b.DefaultLane)
 	fmt.Fprintf(out, "done:     %s\n", b.DoneLane)
 	fmt.Fprintf(out, "terminal: %s\n", strings.Join(b.Terminal, ", "))
+	fmt.Fprintf(out, "start ignored in: %s\n", strings.Join(b.StartIgnoreLanes, ", "))
+	fmt.Fprintf(out, "due ignored in:   %s\n", strings.Join(b.DueIgnoreLanes, ", "))
 	fmt.Fprintf(out, "epic id:  %s\n", b.EpicIDPrefix)
+	standing := b.EpicStandingLane
+	if standing == "" {
+		standing = "(none)"
+	}
+	fmt.Fprintf(out, "epic lanes:    %s\n", strings.Join(b.EpicLanes, ", "))
+	fmt.Fprintf(out, "epic default:  %s\n", b.EpicDefaultLane)
+	fmt.Fprintf(out, "epic active:   %s\n", b.EpicActiveLane)
+	fmt.Fprintf(out, "epic standing: %s\n", standing)
+	fmt.Fprintf(out, "epic done:     %s\n", b.EpicDoneLane)
+	fmt.Fprintf(out, "epic closed:   %s\n", strings.Join(b.EpicClosedLanes, ", "))
+	limit := fmt.Sprintf("%d active per repo", b.EpicMaxActivePerRepo)
+	if b.EpicMaxActivePerRepo == 0 {
+		limit = "(none)"
+	}
+	fmt.Fprintf(out, "epic limit:    %s\n", limit)
+	fmt.Fprintf(out, "meta keys: %s\n", metaKeysLine(b.MetaKeys))
 	fmt.Fprintf(out, "schema:   %s\n", schemaLine(b))
 	if line := boardGitLine(b.Git); line != "" {
 		fmt.Fprintf(out, "git:      %s\n", line)
@@ -182,6 +142,19 @@ func printBoardHuman(b app.BoardInfo) {
 	}
 	fmt.Fprintf(out, "stale_days: %d, archive_older_than_days: %d, timezone: %s\n",
 		b.StaleDays, b.ArchiveOlderThanDays, tz)
+}
+
+// metaKeysLine is the board's meta keys on one line, each with its type:
+// "paths (array), weather (string)", or "(none)".
+func metaKeysLine(keys map[string]config.MetaKey) string {
+	if len(keys) == 0 {
+		return "(none)"
+	}
+	parts := make([]string, 0, len(keys))
+	for _, k := range slices.Sorted(maps.Keys(keys)) {
+		parts = append(parts, k+" ("+keys[k].Type+")")
+	}
+	return strings.Join(parts, ", ")
 }
 
 // boardGitLine renders the board's git state for humans (doctor's gitLine is the
@@ -224,23 +197,33 @@ func boardGitLine(g app.BoardGit) string {
 
 // schemaLine says which side is stale and what to do about it. `board` is the
 // one command that still answers on a board no other command can open, so this
-// line is the human's first diagnosis when furrow starts refusing writes.
+// line is the human's first diagnosis when furrow starts refusing writes. It
+// prints the refusal itself (SchemaErr) and never a remedy of its own: the one
+// it had told a board below the upgrade floor to run the `furrow upgrade` that
+// refuses it (t-mh2d).
 func schemaLine(b app.BoardInfo) string {
-	switch b.SchemaState {
-	case app.SchemaOutdated:
-		return fmt.Sprintf("v%d (board) / v%d (binary) — OUTDATED: nothing reads or writes it until `furrow upgrade`",
-			b.SchemaVersion, b.BinarySchemaVersion)
-	case app.SchemaTooNew:
-		return fmt.Sprintf("v%d (board) / v%d (binary) — UNREADABLE: this furrow is too old; update it",
-			b.SchemaVersion, b.BinarySchemaVersion)
-	case app.SchemaUnreadable:
-		return fmt.Sprintf("unreadable meta.json / v%d (binary) — restore it from git", b.BinarySchemaVersion)
-	default:
-		if !b.Writable {
-			// The layout is current and writes are refused all the same: the
-			// store is a worktree copy, which the `copy of:` line explains.
-			return fmt.Sprintf("v%d (board) / v%d (binary) — current; not writable (worktree copy)", b.SchemaVersion, b.BinarySchemaVersion)
+	store := "board"
+	if b.ArchiveOnly {
+		store = "archive/"
+	}
+	line := fmt.Sprintf("v%d (%s) / v%d (binary)", b.SchemaVersion, store, b.BinarySchemaVersion)
+	if b.SchemaState == app.SchemaUnreadable {
+		line = fmt.Sprintf("unknown (%s) / v%d (binary)", store, b.BinarySchemaVersion)
+	}
+	switch {
+	case b.SchemaErr != nil:
+		line += fmt.Sprintf(" — %s: %v", strings.ToUpper(b.SchemaState), b.SchemaErr)
+		if b.ArchiveOnly && b.Writable {
+			line += "; the board itself is writable"
 		}
-		return fmt.Sprintf("v%d (board) / v%d (binary) — writable", b.SchemaVersion, b.BinarySchemaVersion)
+		return line
+	case b.CopyOf != "":
+		// The layout is current and writes are refused all the same: the
+		// `copy of:` line explains.
+		return line + " — current; not writable (worktree copy)"
+	case b.LinkErr != nil:
+		return line + fmt.Sprintf(" — current; not writable: %v", b.LinkErr)
+	default:
+		return line + " — writable"
 	}
 }

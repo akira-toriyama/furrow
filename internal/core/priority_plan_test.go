@@ -2,7 +2,9 @@ package core
 
 import (
 	"errors"
+	"math"
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -171,5 +173,104 @@ func TestPlanRelativePriorityValidation(t *testing.T) {
 				t.Errorf("err = %v, want code %d", err, c.wantCode)
 			}
 		})
+	}
+}
+
+// A placement counts from its neighbors' numbers, and a shard may hold any
+// integer. The sums used to wrap, so a task meant for the end of a lane went to
+// its start at exit 0. Every lane of up to three tasks over the numbers where
+// the arithmetic turns is tried, at every place, with the smallest, the default
+// and the largest step.
+func TestPlacementsKeepTheOrderAtTheEndsOfTheRange(t *testing.T) {
+	numbers := []int{math.MinInt, PriorityMin - 1, PriorityMin, PriorityMin + 5, 0, 100, 101, PriorityMax - 5, PriorityMax, PriorityMax + 1, math.MaxInt}
+	var lanes [][]int
+	for i, a := range numbers {
+		lanes = append(lanes, []int{a})
+		for j, b := range numbers[i:] {
+			lanes = append(lanes, []int{a, b})
+			for _, c := range numbers[i+j:] {
+				lanes = append(lanes, []int{a, b, c})
+			}
+		}
+	}
+	ids := []string{"t-a", "t-b", "t-c"}
+	// check applies a plan and compares the lane's order with want.
+	check := func(t *testing.T, what string, lane []int, step, target int, moves []PriorityChange, want []string) {
+		t.Helper()
+		pri := map[string]int{"t-new": target}
+		for i, p := range lane {
+			pri[ids[i]] = p
+		}
+		written := []int{target}
+		for _, m := range moves {
+			if pri[m.ID] != m.From || m.From == m.To {
+				t.Errorf("%s, lane %v, step %d: move %+v is not one of %d", what, lane, step, m, pri[m.ID])
+			}
+			pri[m.ID] = m.To
+			written = append(written, m.To)
+		}
+		if lo, hi := slices.Min(written), slices.Max(written); lo < PriorityMin || hi > PriorityMax {
+			t.Errorf("%s, lane %v, step %d: wrote %v, outside the range", what, lane, step, written)
+		}
+		// Two tasks the plan left alone may share a number, in id order; the
+		// placed one shares its number with none.
+		for i := 1; i < len(want); i++ {
+			a, b := want[i-1], want[i]
+			if pri[a] > pri[b] || (pri[a] == pri[b] && (a == "t-new" || b == "t-new")) {
+				t.Errorf("%s, lane %v, step %d: order %v has priorities %v", what, lane, step, want, pri)
+				return
+			}
+		}
+	}
+	for _, lane := range lanes {
+		idx := &Index{}
+		var members []string
+		for i, p := range lane {
+			idx.Add(Task{ID: ids[i], Lane: "ready", Priority: p})
+			members = append(members, ids[i])
+		}
+		for _, step := range []int{1, 10, PriorityMax} {
+			for _, base := range []int{1, 100, PriorityMax} {
+				target, moves := idx.NextPriority("ready", "", base, step)
+				check(t, "tail", lane, step, target, moves, append(slices.Clone(members), "t-new"))
+			}
+		}
+		idx.Add(Task{ID: "t-new", Lane: "ready", Priority: 100})
+		for i, ref := range members {
+			for _, step := range []int{1, 10, PriorityMax} {
+				for _, base := range []int{1, 100, PriorityMax} {
+					for _, before := range []bool{true, false} {
+						target, moves, err := idx.PlanRelativePriority("t-new", ref, before, base, step)
+						if err != nil {
+							t.Fatal(err)
+						}
+						at, what := i+1, "after "+ref
+						if before {
+							at, what = i, "before "+ref
+						}
+						check(t, what, lane, step, target, moves, slices.Insert(slices.Clone(members), at, "t-new"))
+					}
+				}
+			}
+		}
+	}
+}
+
+// A respace is the last resort: a neighbor outside the range moves nobody while
+// a number inside it still fits.
+func TestPlacementBesideAnOutOfRangeNeighborMovesNobodyWhileANumberFits(t *testing.T) {
+	idx := planIndex(
+		[3]any{"t-low", "ready", math.MinInt},
+		[3]any{"t-mid", "ready", 100},
+		[3]any{"t-top", "ready", math.MaxInt},
+		[3]any{"t-new", "ready", 5},
+	)
+	for _, c := range []struct {
+		ref    string
+		before bool
+	}{{"t-mid", true}, {"t-mid", false}, {"t-top", true}, {"t-low", false}} {
+		if _, moves, err := idx.PlanRelativePriority("t-new", c.ref, c.before, 100, 10); err != nil || len(moves) != 0 {
+			t.Errorf("before=%v %s: moves = %v, err = %v; want none", c.before, c.ref, moves, err)
+		}
 	}
 }

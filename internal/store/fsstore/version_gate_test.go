@@ -202,7 +202,7 @@ func TestSaveNeverRaisesBoardVersion(t *testing.T) {
 // A populated board with NO meta.json is the same lie by another door: stamping
 // it with this binary's version would claim a layout the shards were never
 // written in. Writes refuse, and so do reads: the layout is unknown, and the
-// refusal is the one `furrow upgrade` gives such a board (schema-too-old).
+// refusal is meta-missing.
 func TestSaveRefusesShardsWithoutMeta(t *testing.T) {
 	root := t.TempDir()
 	s := New(root, gateLanes, "t-", "e-", 5)
@@ -215,15 +215,15 @@ func TestSaveRefusesShardsWithoutMeta(t *testing.T) {
 		t.Fatal(err)
 	}
 	var re *core.Error
-	if _, err := s.Load(); !errors.As(err, &re) || re.Kind != core.KindSchemaTooOld {
-		t.Fatalf("Load of shards with no meta = %v, want schema-too-old", err)
+	if _, err := s.Load(); !errors.As(err, &re) || re.Kind != core.KindMetaMissing || re.Subject != "meta" {
+		t.Fatalf("Load of shards with no meta = %v, want meta-missing", err)
 	}
 	err := s.Save(&core.Index{Tasks: []core.Task{
 		{ID: "t-0001", Title: "x", Lane: "ready", Priority: 100},
 	}})
 	var fe *core.Error
-	if !errors.As(err, &fe) || fe.Kind != core.KindSchemaUpgradeRequired {
-		t.Fatalf("Save error = %v, want id schema-upgrade-required", err)
+	if !errors.As(err, &fe) || fe.Kind != core.KindMetaMissing || fe.Subject != "meta" {
+		t.Fatalf("Save error = %v, want meta-missing", err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "meta.json")); !os.IsNotExist(err) {
 		t.Error("the refused Save must not have re-stamped meta.json")
@@ -233,8 +233,7 @@ func TestSaveRefusesShardsWithoutMeta(t *testing.T) {
 // An outdated board refuses every write, not just the task shard write. The
 // subtle ones are the doors that do not go through Save(): an epic shard
 // written onto a board that old would plant a shape the board never promised
-// — the same lie the shard gate exists to prevent — and RemoveRetiredShards
-// would delete the records the board's own layout still reads. SaveBody/SaveAsset
+// — the same lie the shard gate exists to prevent. SaveBody/SaveAsset
 // matter for a different reason: without the gate, a refused `add` still leaves
 // its body on disk (an orphan the next lint flags), so the refusal isn't total.
 func TestOutdatedBoardIsReadOnlyForEveryWrite(t *testing.T) {
@@ -248,22 +247,10 @@ func TestOutdatedBoardIsReadOnlyForEveryWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	retired := filepath.Join(root, "repos", "owner__app.json")
-	if err := os.MkdirAll(filepath.Dir(retired), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(retired, []byte("{}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
 	writes := map[string]func() error{
 		"Save":     func() error { return s.Save(&core.Index{Tasks: []core.Task{{ID: "t-0001", Title: "x"}}}) },
 		"SaveBody": func() error { return s.SaveBody("t-0001", "# x\n") },
 		"SaveEpic": func() error { return s.SaveEpic(&core.Epic{ID: "e-0001", Title: "epic"}) },
-		"RemoveRetiredShards": func() error {
-			_, err := s.RemoveRetiredShards()
-			return err
-		},
 		"SaveAsset": func() error {
 			_, err := s.SaveAsset("t-0001", "shot.png", []byte("x"))
 			return err
@@ -284,9 +271,6 @@ func TestOutdatedBoardIsReadOnlyForEveryWrite(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(p))); !os.IsNotExist(err) {
 			t.Errorf("%s exists — an outdated board must refuse every write, totally", p)
 		}
-	}
-	if _, err := os.Stat(retired); err != nil {
-		t.Errorf("the refused removal must leave repos/ as it was: %v", err)
 	}
 }
 

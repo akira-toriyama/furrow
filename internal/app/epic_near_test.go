@@ -30,10 +30,10 @@ func TestEpicMissNamesTheNearestEpics(t *testing.T) {
 		core.Epic{ID: "e-4c5n", Title: "docs pass"},
 		core.Epic{ID: "e-7wq4", Title: "release notes"},
 		core.Epic{ID: "e-b6yd", Title: "lint for stale deps"},
-		core.Epic{ID: "e-f82a", Title: "old daemon", Closed: &closed},
+		core.Epic{ID: "e-f82a", Title: "old daemon", Lane: "achieved", Closed: &closed},
 		core.Epic{ID: "e-f82z", Title: "clean shutdown of the server"},
 		core.Epic{ID: "e-h9tk", Title: "board moves"},
-		core.Epic{ID: "e-k2sr", Title: "parking-lot", Closed: &closed},
+		core.Epic{ID: "e-k2sr", Title: "parking-lot", Lane: "dropped", Closed: &closed},
 	)
 	for _, c := range []struct {
 		name, ref string

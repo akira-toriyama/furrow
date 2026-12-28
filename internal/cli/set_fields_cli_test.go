@@ -17,7 +17,6 @@ type setEnvelope struct {
 	Before     *core.Task            `json:"before"`
 	After      *core.Task            `json:"after"`
 	Changed    []string              `json:"changed"`
-	Clamped    []clampedView         `json:"clamped"`
 	Renumbered []core.PriorityChange `json:"renumbered"`
 }
 
@@ -36,10 +35,10 @@ func setOne(t *testing.T, id string, flags ...string) setEnvelope {
 	return envs[0]
 }
 
-// addBox creates an epic with one repo and returns its id.
+// addBox creates an epic and returns its id.
 func addBox(t *testing.T, title string, flags ...string) string {
 	t.Helper()
-	out := mustRun(t, append([]string{"--json", "epic", "add", title, "--repo", "o/r"}, flags...)...)
+	out := mustRun(t, append([]string{"--json", "epic", "add", title}, flags...)...)
 	var box struct {
 		ID string `json:"id"`
 	}
@@ -112,7 +111,7 @@ func TestAnEmptyValueNeverClears(t *testing.T) {
 		{[]string{"set", id, "--title", ""}, "--title"},
 		{[]string{"set", id, "--add-ref", ""}, "--add-ref"},
 		{[]string{"epic", "set", box, "--goal", ""}, "--clear-goal"},
-		{[]string{"epic", "add", "another", "--repo", "o/r", "--goal", ""}, "--goal"},
+		{[]string{"epic", "add", "another", "--goal", ""}, "--goal"},
 		{[]string{"add", "t", "-r", "o/r", "-e", ""}, "--unfiled"},
 		{[]string{"add", "t", "-r", ""}, "--draft"},
 		{[]string{"add", "t", "-r", "o/r", "--lane", ""}, "--lane"},
@@ -148,7 +147,7 @@ func TestAnEmptyValueNeverClears(t *testing.T) {
 func TestClearEpicClearGoalAndUnfiled(t *testing.T) {
 	initStore(t)
 	box := addBox(t, "focus", "--goal", "ship it")
-	mustRun(t, "epic", "activate", box)
+	mustRun(t, "epic", "move", box, "active")
 	id := addTask(t, "inherits the active epic", "-r", "o/r")
 	if got := shown(t, id).Epic; got != box {
 		t.Fatalf("a bare add should inherit %s, got %q", box, got)
@@ -193,7 +192,7 @@ func TestClearEpicClearGoalAndUnfiled(t *testing.T) {
 func TestBatchLineUnfiled(t *testing.T) {
 	initStore(t)
 	box := addBox(t, "focus")
-	mustRun(t, "epic", "activate", box)
+	mustRun(t, "epic", "move", box, "active")
 
 	for _, line := range []string{
 		`{"title":"a","epic":""}`,

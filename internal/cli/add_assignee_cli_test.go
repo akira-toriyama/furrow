@@ -76,13 +76,13 @@ func TestCLIAddAssigneeRepoFilesAWishForAnotherRepo(t *testing.T) {
 		}
 	}
 
-	// --stdin: the flag is shared by every line.
-	got, stderr = add("one\ntwo\n", "--stdin", "-r", "o/lib", "--assignee-repo", "lib")
+	// --batch with the flag: it is shared by every line that names none.
+	got, stderr = add(titleLines(t, "one", "two"), "--batch", "-", "-r", "o/lib", "--assignee-repo", "lib")
 	if len(got) != 2 || got[0].AssigneeRepo != "o/lib" || got[1].AssigneeRepo != "o/lib" {
-		t.Errorf("add --stdin --assignee-repo lib = %+v, want both worked by o/lib", got)
+		t.Errorf("add --batch - --assignee-repo lib = %+v, want both worked by o/lib", got)
 	}
 	if strings.Contains(stderr, anyNote) {
-		t.Errorf("--stdin with the flag derived nothing:\n%s", stderr)
+		t.Errorf("--batch with the flag derived nothing:\n%s", stderr)
 	}
 
 	// --batch: the line's field replaces the flag's value, a line with neither
@@ -135,8 +135,7 @@ func TestCLIAddAssigneeRepoRefusesAnEmptyOrUnknownValue(t *testing.T) {
 func TestAddHelpStatesTheAssigneeRepoFlag(t *testing.T) {
 	help := strings.Join(strings.Fields(mustRun(t, "add", "--help")), " ")
 	for _, w := range []string{
-		"--assignee-repo <repo> names the repo that works the task yourself",
-		"replaces that derivation",
+		"--assignee-repo names another repo to work it",
 		"`-r <repo> --assignee-repo <repo>` files a wish for another repo to act on",
 		"draft, assignee_repo, epic",
 	} {

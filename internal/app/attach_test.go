@@ -50,6 +50,22 @@ func TestAttachVideoUsesLinkNotImage(t *testing.T) {
 	}
 }
 
+// The stored name is a safe one in lower case; the body's line shows the file as
+// it was named, and still embeds an image.
+func TestAttachLabelsTheLineWithTheNameAsGiven(t *testing.T) {
+	a := newSeededApp()
+	tk, _ := a.Add("bug", AddOpts{Lane: "ready"})
+	for _, c := range []struct{ src, stored string }{{"Shot 1.PNG", "shot-1.png"}, {"画面.png", "file.png"}} {
+		res, err := a.Attach(tk.ID, c.src, []byte("x"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := "![" + c.src + "](assets/" + tk.ID + "-" + c.stored + ")"; res.Line != want {
+			t.Errorf("Line = %q, want %q", res.Line, want)
+		}
+	}
+}
+
 func TestAttachUnknownIDIsNotFound(t *testing.T) {
 	a := newSeededApp()
 

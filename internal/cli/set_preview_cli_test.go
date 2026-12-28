@@ -95,23 +95,20 @@ func TestSetSelectionPreviewNeverPromisesWhatYesRefuses(t *testing.T) {
 }
 
 // The JSON preview of a shift names where each row would land, as the human
-// arrow does: `moves` {id, from, to}.
+// arrow does: `moves`, the row an anchor move has (moveJSON).
 func TestSetDueShiftPreviewJSONNamesTheLanding(t *testing.T) {
 	d, u, _, _, _ := previewBoard(t)
 	out := mustRun(t, "--json", "set", "-q", "id:"+d, "--due-shift", "+7d")
 	var preview struct {
-		DryRun  bool     `json:"dry_run"`
-		Refused []string `json:"refused"`
-		Moves   []struct {
-			ID   string `json:"id"`
-			From string `json:"from"`
-			To   string `json:"to"`
-		} `json:"moves"`
+		DryRun  bool       `json:"dry_run"`
+		Refused []string   `json:"refused"`
+		Moves   []moveJSON `json:"moves"`
 	}
 	if err := json.Unmarshal([]byte(out), &preview); err != nil || !preview.DryRun {
 		t.Fatalf("preview = %s (%v)", out, err)
 	}
-	if len(preview.Moves) != 1 || preview.Moves[0].ID != d || !endOfLocalDay(t, preview.Moves[0].From, 2026, 10, 12) || !endOfLocalDay(t, preview.Moves[0].To, 2026, 10, 19) {
+	if len(preview.Moves) != 1 || preview.Moves[0].ID != d || preview.Moves[0].StartMove != nil || preview.Moves[0].DueMove == nil ||
+		!endOfLocalDay(t, preview.Moves[0].DueMove.From, 2026, 10, 12) || !endOfLocalDay(t, preview.Moves[0].DueMove.To, 2026, 10, 19) {
 		t.Errorf("moves = %+v; want the dated row from 2026-10-12 to 2026-10-19", preview.Moves)
 	}
 	if preview.Refused != nil {

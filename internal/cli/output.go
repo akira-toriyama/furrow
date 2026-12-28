@@ -27,10 +27,10 @@ var errOut io.Writer = os.Stderr
 // out and errOut are the ONLY writers this package prints through — never
 // cmd.OutOrStdout() / cmd.ErrOrStderr() / os.Stdout / os.Stderr in a command
 // body. Three outlets meant a test harness could redirect two and structurally
-// miss the third: the clamp note `set --value 9` owes the human reader vanished
-// for months while 355 tests stayed green (t-hs4a). The two exceptions are not
-// prints: isTTY asks os.Stdout whether it is a terminal, and `edit` hands the
-// real stdio to $EDITOR.
+// miss the third: a note `set` owes the human reader vanished
+// for months while 355 tests stayed green (t-hs4a). The exceptions are not
+// prints: isTTY and stderrIsTTY ask the real stream whether it is a terminal,
+// and `edit` hands the real stdio to $EDITOR.
 
 // mustJSON marshals deterministically (SetEscapeHTML(false), 2-space indent) so
 // CLI JSON output reads in the same byte style core.Marshal* writes a shard in.
@@ -47,13 +47,16 @@ func printJSON(v any) {
 	fmt.Fprintln(out, string(mustJSON(v)))
 }
 
-// printNDJSONValue writes one value as a compact JSON line (Encode adds the \n).
-func printNDJSONValue(v any) {
+// printNDJSONValue writes one value as a compact JSON line.
+func printNDJSONValue(v any) { fmt.Fprintln(out, jsonLine(v)) }
+
+// jsonLine is v as compact JSON, on one line.
+func jsonLine(v any) string {
 	var b bytes.Buffer
 	e := json.NewEncoder(&b)
 	e.SetEscapeHTML(false)
 	_ = e.Encode(v)
-	fmt.Fprint(out, b.String())
+	return strings.TrimSuffix(b.String(), "\n")
 }
 
 // stderrNote and stderrWarn print one human stderr line under the convention
@@ -138,14 +141,22 @@ func isTTY() bool {
 	return term.IsTerminal(int(os.Stdout.Fd()))
 }
 
+// stderrIsTTY reports whether stderr is a terminal: the shape of the error
+// envelope (renderError) follows its own stream, so `furrow ls | jq` at a
+// terminal keeps the indented one. Overridable in tests, which have no terminal.
+var stderrIsTTY = func() bool {
+	return term.IsTerminal(int(os.Stderr.Fd()))
+}
+
 // stateGlyph is the one-character state summary shared by `ls` (flat) and `ls
 // --tree`, classified against the BOARD's lane vocabulary (which lane is done,
 // which are terminal — both configurable), never a hardcoded lane name:
 //
-//	★  ready to pick up — in a next lane, every dep done
+//	★  ready to pick up — in a next lane, every dep done, no start date ahead
 //	✓  done
 //	~  parked in a terminal lane that is not done (icebox, waiting)
-//	·  open, but not available: blocked by a dep, or not in a next lane
+//	·  open, but not available: blocked by a dep, held by its start date, or not
+//	   in a next lane
 //
 // NOTE the ★ no longer means "exactly what `furrow next` would hand you": next
 // ALSO scopes to the active epic and to the repo that works a task, so across
@@ -173,13 +184,13 @@ func stateGlyph(a *app.App, actionable bool, lane string) string {
 // presentation only, applied inline so the caller's *core.Task is never mutated.
 //
 // "When did this happen" is what belongs here: created, updated, closed,
-// activated, a commit time. A due and a repeat anchor are calendar-bound and go
+// activated, a commit time. A start, a due and a repeat anchor are calendar-bound and go
 // through calendarTime instead.
 func humanTime(t time.Time) string {
 	return t.Local().Format(core.TimeLayout)
 }
 
-// calendarTime renders a CALENDAR-BOUND stamp — a due, a repeat anchor — in the
+// calendarTime renders a CALENDAR-BOUND stamp — a start, a due, a repeat anchor — in the
 // BOARD's calendar (app.Calendar), with the same explicit offset humanTime
 // carries, which is what makes the two visibly different calendars rather than
 // one silently wrong one.
@@ -195,9 +206,9 @@ func calendarTime(a *app.App, t time.Time) string {
 	return t.In(a.Calendar()).Format(core.TimeLayout)
 }
 
-// waitingUntil renders an epic's EpicWait for the human rows: the earliest parked
-// due in the board's calendar (the same calendarTime `show` prints a task's due
-// with) and the member carrying it, so "until when" and "on whose account" are
+// waitingUntil renders an epic's EpicWait for the human rows: the earliest date it
+// waits for in the board's calendar (the same calendarTime `show` prints a task's
+// dates with) and the task carrying it, so "until when" and "on whose account" are
 // one glance.
 func waitingUntil(a *app.App, w *app.EpicWait) string {
 	return fmt.Sprintf("⏳ waiting until %s (%s)", calendarTime(a, w.Until), w.Task)
@@ -220,7 +231,18 @@ func dueTag(a *app.App, t *core.Task) string {
 	if a.DueDisplayState(t) == core.DueOverdue {
 		word = "overdue"
 	}
-	return word + " " + t.Due.In(a.Calendar()).Format("2006-01-02 15:04")
+	return word + " " + calendarMinute(a, *t.Due)
+}
+
+// startTag is dueTag for the start date: "start 2026-12-30 00:00", in the board's
+// calendar, printed before the due as the earlier of the two. One word whether
+// the day has come or not: a row that could begin now carries ★, and the one
+// this date holds back does not.
+func startTag(a *app.App, t *core.Task) string {
+	if t.Start == nil {
+		return ""
+	}
+	return "start " + calendarMinute(a, *t.Start)
 }
 
 // repeatTag marks a row whose close MINTS the next occurrence. A fixed word,
@@ -243,31 +265,6 @@ func repeatTag(t *core.Task) string {
 		return ""
 	}
 	return "repeats"
-}
-
-// claimTag marks a row someone is working: "claimed by <name>", the words the
-// write-side note uses, so one grep finds both. It rides as wide as repeatTag
-// — every human view that renders a task as a task — because the row is where
-// a task is picked from, and the one bit a picker needs is that this one is
-// taken. Only a claim that holds is here to print (the app settles every index
-// it loads); how long it still holds is `show`'s to say.
-func claimTag(t *core.Task) string {
-	if t.Claim == nil {
-		return ""
-	}
-	return "claimed by " + t.Claim.By
-}
-
-// claimLeft is how long a claim still holds, for `show`: whole hours once
-// there is at least one, minutes under that.
-func claimLeft(left time.Duration) string {
-	switch {
-	case left >= time.Hour:
-		return fmt.Sprintf("%dh left", int(left/time.Hour))
-	case left >= time.Minute:
-		return fmt.Sprintf("%dm left", int(left/time.Minute))
-	}
-	return "under a minute left"
 }
 
 // withTags appends the non-empty row tags, two spaces apart — the one spacing

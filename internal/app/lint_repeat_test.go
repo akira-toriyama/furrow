@@ -13,7 +13,7 @@ import (
 // board declares no [due].timezone — two calendars on a shared board, one of
 // them a UTC CI runner. lint is the only place that can say so before the
 // first occurrence lands a day off. It fires on every mode (the mode changes
-// wording only — a standalone board used to be exempt) and reads the
+// no lint rule — a standalone board used to be exempt) and reads the
 // DECLARATION, not the process zone (a pinned machine zone used to mute it);
 // a board with no repeating task has nothing that drifts.
 func TestLintErrorsARepeatingSeriesWithNoBoardZone(t *testing.T) {

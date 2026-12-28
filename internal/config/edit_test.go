@@ -1,6 +1,7 @@
 package config
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -281,6 +282,34 @@ func TestTemplateSurvivesARealEdit(t *testing.T) {
 	}
 	if cfg.DefaultLane != "ready" {
 		t.Errorf("the loader must see the new value, got %q", cfg.DefaultLane)
+	}
+}
+
+// BoardKeys is reflection over the raw decode struct, so this expected list is
+// deliberately a frozen copy, the same teeth as TestShardFieldsGolden: a key
+// that appears, goes or is respelled fails here, by name. It is what `furrow
+// vocab config-keys` prints and `config set` takes.
+func TestBoardKeysFrozen(t *testing.T) {
+	want := []string{
+		"lanes.order", "lanes.default", "lanes.done", "lanes.terminal",
+		"epic.max_active_per_repo", "epic.ignore_task_lanes", "epic.dropped_task_lanes",
+		"epic.lanes.order", "epic.lanes.default", "epic.lanes.active",
+		"epic.lanes.standing", "epic.lanes.done", "epic.lanes.closed",
+		"priority.step", "priority.default",
+		"ids.prefix", "ids.epic_prefix", "ids.width",
+		"archive.older_than_days",
+		"next.lanes",
+		"revisit.stale_days", "revisit.watch_lanes",
+		"lint.archive_done", "lint.ignore_codes", "lint.stale_inbox_days",
+		"lint.epic_required", "lint.severity.<name>",
+		"due.ignore_lanes", "due.timezone",
+		"start.ignore_lanes",
+		"meta.<name>.type", "meta.<name>.description",
+		"mode", "default_repo",
+	}
+	if got := KeyVocabulary(BoardKeys()); !slices.Equal(got, want) {
+		t.Fatalf("the board config's key vocabulary changed:\n  got:  %q\n  want: %q\nIf that is deliberate, update this list. A new section also goes into the docs\nthat list the sections: scripts/check-docs-vocab.sh fails until they name it.",
+			got, want)
 	}
 }
 

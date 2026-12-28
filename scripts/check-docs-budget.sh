@@ -2,11 +2,12 @@
 # check-docs-budget.sh — a size cap for each prose doc in the table below. The
 # docs regrew twice (54.8k words -> 26.4k when e-anwr reduced them, back to
 # 32.4k by fee8188): each feature PR wrote its contract into the command's
-# --help AND a doc paragraph. A cap turns that growth into a decision — move the
-# detail into the command's --help and point at it, or raise the cap HERE in the
-# same change and say why in the commit. README.md has no cap: what belongs in it
-# is decided by its reader (CLAUDE.md, "規約"), not by a count. Pure text,
-# no binary needed; called by scripts/check.sh and by CI (build.yml).
+# --help AND a doc paragraph. A cap turns that growth into a decision — shorten
+# the doc, or raise the cap HERE in the same change and say why in the commit. A
+# command's --help is not the place to move the text to: it has a cap of its own
+# (check-help-budget.sh). README.md has no cap: what belongs in it is decided by
+# its reader (CLAUDE.md, "規約"), not by a count. Pure text, no binary needed;
+# called by scripts/check.sh and by CI (build.yml).
 #
 # The unit is words for the English docs and bytes for CLAUDE.md, which is in
 # Japanese: Japanese puts no space between words, so `wc -w` hardly grows with the
@@ -22,7 +23,7 @@ while read -r file cap unit; do
   *) echo "✖ $file: unknown unit '$unit' in scripts/check-docs-budget.sh" >&2; exit 1 ;;
   esac
   if [ "$size" -gt "$cap" ]; then
-    echo "✖ $file has $size $unit, over its budget of $cap: move command detail into that command's --help and point at it, or raise the cap in scripts/check-docs-budget.sh with a reason" >&2
+    echo "✖ $file has $size $unit, over its budget of $cap: shorten it, or raise the cap in scripts/check-docs-budget.sh with a reason" >&2
     status=1
   fi
 done <<'BUDGET'

@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"io"
 
 	"github.com/akira-toriyama/furrow/v11/internal/app"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
@@ -20,62 +19,35 @@ func newApplyCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "apply --on <open|merge> [--source <src>] [--text-file <path>] [--dry-run]",
 		Short: "Apply SetLane-task directives parsed from PR/commit text",
-		Long: "Parse `SetLane-task: <body-link> [<lane>]` directives from a blob of text\n" +
-			"(a PR body or commit message, via --text-file or stdin) and apply them to the\n" +
-			"store. CI/VCS-agnostic: any GitHub specifics stay in the calling workflow.\n\n" +
-			"<body-link> names the task: its bare id (`t-k3m9p`), or a path or URL that\n" +
-			"contains `/bodies/<id>.md` (`.furrow/bodies/t-k3m9p.md`, or that file's URL\n" +
-			"on the forge).\n\n" +
-			"A directive's lane is the MERGE TARGET: where the task should be once the PR\n" +
-			"lands. Omit it to only annotate the body.\n\n" +
-			"  --on merge  moves the task to the target, except that a task in a terminal\n" +
-			"              lane is not reopened: a non-terminal target leaves it where it\n" +
-			"              is. A terminal target still applies, so a `done` footer closes\n" +
-			"              a task parked (waiting, icebox) while the PR was open.\n" +
-			"  --on open   nudges the task to --open-lane (default in-progress) only when\n" +
-			"              the target says the PR is the task's work: the done lane, or a\n" +
-			"              non-terminal lane at or after --open-lane in [lanes].order. Any\n" +
-			"              other target (a lane before --open-lane, or a parked lane) is a\n" +
-			"              PR that is not the task's work, and the task stays. A terminal\n" +
-			"              task is never nudged, and the target itself never applies at\n" +
-			"              open, so `done` closes a task only at merge.\n\n" +
-			"A task that stays is annotated like any other (given --source), and its outcome\n" +
-			"names why in `kept_reason` (task-terminal | target-before-open-lane |\n" +
-			"target-parked),\n" +
-			"with a `note:` line on stderr outside --json. A kept directive is an expected\n" +
-			"state, not a failure: exit 0.\n\n" +
-			"A line is a directive attempt when its first word starts with `Set`,\n" +
-			"contains `-task` and is followed by a colon (`-`, `*` and `>` markers\n" +
-			"before it, and letter case, are ignored). Only `SetLane-task:` naming a\n" +
-			"task is a directive. Any other such line — `SetLanes-task:`, a blank\n" +
-			"before the colon, no task named — is a failed directive: kind validation,\n" +
-			"no `id`, the line quoted in `message`. Every other line is prose and is\n" +
-			"never read, so a keyword misspelt out of that shape (no colon, no\n" +
-			"`-task`) is still silent: --dry-run shows what was read.\n\n" +
-			"Validation is non-blocking: a failed directive (an unknown id or lane, a\n" +
-			"line that is not a directive) is reported in its own outcome while the\n" +
-			"valid directives still apply. A run with a failed directive exits\n" +
-			"1 with kind apply-failed, whatever the reasons were; each outcome keeps its\n" +
-			"own reason, spelled as a failed command spells it: `kind` to branch on,\n" +
-			"`message`, and `exit`, the code that error is on its own. --json prints the\n" +
-			"full per-directive report to stdout. Any other non-zero exit is an apply\n" +
-			"that did not get to report.\n\n" +
-			"--dry-run runs the apply itself with its writes absorbed and reports what\n" +
-			"each directive WOULD do (`would move → <lane>`, `would be kept in <lane>`,\n" +
-			"`would annotate`, `no change`, `error`) — the local gate before\n" +
-			"`gh pr create`, where the CI apply is non-blocking and a bad footer would\n" +
-			"otherwise surface only after the merge left the lane untouched. A refusal\n" +
-			"of a directive's move (a refused close, a board that needs\n" +
-			"`furrow upgrade`) is `action: \"error\"` with `kind`, `message` and `exit`, and the\n" +
-			"exit code is the real apply's; a refusal of the annotation aborts the run\n" +
-			"with that error, in the dry run as in the apply. The JSON report is the\n" +
-			"same shape plus `dry_run: true`, except that a close reports\n" +
-			"`will_repeat` / `will_complete` in place of `repeat_report` (the occurrence id a\n" +
-			"dry run draws is not the one the apply will draw). The verdict is as of\n" +
-			"the dry run: whether a bounded rule repeats or completes can change\n" +
-			"before the apply.",
-		Example: "  furrow apply --on merge --dry-run --text-file pr.md   # what the footer in pr.md would do; writes nothing",
-		Args:    cobra.NoArgs,
+		Long: "Apply the SetLane-task directives in the text of a pull request or a commit.\n\n" +
+			"  furrow apply --on merge --dry-run --text-file pr.md   # what pr.md would do\n" +
+			"  furrow apply --on open --source furrow#42 < pr.md\n" +
+			"  furrow apply --on merge --source furrow#42 --text-file pr.md --json\n\n" +
+			"A directive is a line `SetLane-task: <task> [<lane>]`. <task> is a task's id, or\n" +
+			"a path or URL that holds `/bodies/<id>.md`. <lane> is where the task goes at the\n" +
+			"merge; without it, the task stays.\n\n" +
+			"  --on merge  moves the task to <lane>. A task in a terminal lane is not\n" +
+			"              reopened: only another terminal lane moves it.\n" +
+			"  --on open   moves the task to --open-lane if <lane> says that the pull\n" +
+			"              request is the task's work: the done lane, or a non-terminal\n" +
+			"              lane at or after --open-lane in [lanes].order. A task in a\n" +
+			"              terminal lane stays.\n\n" +
+			"--source also records the event in the task's body. A task that stays is no\n" +
+			"failure: `kept_reason` is task-terminal, target-before-open-lane or\n" +
+			"target-parked.\n\n" +
+			"A line whose first word starts with `Set` and holds `-task`, with a colon after\n" +
+			"it, fails when it is not spelled as above, or goes on after <lane>. Any other\n" +
+			"line is prose, so a worse misspelling goes unreported: --dry-run shows what was\n" +
+			"read. A directive in a code block or an HTML comment is an example, listed in\n" +
+			"`unread`. It fails if the block or the comment never ends.\n\n" +
+			"One failed directive does not stop the others. In --json each is in `outcomes`:\n" +
+			"`action` is moved, annotated, skipped or error, and an error has the `kind`,\n" +
+			"`message` and `exit` of a failed command. The run is then exit 1, kind\n" +
+			"`apply-failed`. Any other non-zero exit is an apply with no report.\n\n" +
+			"--dry-run writes nothing and exits as the apply would. Its report has\n" +
+			"`dry_run: true`, and a close has `will_repeat` or `will_complete` in place of\n" +
+			"`repeat_report` (`furrow done --help`).",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			mode := app.ApplyMode(on)
 			if mode != app.OnOpen && mode != app.OnMerge {
@@ -97,9 +69,6 @@ func newApplyCmd() *cobra.Command {
 			}
 			if err != nil {
 				return err
-			}
-			if openLane == "" {
-				openLane = app.DefaultOpenLane
 			}
 			printApplyResult(a, res, openLane)
 			if res.WorstCode() != int(core.CodeOK) {
@@ -127,7 +96,7 @@ func newApplyCmd() *cobra.Command {
 }
 
 // readBodyText returns the directive text from --text-file, or stdin when the
-// flag is empty or "-" (the `-`=stdin convention every file flag shares).
+// flag is not given or "-" (the `-`=stdin convention every file flag shares).
 func readBodyText(cmd *cobra.Command, path string) (string, error) {
 	if path != "" && path != "-" {
 		// Not readBodyFile: that one refuses a file with no text, because add
@@ -138,16 +107,13 @@ func readBodyText(cmd *cobra.Command, path string) (string, error) {
 		// description (t-264j).
 		return readFileArg("--text-file", path)
 	}
-	b, err := io.ReadAll(cmd.InOrStdin())
-	if err != nil {
-		return "", core.Internalf("", "read stdin: %v", err)
-	}
-	return string(b), nil
+	return readTextArg(cmd, "-")
 }
 
 // printApplyResult renders the apply report: the whole ApplyResult object in
 // machine mode (indented under --json, one compact line under --ndjson), else
-// one human line per directive, plus a stderr note for each kept one.
+// one human line per directive, plus a stderr note for each kept one, then one
+// line per directive that was not read.
 func printApplyResult(a *app.App, res app.ApplyResult, openLane string) {
 	if jsonMode() {
 		emitObject(res)
@@ -155,7 +121,6 @@ func printApplyResult(a *app.App, res app.ApplyResult, openLane string) {
 	}
 	if len(res.Outcomes) == 0 {
 		fmt.Fprintln(out, "no SetLane-task directives found")
-		return
 	}
 	moved, annotated, kept := "moved", "annotated", "kept in"
 	if res.DryRun {
@@ -189,7 +154,7 @@ func printApplyResult(a *app.App, res app.ApplyResult, openLane string) {
 			if o.WillComplete {
 				fmt.Fprintf(out, "%s  would complete the series — no further occurrences\n", o.ID)
 			}
-			if r := o.Repeat; r != nil && (r.Completed || (r.Created != nil && r.Due != nil)) {
+			if r := o.Repeat; r != nil && (r.Completed || r.Created != nil) {
 				fmt.Fprintf(out, "%s  %s\n", o.ID, seriesLine(a, r))
 			}
 		case "annotated":
@@ -206,6 +171,13 @@ func printApplyResult(a *app.App, res app.ApplyResult, openLane string) {
 			fmt.Fprintf(out, "%s  no change\n", o.ID)
 		}
 	}
+	for _, u := range res.Unread {
+		where := "a code block"
+		if u.Inside == core.RegionComment {
+			where = "an HTML comment"
+		}
+		fmt.Fprintf(out, "line %d  not read, inside %s: %s\n", u.Line, where, u.Text)
+	}
 }
 
 // keptNote says on stderr why a kept directive's task stayed where it is.
@@ -215,7 +187,7 @@ func keptNote(mode app.ApplyMode, o app.ApplyOutcome, openLane string) string {
 		if mode == app.OnOpen {
 			return fmt.Sprintf("%s stays in %s: opening a PR does not reopen a task in a terminal lane", o.ID, o.To)
 		}
-		return fmt.Sprintf("%s stays in %s: a merge does not reopen a task in a terminal lane, so the footer's %s is not applied (`furrow move %s %s` if the work really reopens)", o.ID, o.To, o.Lane, o.ID, o.Lane)
+		return fmt.Sprintf("%s stays in %s: a merge does not reopen a task in a terminal lane, so the footer's %s is not applied (`furrow move %s %s` if the work really reopens)", o.ID, o.To, o.Lane, o.ID, core.ShellQuote(o.Lane))
 	case app.KeptTargetBeforeOpenLane:
 		return fmt.Sprintf("%s stays in %s: the footer's %s comes before --open-lane %s in [lanes].order, so this PR is not the task's work; the lane applies at merge", o.ID, o.To, o.Lane, openLane)
 	case app.KeptTargetParked:

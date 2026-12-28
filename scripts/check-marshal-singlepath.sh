@@ -12,10 +12,12 @@ cd "$(dirname "$0")/.."
 #   - internal/core/marshal.go      (the one true path)
 #   - internal/core/passthrough.go  (its unknown-key half — same file family)
 #   - internal/cli/output.go        (renders CLI views/errors, never the *Index)
-#   - internal/cli/add_batch.go     (decodes the CALLER's NDJSON — `add --batch`'s
-#                                    input — into its own line struct: an
-#                                    unknown field is exit 2, never parked, and
-#                                    no shard type is in reach)
+#   - internal/cli/ndjson.go, internal/cli/add_batch.go
+#                                   (decode the CALLER's NDJSON — the input of
+#                                    `add --batch` and `edit --replace` — into
+#                                    their own types: an unknown field is
+#                                    exit 2, never parked, and no shard type is
+#                                    in reach)
 #   - *_test.go                     (tests may encode freely)
 #
 # DECODERS are guarded too, and that is not symmetry for its own sake: a raw
@@ -27,7 +29,7 @@ hits="$(grep -rnE 'json\.(Marshal|NewEncoder|Unmarshal|NewDecoder)' --include='*
   | grep -v '_test.go' \
   | grep -vE 'internal/core/(marshal|passthrough)\.go' \
   | grep -vE 'internal/cli/output\.go' \
-  | grep -vE 'internal/cli/add_batch\.go' || true)"
+  | grep -vE 'internal/cli/(ndjson|add_batch)\.go' || true)"
 
 if [ -n "$hits" ]; then
   echo "✖ encoding/json used outside the sanctioned paths:" >&2

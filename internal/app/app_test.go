@@ -63,7 +63,7 @@ func TestAddManyGeneratesUniqueIDs(t *testing.T) {
 	for i := range specs {
 		specs[i] = AddSpec{Title: "batch", AddOpts: AddOpts{Lane: "ready"}}
 	}
-	created, err := a.AddMany(specs, "--stdin")
+	created, err := a.AddMany(specs, "--batch")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestAddManyMatchesSingleAdd(t *testing.T) {
 		{Title: "alpha", AddOpts: AddOpts{Value: ptr(3), Effort: ptr(2)}},
 		{Title: "beta", AddOpts: AddOpts{Value: ptr(4), Effort: ptr(1)}},
 	}
-	created, err := a.AddMany(specs, "--stdin")
+	created, err := a.AddMany(specs, "--batch")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestAddManyMatchesSingleAdd(t *testing.T) {
 			t.Errorf("task %d returned a nil slice (must be []): %+v", i, tk)
 		}
 		// (3) the strong parity check: the returned task equals what a fresh read
-		// returns, field for field — so `add --stdin --json` deep-equals `ls`.
+		// returns, field for field — so a bulk add's --json deep-equals `ls`.
 		got, _, err := a.Get(tk.ID)
 		if err != nil {
 			t.Fatal(err)
@@ -126,8 +126,8 @@ func TestAddManyMatchesSingleAdd(t *testing.T) {
 }
 
 // TestAddManyCarriesAndResolvesEpic guards the `epic` field across the same
-// bulk-vs-single parity the --type field needed: `add --stdin -e <ref>` must
-// RESOLVE the reference exactly as single Add does (storing the raw ref would
+// bulk-vs-single parity the --type field needed: a bulk add with `-e <ref>`
+// must RESOLVE the reference exactly as single Add does (storing the raw ref would
 // file the task under an epic that does not exist, visible only to lint), an
 // epic-less spec must stay epic-less, and an unknown epic must fail the whole
 // batch up front rather than being silently created.
@@ -140,7 +140,7 @@ func TestAddManyCarriesAndResolvesEpic(t *testing.T) {
 		// resolution test rather than an assignment test.
 		{Title: "filed", AddOpts: AddOpts{Epic: "travel"}},
 		{Title: "unfiled", AddOpts: AddOpts{}},
-	}, "--stdin")
+	}, "--batch")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestAddManyCarriesAndResolvesEpic(t *testing.T) {
 		t.Errorf("persisted epic diverges from a read: got %q, want %q", got.Epic, box)
 	}
 	// An unknown epic fails the whole batch up front (exit 2), like single Add.
-	if _, err := a.AddMany([]AddSpec{{Title: "bad", AddOpts: AddOpts{Epic: "no-such-epic"}}}, "--stdin"); core.ExitCode(err) != int(core.CodeValidation) {
+	if _, err := a.AddMany([]AddSpec{{Title: "bad", AddOpts: AddOpts{Epic: "no-such-epic"}}}, "--batch"); core.ExitCode(err) != int(core.CodeValidation) {
 		t.Errorf("AddMany with an unknown epic should be a validation error, got %v", err)
 	}
 }
@@ -222,11 +222,11 @@ func TestAddStampsClosedWhenBornInDoneLane(t *testing.T) {
 	}
 }
 
-// (a) the bulk path stamps Closed too, so `add --stdin --lane done` doesn't leak the
-// same zombie the single path was fixed for.
+// (a) the bulk path stamps Closed too, so a bulk add with `--lane done` doesn't
+// leak the same zombie the single path was fixed for.
 func TestAddManyStampsClosedInDoneLane(t *testing.T) {
 	a := newApp()
-	created, err := a.AddMany([]AddSpec{{Title: "bulk done", AddOpts: AddOpts{Lane: "done"}}}, "--stdin")
+	created, err := a.AddMany([]AddSpec{{Title: "bulk done", AddOpts: AddOpts{Lane: "done"}}}, "--batch")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,10 +256,10 @@ func TestAddRejectsDanglingDepAndEpic(t *testing.T) {
 // dangling epic.
 func TestAddManyRejectsDanglingDep(t *testing.T) {
 	a := newApp()
-	if _, err := a.AddMany([]AddSpec{{Title: "x", AddOpts: AddOpts{Deps: []string{"t-ghost"}}}}, "--stdin"); core.ExitCode(err) != int(core.CodeValidation) {
+	if _, err := a.AddMany([]AddSpec{{Title: "x", AddOpts: AddOpts{Deps: []string{"t-ghost"}}}}, "--batch"); core.ExitCode(err) != int(core.CodeValidation) {
 		t.Errorf("AddMany with a dangling dep should be a validation error, got %v", err)
 	}
-	if _, err := a.AddMany([]AddSpec{{Title: "y", AddOpts: AddOpts{Epic: "e-nosuch"}}}, "--stdin"); core.ExitCode(err) != int(core.CodeValidation) {
+	if _, err := a.AddMany([]AddSpec{{Title: "y", AddOpts: AddOpts{Epic: "e-nosuch"}}}, "--batch"); core.ExitCode(err) != int(core.CodeValidation) {
 		t.Errorf("AddMany with a dangling epic should be a validation error, got %v", err)
 	}
 }
@@ -348,18 +348,20 @@ func TestAddWithEstimate(t *testing.T) {
 	}
 }
 
-func TestEstimateClampedOnRead(t *testing.T) {
-	a := newApp()
+// An estimate a shard already holds outside 1..5 (a hand edit, a git merge) is
+// read and rewritten as the nearest score, never refused: only a number a write
+// is given is.
+func TestEstimateAlreadyStoredOutOfRangeIsClamped(t *testing.T) {
+	a := newFSApp(t)
 	tk, _ := a.Add("x", AddOpts{})
-	if _, err := edit(a, tk.ID, SetOpts{Value: ptr(9)}); err != nil { // out of range
-		t.Fatal(err)
-	}
-	got, _, err := a.Get(tk.ID)
+	// The file, not storeAsIs: Store.Save clamps too, and would store a 5.
+	rewriteShard(t, a.Dir, core.TaskPath(tk.ID), "", func(m map[string]any) { m["value"] = 9 })
+	got, err := edit(a, tk.ID, SetOpts{Effort: ptr(2)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Value == nil || *got.Value != 5 {
-		t.Errorf("an out-of-range value must clamp to 5 on read, got %v", got.Value)
+	if got.Value == nil || *got.Value != core.EstimateMax {
+		t.Errorf("value = %v, want the 9 the shard held as %d", got.Value, core.EstimateMax)
 	}
 }
 

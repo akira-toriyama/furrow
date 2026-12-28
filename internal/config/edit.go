@@ -37,18 +37,38 @@ const (
 	KindStringSlice
 )
 
-// Key is one settable config key: Section "" means a top-level key; Dynamic
-// marks a table whose key names are operator-chosen ([lint.severity]), where
-// Name is the table itself.
+// words names what a key of this kind takes, and spells an example of it.
+func (k KeyKind) words() (takes, example string) {
+	switch k {
+	case KindInt:
+		return "an integer", "N"
+	case KindBool:
+		return "true or false", "true|false"
+	case KindStringSlice:
+		return "a flat list of strings", `["...", "..."]`
+	default:
+		return "a string", `"..."`
+	}
+}
+
+// Key is one settable config key: Section "" means a top-level key, and a table
+// inside a section is its dotted header ("epic.lanes"); Dynamic marks a table
+// whose key names are operator-chosen ([lint.severity]), where Name is the
+// table itself. Named marks a table of tables whose names are
+// operator-chosen ([meta.<name>]): Section is the outer table and Name a key
+// of each inner one. ResolveKey gives such a key back with Section set to the
+// inner table it names ("meta.paths").
 type Key struct {
 	Section string
 	Name    string
 	Kind    KeyKind
 	Dynamic bool
+	Named   bool
 }
 
 // dotted is the spelling `config set` takes: section.name, or the bare name
-// for a top-level key. A dynamic section renders as section.<name>.
+// for a top-level key. A dynamic section renders as section.<name>, and a key
+// of a named table as section.<name>.key.
 func (k Key) dotted() string {
 	if k.Section == "" {
 		return k.Name
@@ -56,20 +76,28 @@ func (k Key) dotted() string {
 	if k.Dynamic {
 		return k.Section + ".<name>"
 	}
+	if k.Named {
+		return k.Section + ".<name>." + k.Name
+	}
 	return k.Section + "." + k.Name
 }
 
 // BoardKeys is the settable-key vocabulary of a BOARD config.toml, derived by
-// reflection from the same raw decode struct Load reads (TopLevelKeys is in
-// turn derived from it): one registration, so the writer can never accept a
-// key the reader ignores (or reject one it honors).
+// reflection from the same raw decode struct Load reads: one registration, so
+// the writer can never accept a key the reader ignores (or reject one it
+// honors), and `furrow vocab config-keys` lists a new key with no second one.
 func BoardKeys() []Key { return structKeys(reflect.TypeOf(raw{})) }
 
 // UserEntryKeys is the settable-key vocabulary of one [[board]] entry of the
 // user-level config, derived from its raw decode struct the same way.
 func UserEntryKeys() []Key { return structKeys(reflect.TypeOf(rawBoard{})) }
 
-func structKeys(t reflect.Type) []Key {
+func structKeys(t reflect.Type) []Key { return tableKeys(t, "") }
+
+// tableKeys lists the keys of the table that t decodes, in declaration order,
+// a table inside it in its place. table is t's own dotted header ("" for the
+// document), the literal block SetInSection looks for.
+func tableKeys(t reflect.Type, table string) []Key {
 	var keys []Key
 	for i := 0; i < t.NumField(); i++ {
 		f := t.Field(i)
@@ -78,31 +106,41 @@ func structKeys(t reflect.Type) []Key {
 			continue
 		}
 		ft := f.Type
-		if ft.Kind() == reflect.Slice && ft.Elem().Kind() == reflect.Struct {
-			continue // an array of tables ([[board]]) is edited per entry
+		dotted := tag
+		if table != "" {
+			dotted = table + "." + tag
 		}
-		if ft.Kind() == reflect.Struct {
-			for j := 0; j < ft.NumField(); j++ {
-				sf := ft.Field(j)
-				stag, ok := tomlName(sf)
-				if !ok {
-					continue
-				}
-				// A map INSIDE a section is a dynamic SUB-table ([lint.severity]):
-				// its Section is the dotted table header, so SetInSection edits the
-				// literal `[section.subtable]` block and ResolveKey's prefix match
-				// peels the operator-chosen key off the end.
-				if sf.Type.Kind() == reflect.Map {
-					keys = append(keys, Key{Section: tag + "." + stag, Name: tag + "." + stag, Kind: KindString, Dynamic: true})
-					continue
-				}
-				keys = append(keys, Key{Section: tag, Name: stag, Kind: kindOf(sf.Type)})
+		switch {
+		case ft.Kind() == reflect.Slice && ft.Elem().Kind() == reflect.Struct:
+			// an array of tables ([[board]]) is edited per entry
+		case ft.Kind() == reflect.Struct:
+			keys = append(keys, tableKeys(ft, dotted)...)
+		case ft.Kind() == reflect.Map && ft.Elem().Kind() == reflect.Struct:
+			// A table of named tables ([meta.<name>]): each key of the inner
+			// table, which ResolveKey finds after the name.
+			for _, k := range tableKeys(ft.Elem(), dotted) {
+				k.Named = true
+				keys = append(keys, k)
 			}
-			continue
+		case ft.Kind() == reflect.Map:
+			// A dynamic table ([lint.severity]): ResolveKey's prefix match
+			// peels the operator-chosen key off the end.
+			keys = append(keys, Key{Section: dotted, Name: dotted, Kind: KindString, Dynamic: true})
+		default:
+			keys = append(keys, Key{Section: table, Name: tag, Kind: kindOf(ft)})
 		}
-		keys = append(keys, Key{Name: tag, Kind: kindOf(ft)})
 	}
 	return keys
+}
+
+// tomlName is a field's toml key: its tag cut at the first option, ok false
+// for an untagged or `toml:"-"` field.
+func tomlName(f reflect.StructField) (string, bool) {
+	tag, _, _ := strings.Cut(f.Tag.Get("toml"), ",")
+	if tag == "" || tag == "-" {
+		return "", false
+	}
+	return tag, true
 }
 
 func kindOf(t reflect.Type) KeyKind {
@@ -126,8 +164,22 @@ func kindOf(t reflect.Type) KeyKind {
 // itself be dotted ([lint.severity]), so a dynamic key is matched by PREFIX
 // rather than by splitting the input at its first dot. A miss returns the full
 // vocabulary for the caller's candidates array.
+//
+// A key of a named table ([meta.<name>]) is matched by the same prefix, and
+// the rest is cut at its LAST dot: the name is what stands before it, and the
+// key of the inner table what stands after. The key comes back with Section
+// set to that inner table, the block SetInSection edits.
 func ResolveKey(keys []Key, dotted string) (Key, string, bool) {
 	for _, k := range keys {
+		if k.Named {
+			rest, ok := strings.CutPrefix(dotted, k.Section+".")
+			i := strings.LastIndexByte(rest, '.')
+			if ok && i > 0 && rest[i+1:] == k.Name {
+				k.Section += "." + rest[:i]
+				return k, k.Name, true
+			}
+			continue
+		}
 		if k.Dynamic {
 			if name, ok := strings.CutPrefix(dotted, k.Section+"."); ok && name != "" {
 				return k, name, true
@@ -141,7 +193,8 @@ func ResolveKey(keys []Key, dotted string) (Key, string, bool) {
 	return Key{}, "", false
 }
 
-// KeyVocabulary renders the dotted spellings for a candidates array.
+// KeyVocabulary is the keys as `config set` takes them, for a candidates array
+// and for `furrow vocab config-keys`.
 func KeyVocabulary(keys []Key) []string {
 	out := make([]string, 0, len(keys))
 	for _, k := range keys {
@@ -269,7 +322,7 @@ func SetInSection(doc, section, key, rendered string) (SetResult, error) {
 		if out != "" {
 			out += "\n\n"
 		}
-		out += "[" + section + "]\n" + renderKey(key) + " = " + rendered + "\n"
+		out += "[" + renderHeader(section) + "]\n" + renderKey(key) + " = " + rendered + "\n"
 		return SetResult{Doc: out}, nil
 	}
 	return setInSpan(lines, start, end, key, rendered)
@@ -460,6 +513,18 @@ func renderKey(key string) string {
 		return key
 	}
 	return renderTOMLString(key)
+}
+
+// renderHeader spells a table's dotted name for a header the editor writes,
+// each part as renderKey spells a key: a name the operator chose, such as
+// [meta."天気"], has to be quoted where TOML wants it. headerName reads it
+// back to the same name.
+func renderHeader(section string) string {
+	parts := strings.Split(section, ".")
+	for i, p := range parts {
+		parts[i] = renderKey(p)
+	}
+	return strings.Join(parts, ".")
 }
 
 // unquoteKey reads a key as written — bare, or a basic/literal string — back

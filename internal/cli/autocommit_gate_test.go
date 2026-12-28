@@ -27,7 +27,7 @@ func TestMutatingCommandsAreRealAndExcludeReads(t *testing.T) {
 	// autocommit.
 	reads := map[string]bool{
 		"ls": true, "show": true, "next": true, "brief": true, "revisit": true, "search": true, "stats": true,
-		"board": true, "boards": true, "doctor": true, "lint": true, "schema": true, "version": true,
+		"board": true, "doctor": true, "lint": true, "schema": true, "version": true,
 		"sync": true, "vocab": true, "commands": true,
 	}
 	// Commands that open no App at all, so the hook has nothing to flush:

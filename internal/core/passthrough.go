@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"maps"
 	"reflect"
 	"slices"
@@ -41,46 +42,58 @@ import (
 // written by a current binary byte-identical to what it has always written.
 type extras map[string]json.RawMessage
 
-// takeString removes the parked key named key and returns its value, when
-// that value is a JSON string; any other value stays parked. It is how a
-// layout conversion consumes a key the new layout no longer has (see
-// Task.ConvertV13). The match is encoding/json's own (a simple case fold),
-// since that is how the older furrow read the key into its field.
-func (x *extras) takeString(key string) (string, bool) {
-	for k, raw := range *x {
-		if !strings.EqualFold(k, key) {
-			continue
-		}
-		var v string
-		if json.Unmarshal(raw, &v) != nil {
-			return "", false
-		}
-		delete(*x, k)
-		if len(*x) == 0 {
-			*x = nil
-		}
-		return v, true
-	}
-	return "", false
+// dropFlag removes the parked key named key, whatever its value, and reports
+// whether it held true (set) and whether it was there at all (found). It is
+// how a layout conversion discards a bool the new layout no longer has (see
+// Epic.ConvertV14's `pinned`). The match is encoding/json's own (a simple case
+// fold), since that is how the older furrow read the key into its field.
+func (x *extras) dropFlag(key string) (set, found bool) {
+	vals := x.dropKey(key)
+	return slices.Contains(vals, "true"), len(vals) > 0
 }
 
-// drop removes the parked key named key, whatever its value, and reports
-// whether it held one (anything but a JSON null). It is how a layout
-// conversion discards a key the new layout no longer has and has nowhere to
-// carry (see Task.ConvertV13's `reviewed`). The match is takeString's.
-func (x *extras) drop(key string) (held, found bool) {
+// dropKey is dropFlag for a value of any shape: it removes the parked key and
+// returns what it held as raw JSON, nil when it was not there. Two spellings
+// of one key can both be parked, so there can be two.
+func (x *extras) dropKey(key string) []string {
+	var vals []string
 	for k, raw := range *x {
 		if !strings.EqualFold(k, key) {
 			continue
 		}
-		held = held || strings.TrimSpace(string(raw)) != "null"
-		found = true
+		vals = append(vals, strings.TrimSpace(string(raw)))
 		delete(*x, k)
 	}
 	if len(*x) == 0 {
 		*x = nil
 	}
-	return held, found
+	return vals
+}
+
+// dropStrings is dropFlag for a list of strings: it removes the parked key
+// and returns what it held. A value that is no such list stays parked and is
+// not found: no older furrow could read a shard that held it, so what it was
+// meant to say is unknown, and lint names it as an unknown key instead.
+func (x *extras) dropStrings(key string) (vals []string, found bool) {
+	for k, raw := range *x {
+		if !strings.EqualFold(k, key) {
+			continue
+		}
+		var list []string
+		if err := json.Unmarshal(raw, &list); err != nil {
+			continue
+		}
+		found = true
+		vals = append(vals, list...)
+		delete(*x, k)
+	}
+	if !found {
+		return nil, false
+	}
+	if len(*x) == 0 {
+		*x = nil
+	}
+	return sortDedup(vals), true
 }
 
 // knownNames returns the json key names a struct type declares, so unmarshalling
@@ -200,6 +213,24 @@ func encodeCompactNoHTML(v any) ([]byte, error) {
 	return bytes.TrimRight(b.Bytes(), "\n"), nil
 }
 
+// CanonicalMetaValue gives one JSON value in the form a shard holds it:
+// compact, an object's keys sorted, at every depth, and every number spelled
+// as it was written. It is an error for data that is not exactly one JSON
+// value. It decodes here, with the other decoders of shard bytes
+// (check-marshal-singlepath.sh): a meta value is persisted as it reads.
+func CanonicalMetaValue(data []byte) (json.RawMessage, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return nil, err
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, errors.New("more than one JSON value")
+	}
+	return encodeCompactNoHTML(v)
+}
+
 // spliceExtras appends the unknown keys to a compact JSON object, sorted by key.
 //
 // Sorted, and always after the known keys: a map's iteration order is random, and
@@ -292,20 +323,6 @@ func rawString(raw json.RawMessage) (s string, ok bool) {
 		return "", false
 	}
 	return s, true
-}
-
-// rawClaim decodes one raw value as a task's `claim`. held is false for an
-// absent key or a null — nobody holds the task on that side — and ok is false
-// for a value that is neither that nor a claim with a holder and a deadline.
-// The one claim decoder for shard values, used by the merge (merge.go).
-func rawClaim(raw json.RawMessage) (c Claim, held, ok bool) {
-	if raw == nil || strings.TrimSpace(string(raw)) == "null" {
-		return Claim{}, false, true
-	}
-	if err := json.Unmarshal(raw, &c); err != nil || c.By == "" || c.Until.IsZero() {
-		return Claim{}, false, false
-	}
-	return c, true, true
 }
 
 // extraKeys names the unknown keys a record arrived with, sorted; nil when there

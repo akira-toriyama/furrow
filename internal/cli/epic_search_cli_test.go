@@ -23,6 +23,7 @@ func epicSearchRows(t *testing.T, s string) []map[string]any {
 // value, plus matched_field and snippet — the shape the help promises.
 func TestEpicSearchJSONIsTheEpicLsRowPlusTwoKeys(t *testing.T) {
 	initStore(t)
+	mustRun(t, "config", "set", "meta.origin.type", "string")
 	id := addEpic(t, "epic a", "--goal", "land the otter", "--meta", "origin=e-zz", "-l", "river")
 	addEpic(t, "epic b")
 
@@ -95,9 +96,9 @@ func TestEpicSearchHumanTable(t *testing.T) {
 // on stderr with the escape, and --all-repos reads the whole board with no note.
 func TestEpicSearchScopeAppliesAndDiscloses(t *testing.T) {
 	_, _ = pointerRepoLayout(t)
-	mustRun(t, "epic", "add", "demo otter", "-r", "me/demo")
-	mustRun(t, "epic", "add", "other otter", "-r", "me/other")
-	mustRun(t, "epic", "add", "other beaver", "-r", "me/other")
+	addEpicIn(t, "demo otter", "me/demo")
+	addEpicIn(t, "other otter", "me/other")
+	addEpicIn(t, "other beaver", "me/other")
 
 	so, se := mustSplit(t, "epic", "search", "otter")
 	if !strings.Contains(so, "demo otter") || strings.Contains(so, "other otter") {
@@ -105,6 +106,15 @@ func TestEpicSearchScopeAppliesAndDiscloses(t *testing.T) {
 	}
 	if !strings.Contains(se, "1 epic(s) outside me/demo hidden") || !strings.Contains(se, "--all-repos") {
 		t.Errorf("stderr should count the hidden hit (not the hidden epics) with the --all-repos escape, got:\n%s", se)
+	}
+
+	// An epic no task of which names a repo is outside no repo: it is counted
+	// apart, as `epic ls` does (t-yp8r).
+	mustRun(t, "epic", "add", "empty otter")
+	if _, se = mustSplit(t, "epic", "search", "otter"); se !=
+		"note: 1 epic(s) outside me/demo hidden — furrow epic search --all-repos otter\n"+
+			"note: 1 epic(s) with no repo hidden, none of their tasks naming one — furrow epic search --all-repos otter\n" {
+		t.Errorf("a repo-less hit must be counted apart, got:\n%s", se)
 	}
 
 	so, se = mustSplit(t, "epic", "search", "otter", "--all-repos")
@@ -214,7 +224,7 @@ func TestRepeatedRepoRemedyFitsTheCommand(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"ls", "-r", "o/a", "-r", "o/b"}, "-q 'repo:o/a,o/b'"},
+		{[]string{"ls", "-r", "o/a", "-r", "o/b"}, "--all-repos -q 'repo:o/a,o/b'"},
 		{[]string{"brief", "-r", "o/a", "-r", "o/b"}, "--all-repos reads the whole board"},
 		{[]string{"epic", "ls", "-r", "o/a", "-r", "o/b"}, "--all-repos reads the whole board"},
 		{[]string{"epic", "search", "x", "-r", "o/a", "-r", "o/b"}, "--all-repos reads the whole board"},
@@ -224,9 +234,99 @@ func TestRepeatedRepoRemedyFitsTheCommand(t *testing.T) {
 			t.Errorf("%v: want exit 2 naming %q, got %+v", c.args, c.want, fe)
 			continue
 		}
-		if c.want != "-q 'repo:o/a,o/b'" && strings.Contains(fe.Msg, "-q") {
+		if !strings.Contains(c.want, "-q") && strings.Contains(fe.Msg, "-q") {
 			t.Errorf("%v: the remedy names -q, which this command does not have: %s", c.args, fe.Msg)
 		}
+	}
+}
+
+// A comma list on -r or -e of a read names no one repo or epic, and the refusal
+// says what to type for several, in words that fit the command. The kind and the
+// candidates are the plain miss's.
+func TestCommaListOnAOneValueFlagNamesTheWayToReadSeveral(t *testing.T) {
+	initStore(t)
+	one, two := addEpic(t, "alpha trip"), addEpic(t, "beta work")
+	comma := addEpic(t, "gamma, with comma")
+	addTask(t, "one", "-r", "o/a", "-e", one, "--lane", "ready")
+	addTask(t, "two", "-r", "o/b", "-e", two, "--lane", "ready")
+	for _, c := range []struct {
+		args       []string
+		kind, want string
+	}{
+		// -r reads instead of the board's repo scope, where -q reads inside it.
+		{[]string{"ls", "-r", "o/a,o/b"}, core.KindRepoUnknown, "use --all-repos -q 'repo:o/a,o/b'"},
+		{[]string{"ls", "-r", "a, b"}, core.KindRepoUnknown, "use --all-repos -q 'repo:a,b'"},
+		{[]string{"next", "-r", "o/a,o/b"}, core.KindRepoUnknown, "use --all-repos -q 'repo:o/a,o/b'"},
+		{[]string{"brief", "-r", "o/a,o/b"}, core.KindRepoUnknown, "--all-repos reads the whole board"},
+		{[]string{"epic", "ls", "-r", "o/a,o/b"}, core.KindRepoUnknown, "--all-repos reads the whole board"},
+		{[]string{"epic", "search", "x", "-r", "o/a,o/b"}, core.KindRepoUnknown, "--all-repos reads the whole board"},
+		{[]string{"ls", "-e", one + "," + two}, core.KindEpicNotFound, "use -q 'epic:" + one + "," + two + "'"},
+		// next's -e reads instead of the active epics, where -q reads inside them.
+		{[]string{"next", "-e", "alpha,beta"}, core.KindEpicNotFound, "use --all-epics -q 'epic:alpha,beta'"},
+		{[]string{"revisit", "-e", "alpha,beta"}, core.KindEpicNotFound, "-q 'epic:alpha,beta'"},
+		// In -q a value with a space is quoted, and a quoted epic is a whole title.
+		{[]string{"ls", "-e", "alpha trip,beta"}, core.KindEpicNotFound, "-q 'epic:<id>,<id>'"},
+		{[]string{"ls", "-e", "旅　行,beta"}, core.KindEpicNotFound, "-q 'epic:<id>,<id>'"},
+		{[]string{"ls", "-e", "alpha..,beta"}, core.KindEpicNotFound, "-q 'epic:<id>,<id>'"},
+		{[]string{"brief", "-e", "alpha,beta"}, core.KindEpicNotFound, "a read scopes to one epic"},
+		{[]string{"epic", "search", "a", "-e", comma, "-e", "alpha,beta work"}, core.KindEpicNotFound, "repeat -e to read several: -e alpha -e 'beta work'"},
+	} {
+		fe, _ := runErr(t, c.args...)
+		if fe == nil || fe.Code != core.CodeValidation || fe.Kind != c.kind || !strings.Contains(fe.Msg, c.want) || len(fe.Candidates) == 0 {
+			t.Errorf("%v: want exit 2 %s naming %q with candidates, got %+v", c.args, c.kind, c.want, fe)
+			continue
+		}
+		if !strings.Contains(c.want, "-q") && strings.Contains(fe.Msg, "-q") {
+			t.Errorf("%v: the remedy names -q, which this command does not have: %s", c.args, fe.Msg)
+		}
+	}
+	// What the refusals print runs.
+	if ids := qIDs2(t, "ls", "--all-repos", "-q", "repo:o/a,o/b"); len(ids) != 2 {
+		t.Errorf("--all-repos -q 'repo:o/a,o/b' = %v, want both tasks", ids)
+	}
+	if ids := qIDs2(t, "next", "--all-epics", "-q", "epic:alpha,beta"); len(ids) != 2 {
+		t.Errorf("--all-epics -q 'epic:alpha,beta' = %v, want the tasks of both epics, neither active", ids)
+	}
+	mustRun(t, "ls", "-q", "epic:alpha,beta")
+	mustRun(t, "epic", "search", "a", "-e", "alpha", "-e", "beta work")
+	// A title that holds a comma still resolves, and one value with a stray
+	// comma is a plain miss.
+	mustRun(t, "ls", "-e", "gamma, with")
+	mustRun(t, "epic", "search", "a", "-e", "gamma, with")
+	for _, args := range [][]string{{"ls", "-r", "zzz,"}, {"epic", "search", "a", "-e", "gamma, with", "-e", "zzz"}, {"epic", "search", "a", "-e", "zzz", "-e", "alpha,beta"}} {
+		if fe, _ := runErr(t, args...); fe == nil || strings.Contains(fe.Msg, "several") {
+			t.Errorf("%v: want the plain miss, got %+v", args, fe)
+		}
+	}
+}
+
+// epic search --lane keeps the epics of the lanes it names, epic lanes as on
+// `epic ls`, and leaves out the note on tasks, as -e does.
+func TestEpicSearchLane(t *testing.T) {
+	initStore(t)
+	open, shut := addEpic(t, "otter open"), addEpic(t, "otter shut")
+	mustRun(t, "epic", "move", shut, "dropped")
+	addTask(t, "an otter task", "--lane", "ready")
+	search := func(args ...string) (ids []string) {
+		for _, r := range epicSearchRows(t, mustRun(t, append([]string{"--json", "epic", "search", "otter"}, args...)...)) {
+			ids = append(ids, r["id"].(string))
+		}
+		return ids
+	}
+	if got := search("--lane", "dropped"); !slices.Equal(got, []string{shut}) {
+		t.Errorf("--lane dropped = %v, want %s", got, shut)
+	}
+	if got := search("--lane", "someday,dropped"); !slices.Equal(got, []string{open, shut}) {
+		t.Errorf("--lane someday,dropped = %v, want %s then %s", got, open, shut)
+	}
+	if fe, _ := runErr(t, "epic", "search", "otter", "--lane", "ready"); fe == nil || fe.Kind != core.KindUnknownLane || !slices.Contains(fe.Candidates, "someday") {
+		t.Errorf("a task lane is no epic lane: want unknown-lane with the epic lanes, got %+v", fe)
+	}
+	if _, note := mustSplit(t, "epic", "search", "otter"); !strings.Contains(note, "furrow search") {
+		t.Errorf("without a filter the note counts the tasks: %q", note)
+	}
+	if _, note := mustSplit(t, "epic", "search", "otter", "--lane", "someday"); note != "" {
+		t.Errorf("--lane names the epics the reader asks about, so no note on tasks: %q", note)
 	}
 }
 
@@ -234,6 +334,7 @@ func TestRepeatedRepoRemedyFitsTheCommand(t *testing.T) {
 // its own entry, and the shared text view.
 func TestEpicSearchAllMatches(t *testing.T) {
 	initStore(t)
+	mustRun(t, "config", "set", "meta.origin.type", "string")
 	id := addEpic(t, "otter epic", "--goal", "land the otter", "--meta", "origin=otter-triage", "--body", "# otter epic\nan otter, no section yet\n## Log\nan otter came\n")
 
 	plain := epicSearchRows(t, mustRun(t, "--json", "epic", "search", "otter"))

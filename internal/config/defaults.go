@@ -14,25 +14,47 @@ import (
 	"time"
 )
 
-// Defaults mirror config.toml's shipped template and GitHub Projects #5's lanes.
-// Editing the template changes a user's config; editing these changes the
-// fallback when a key is absent or invalid.
+// Defaults mirror config.toml's shipped template, except [revisit].watch_lanes,
+// which has none (Config.RevisitWatchLanes). Editing the template changes a
+// user's config; editing these changes the fallback when a key is absent or
+// invalid. A default lane the board does not have is dropped without a word: the
+// file never named it.
 var (
-	defaultLanes    = []string{"inbox", "backlog", "ready", "in-progress", "waiting", "done", "icebox"}
+	defaultLanes    = []string{"inbox", "backlog", "ready", "in-progress", "waiting", "done", "icebox", "bin"}
 	defaultLane     = "inbox" // lane assigned by `furrow add`
 	defaultDoneLane = "done"  // lane `furrow done` moves a task into
 	// defaultTerminal lanes are excluded from `furrow next`. "waiting" is the GTD
-	// Waiting-For lane (delegated / blocked on someone else): parked like icebox,
-	// not finished — so it never stamps `closed` and is never archived.
-	defaultTerminal = []string{"done", "icebox", "waiting"}
+	// Waiting-For lane (delegated / blocked on someone else): parked like icebox
+	// and bin, not finished — so it never stamps `closed` and is never archived.
+	defaultTerminal = []string{"done", "icebox", "waiting", "bin"}
 
 	// defaultDueIgnoreLanes are the lanes where a due date raises no due-today /
 	// due-overdue finding, ON TOP of the done lane (which is skipped structurally
-	// — a closed task's promise is settled). Only the parked-forever lane by
-	// default: `waiting` is terminal too, but a waiting task is the archetype of
-	// one whose whole remaining step is "look at this on that day", so skipping the
-	// terminal class as a whole would silence the very case due dates exist for.
-	defaultDueIgnoreLanes = []string{"icebox"}
+	// — a closed task's promise is settled): the shelved and the dropped.
+	// `waiting` is terminal too, but a task parked on somebody else still has its
+	// deadline, so skipping the terminal class as a whole would silence it.
+	defaultDueIgnoreLanes = []string{"icebox", "bin"}
+
+	// defaultStartIgnoreLanes are the lanes where a start date is not read, on top
+	// of the done lane: work already begun, and the parked lanes nobody is to
+	// begin from.
+	defaultStartIgnoreLanes = []string{"in-progress", "icebox", "bin"}
+
+	// defaultEpicMaxActivePerRepo is how many epics of the active lane may use one
+	// repo on a board that does not say. The template writes the same number, so a
+	// board from before the key and a new one agree.
+	defaultEpicMaxActivePerRepo = 2
+
+	// defaultEpicIgnoreTaskLanes are the lanes whose tasks take no repo slot for
+	// their epic, ON TOP of the done lane and the dropped ones: the shelved.
+	// `waiting` is absent on purpose: a waiting task is work in progress, and
+	// its repo is still in use.
+	defaultEpicIgnoreTaskLanes = []string{"icebox"}
+
+	// defaultEpicDroppedTaskLanes are the lanes whose tasks an epic does not
+	// count. `icebox` is absent on purpose: a shelved task may come back, so the
+	// epic holding it is not finished.
+	defaultEpicDroppedTaskLanes = []string{"bin"}
 
 	// defaultNextLanes is the "actionable now" set `furrow next` considers (in
 	// addition to the deps-satisfied check). Intake/planning lanes are excluded
@@ -42,6 +64,11 @@ var (
 
 	defaultPriorityStep    = 10
 	defaultPriorityDefault = 100
+
+	// MaxPriority is the largest [priority].step and [priority].default a board
+	// may set. It is core.PriorityMax, spelled again because this package
+	// imports nothing of furrow's; a test in internal/app holds the two equal.
+	MaxPriority = 1_000_000_000
 
 	defaultIDPrefix = "t-"
 	defaultIDWidth  = 5 // number of random suffix chars in a new id (e.g. t-k3m9p)
@@ -69,12 +96,59 @@ type Config struct {
 	DoneLane    string
 	Terminal    map[string]bool // membership set built from the terminal lane list
 	NextLanes   []string        // lanes `furrow next` considers (besides deps-done)
+
+	// DoneLaneMissing is the lanes.done when lanes.order does not have it, ""
+	// otherwise. When the file names no lane there and it is the default
+	// "done", DoneLaneUnnamed says how: "unset", "empty" or "of the wrong
+	// type", the words a message puts after "lanes.done is"; "" when the file
+	// names it. DoneLane is then another lane of the board, a stand-in for
+	// reads: a write that closes or archives a task must refuse, or the task
+	// lands in that lane (the init template's last lane is bin), or that lane's
+	// tasks leave as done ones.
+	DoneLaneMissing string
+	DoneLaneUnnamed string
+
+	// EpicLanes is [epic.lanes]. EpicLanesBroken names the keys (dotted) of a
+	// table that could not be read; EpicLanes is then the defaults and NOT what
+	// the board declared. Reads carry on with them, and a command that writes an
+	// epic's lane must refuse: the lane name it would store is one the repaired
+	// table may not have.
+	EpicLanes       EpicLanes
+	EpicLanesBroken []string
+
+	// Errors are the warnings of Load that lint reports as errors, each exactly
+	// as it is among them: a lane that has no done lane behind it
+	// (DoneLaneMissing), or a lane name that a lane argument cannot spell.
+	Errors []string
+
+	// EpicMaxActivePerRepo is the [epic].max_active_per_repo: how many epics of
+	// the active lane may use one repo. 0 = no limit.
+	EpicMaxActivePerRepo int
+
+	// EpicIgnoreTaskLanes are the [epic].ignore_task_lanes: the lanes whose TASKS
+	// take no repo slot for their epic (core.EpicRepos.Slot). The done lane and
+	// EpicDroppedTaskLanes are passed over on top of these.
+	EpicIgnoreTaskLanes map[string]bool
+
+	// EpicDroppedTaskLanes are the [epic].dropped_task_lanes: the parked lanes
+	// (terminal, not the done lane) whose TASKS will not be done. They are out of
+	// their epic's progress and of its all-done and stuck tests, and take no repo
+	// slot. Empty = every member counts.
+	EpicDroppedTaskLanes map[string]bool
+
 	// DueIgnoreLanes are the [due].ignore_lanes: lanes where a due date raises no
 	// lint finding and no brief section entry (the done lane is skipped on top of
 	// these, structurally). Empty = signal in every lane but done.
 	DueIgnoreLanes map[string]bool
-	// DueTimezone is the [due].timezone: the calendar a wall-clock `--due`
-	// spelling is read in and the "today" boundary is drawn at. nil = unset,
+
+	// StartIgnoreLanes are the [start].ignore_lanes: lanes where a start date
+	// neither keeps a task out of `next` while it is ahead nor raises start-passed
+	// once it has come (the done lane is skipped on top of these, structurally).
+	// Empty = the date counts in every lane but done.
+	StartIgnoreLanes map[string]bool
+
+	// DueTimezone is the [due].timezone: the calendar a wall-clock `--due` or
+	// `--start` spelling is read in and the "today" boundary is drawn at. nil = unset,
 	// which keeps the process zone (time.Local).
 	//
 	// It is declared on the BOARD, not derived from the process, for the reason
@@ -155,13 +229,18 @@ type Config struct {
 	LintSeverity map[string]string
 
 	// Mode is the board's MODE axis: ModeShared (a git remote and co-writers) or
-	// ModeStandalone (one machine, no remote). It changes only USER-FACING
-	// GUIDANCE — never behavior, the schema gate, or the on-disk format:
+	// ModeStandalone (one machine, no remote). It changes USER-FACING GUIDANCE
+	// and one behavior — never the schema gate or the on-disk format:
 	// `furrow upgrade` drops the shared-board flag-day / pinned-CI checklist and
-	// the `furrow sync` publish line that misdirect a standalone operator. (The
+	// the `furrow sync` publish line that misdirect a standalone operator (the
 	// write-block error itself is CI-agnostic for every board; it just points at
-	// `furrow upgrade`.) Absent = defaultMode. Declared in config.toml (not
-	// meta.json), so it needs no schema bump. Orthogonal to the LAYOUT axis
+	// `furrow upgrade`), and the behavior is `furrow sync` on a branch that
+	// tracks no upstream: a standalone board's commits the board there and
+	// exits 0, a shared board's is sync-no-upstream (t-jetx — the same
+	// `furrow sync --include-body <id>` now serves both modes, where a
+	// standalone board's bodies were committed by hand). Absent = defaultMode.
+	// Declared in config.toml (not meta.json), so it needs no schema bump.
+	// Orthogonal to the LAYOUT axis
 	// (central / repo-local), which is not configured at all — it is derived from
 	// how discovery reached the board.
 	Mode string
@@ -174,6 +253,12 @@ type Config struct {
 	// different view depending on which directory reached it. Stored verbatim
 	// (empty = undeclared); app.applyBoardScope decides whether it is usable.
 	DefaultRepo string
+
+	// MetaKeys is the [meta.<key>] tables: the keys a task or an epic may hold
+	// in its meta, each with the JSON type of its value. A write of a key not
+	// here, or of a value of another type, is refused; furrow reads nothing
+	// else into a value. nil (default) = none, so every --meta is refused.
+	MetaKeys map[string]MetaKey
 
 	idPattern     *regexp.Regexp  // compiled from IDPrefix, cached
 	epicIDPattern *regexp.Regexp  // compiled from EpicIDPrefix, cached
@@ -188,6 +273,8 @@ func Default() *Config {
 		DefaultLane:          defaultLane,
 		DoneLane:             defaultDoneLane,
 		Terminal:             setOf(defaultTerminal),
+		EpicLanes:            defaultEpicLanes(),
+		EpicMaxActivePerRepo: defaultEpicMaxActivePerRepo,
 		PriorityStep:         defaultPriorityStep,
 		PriorityDefault:      defaultPriorityDefault,
 		IDPrefix:             defaultIDPrefix,
@@ -195,12 +282,23 @@ func Default() *Config {
 		IDWidth:              defaultIDWidth,
 		ArchiveOlderThanDays: defaultArchiveOlderThanDays,
 		RevisitStaleDays:     defaultRevisitStaleDays,
-		DueIgnoreLanes:       setOf(defaultDueIgnoreLanes),
 		Mode:                 defaultMode,
 	}
+	c.EpicIgnoreTaskLanes = laneSet(nil, defaultEpicIgnoreTaskLanes, c.Lanes, "", nil)
+	c.StartIgnoreLanes = laneSet(nil, defaultStartIgnoreLanes, c.Lanes, "", nil)
+	c.DueIgnoreLanes = laneSet(nil, defaultDueIgnoreLanes, c.Lanes, "", nil)
+	c.EpicDroppedTaskLanes = defaultDroppedTaskLanes(c)
 	c.NextLanes = fallbackNextLanes(c.Lanes, c.Terminal)
 	c.compile()
 	return c
+}
+
+// defaultDroppedTaskLanes is defaultEpicDroppedTaskLanes on c's lanes. An entry
+// the board has no parked lane for is passed over without a warning: the file
+// never named it.
+func defaultDroppedTaskLanes(c *Config) map[string]bool {
+	var unnamed []string
+	return parkedLaneSet(defaultEpicDroppedTaskLanes, c, "", "", "", &unnamed)
 }
 
 // fallbackNextLanes falls back to every non-terminal lane when the board's lane
@@ -295,3 +393,18 @@ const defaultMode = ModeShared
 // Modes returns the mode vocabulary in declaration order — the machine source
 // behind `furrow vocab modes` and the candidates list a rejected value shows.
 func Modes() []string { return []string{ModeShared, ModeStandalone} }
+
+// MetaKey is one key the board defines for a task's or an epic's meta: the
+// JSON type of its value (one of MetaTypes) and, for whoever reads the board,
+// what it holds ("" when the table says nothing).
+type MetaKey struct {
+	Type        string `json:"type"`
+	Description string `json:"description"`
+}
+
+// MetaString is the type of a key whose table names none.
+const MetaString = "string"
+
+// MetaTypes is the vocabulary of a [meta.<key>] table's type: the JSON types
+// but null (a key that is not there says that there is no value).
+func MetaTypes() []string { return []string{MetaString, "number", "boolean", "array", "object"} }

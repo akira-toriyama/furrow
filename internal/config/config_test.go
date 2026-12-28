@@ -1,8 +1,10 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -381,6 +383,35 @@ func TestMalformedIsError(t *testing.T) {
 	}
 }
 
+// go-toml keeps the line out of its own error text, and the config.toml that
+// `furrow init` writes runs to some two hundred lines (t-znx3).
+func TestMalformedErrorNamesItsLine(t *testing.T) {
+	for name, c := range map[string]struct {
+		doc  string
+		line int
+	}{
+		"a syntax error": {"[lanes]\n\ndefault = = 3\n", 3},
+		// Alone, the wrong type on line 2 is a warning: line 4 stops the file.
+		"a syntax error below a wrong-typed value": {"[priority]\nstep = \"10\"\n\n[ids\nwidth = 7\n", 4},
+		"a table defined twice":                    {"[due]\n\n[lanes]\n\n[due]\n", 5},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := writeTOML(t, c.doc)
+			_, _, err := Load(p)
+			if err == nil {
+				t.Fatal("want an error")
+			}
+			if want := fmt.Sprintf("%s:%d: toml: ", p, c.line); !strings.HasPrefix(err.Error(), want) {
+				t.Errorf("error = %q, want it to start with %q", err, want)
+			}
+			// None of these offers two values to choose between.
+			if strings.Contains(err.Error(), "keep one") {
+				t.Errorf("error = %q asks for a choice that is not there", err)
+			}
+		})
+	}
+}
+
 // t-z36a: a wrong-typed VALUE follows clamp-don't-reject exactly like an
 // unknown key — the key falls back to its default with a file:line warning,
 // everything else keeps its written value, and go-toml's struct-tag prose
@@ -434,6 +465,19 @@ func TestLoadBytesSalvagesWrongTypedKeys(t *testing.T) {
 	}
 }
 
+// One wrong-typed value is one warning. A decode that fails has already
+// allocated the pointer of the value it refused, and the next pass kept it:
+// `mode = 3` also warned that `mode ""` is not a mode.
+func TestSalvageKeepsNothingOfTheFailedDecode(t *testing.T) {
+	c, warn, err := LoadBytes([]byte("mode = 3\n"), "config.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(warn) != 1 || !strings.Contains(warn[0], `key "mode" has the wrong type`) || c.Mode != ModeShared {
+		t.Errorf("mode = %q, warnings = %q; want the default and the wrong type alone", c.Mode, warn)
+	}
+}
+
 // A table defined twice is malformed TOML and stays fatal. The salvaging
 // decoder used to blank the second header line as if it were a wrong-typed
 // key: the keys under it then fell into whatever table stood above, so a
@@ -448,6 +492,184 @@ func TestDuplicateTableIsFatal(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), ":7:") || !strings.Contains(err.Error(), "[lanes]") || !strings.Contains(err.Error(), "twice") {
 		t.Errorf("the error must name the line and the table: %v", err)
+	}
+}
+
+// A key defined twice is malformed TOML too. The salvaging decoder used to blank
+// the second line and warn that a well-typed value had the wrong type, "using
+// the default", while the first line's value was the one in force (t-bq6n).
+func TestDuplicateKeyIsFatal(t *testing.T) {
+	for name, c := range map[string]struct{ doc, want string }{
+		"in a table": {
+			"[priority]\nstep = 3\ndefault = 300\nstep = 5\n",
+			"config.toml:4: toml: key step is already defined on line 2; keep one of the two",
+		},
+		"at the top level": {
+			"mode = \"shared\"\n\"mode\" = \"standalone\"\n",
+			"config.toml:2: toml: key mode is already defined on line 1; keep one of the two",
+		},
+		// The first line alone is a warning, and blanking it hid the second.
+		"the first of the wrong type": {
+			"[priority]\nstep = \"3\"\nstep = 5\n",
+			"config.toml:3: toml: key step is already defined on line 2; keep one of the two",
+		},
+		// Line 2 is a warning, not what stops the file.
+		"below a number past int64": {
+			"[priority]\nstep = 99999999999999999999\n\n[ids]\nwidth = 7\nwidth = 8\n",
+			"config.toml:6: toml: key width is already defined on line 5; keep one of the two",
+		},
+		// The step of another table is another key.
+		"beside the same name in another table": {
+			"[zzz]\nstep = 1\n\n[priority]\nstep = 3\nstep = 5\n",
+			"config.toml:6: toml: key step is already defined on line 5; keep one of the two",
+		},
+		"inside an inline table": {
+			"[epic]\nlanes = { inbox = \"open\", inbox = \"done\" }\n",
+			"config.toml:2: toml: key inbox is already defined; keep one of the two",
+		},
+		"as a value and as a table": {
+			"[epic]\nlanes = 3\n\n[epic.lanes]\n",
+			"config.toml:4: toml: key lanes should be a table, not a value; keep one of the two",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, warn, err := LoadBytes([]byte(c.doc), "config.toml")
+			if err == nil {
+				t.Fatalf("want an error, got config %+v warnings %q", got, warn)
+			}
+			if err.Error() != c.want {
+				t.Errorf("error = %q\nwant    %q", err, c.want)
+			}
+		})
+	}
+}
+
+// What the salvage cannot blank stops the file, and the error has to do what the
+// warning would: name the line and the key, and say what to write. These read "a
+// table defined twice" about a table written once, or go-toml's text with the Go
+// struct in it (t-dzja).
+func TestWrongShapeSaysWhatToWrite(t *testing.T) {
+	for name, c := range map[string]struct{ doc, want string }{
+		"an array of tables for a table": {
+			"[ids]\nwidth = 7\n\n[[epic]] # one\nmax_active_per_repo = 2\n",
+			"config.toml:4: [[epic]] is an array of tables, but epic is one table; write [epic]",
+		},
+		// The error used to say "merge the two [[epic]] sections", of which there
+		// is one.
+		"an array of tables below the table": {
+			"[epic]\nmax_active_per_repo = 2\n\n[[epic]]\nmax_active_per_repo = 3\n",
+			"config.toml:4: [[epic]] is an array of tables, but epic is one table; move its keys under [epic] on line 1",
+		},
+		"an array of tables above the table": {
+			"[[epic]]\nmax_active_per_repo = 3\n\n[epic] # two\nmax_active_per_repo = 2\n",
+			"config.toml:1: [[epic]] is an array of tables, but epic is one table; move its keys under [epic] on line 4",
+		},
+		"an array of tables below a table inside a table": {
+			"[epic.lanes]\norder = [\"a\"]\n[[epic.lanes]]\n",
+			"config.toml:3: [[epic.lanes]] is an array of tables, but epic.lanes is one table; move its keys under [epic.lanes] on line 1",
+		},
+		"an array of tables for a table inside a table": {
+			"[[lint.severity]]\nepic-stuck = \"warn\"\n",
+			"config.toml:1: [[lint.severity]] is an array of tables, but lint.severity is one table; write [lint.severity]",
+		},
+		"a header for a list": {
+			"[ids]\n\n[lanes.order]\n",
+			`config.toml:3: [lanes.order] is a table header, but lanes.order takes a flat list of strings; write order = ["...", "..."] under [lanes]`,
+		},
+		"a header for an integer": {
+			"[[priority.step]]\n",
+			"config.toml:1: [[priority.step]] is a table header, but priority.step takes an integer; write step = N under [priority]",
+		},
+		"a header for a switch": {
+			"[lint.epic_required]\n",
+			"config.toml:1: [lint.epic_required] is a table header, but lint.epic_required takes true or false; write epic_required = true|false under [lint]",
+		},
+		"a header for a top-level key": {
+			"[ids]\n\n[mode]\n",
+			`config.toml:3: [mode] is a table header, but mode takes a string; write mode = "..." above the first table header`,
+		},
+		"a header for a key the board names": {
+			"[lint.severity.epic-stuck]\n",
+			`config.toml:1: [lint.severity.epic-stuck] is a table header, but lint.severity.epic-stuck takes a string; write epic-stuck = "..." under [lint.severity]`,
+		},
+		"a header that runs through a key": {
+			"[priority.step.x]\ny = 1\n",
+			"config.toml:1: [priority.step.x] is a table header, but priority.step takes an integer; write step = N under [priority]",
+		},
+		"a value whose first line cannot go alone": {
+			"[priority]\nstep = \"10\"\ndefault = \"\"\"\nstep = \"x\"\n\"\"\"\n",
+			`config.toml:3: key "priority.default" has the wrong type (default = """); write an integer`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, warn, err := LoadBytes([]byte(c.doc), "config.toml")
+			if err == nil {
+				t.Fatalf("want an error, got config %+v warnings %q", got, warn)
+			}
+			if err.Error() != c.want {
+				t.Errorf("error = %q\nwant    %q", err, c.want)
+			}
+		})
+	}
+}
+
+// An array inside an array is a wrong type like any other: its key falls back
+// and the rest of the file is read. go-toml places it on line 1 wherever it
+// stands, so one below line 1 used to stop the file while `[{a = 1}]` in its
+// place only warned (t-v66x).
+func TestArrayInAnArrayFallsBackLikeAnyWrongType(t *testing.T) {
+	for name, c := range map[string]struct{ doc, warn string }{
+		"on line 1": {
+			"lanes.order = [[\"inbox\"], \"done\"]\n[priority]\nstep = 7\n",
+			`config.toml:1: key "lanes.order" has the wrong type (lanes.order = [["inbox"], "done"]); using the default`,
+		},
+		"below a header on line 1": {
+			"[lanes]\norder = [[\"inbox\"], \"done\"]\n\n[priority]\nstep = 7\n",
+			`config.toml:2: key "lanes.order" has the wrong type (order = [["inbox"], "done"]); using the default`,
+		},
+		"above it, a comment and no newline at the end": {
+			"# lanes\n[priority]\nstep = 7\n[next]\nlanes = [[\"ready\"]]",
+			`config.toml:5: key "next.lanes" has the wrong type (lanes = [["ready"]]); using the default`,
+		},
+		"in lines of their own, with CRLF": {
+			"[lanes]\r\norder = [\r\n  \"inbox\",\r\n  [\"done\"],\r\n]\r\n\r\n[priority]\r\nstep = 7\r\n",
+			`config.toml:2: key "lanes.order" has the wrong type (order = [); using the default`,
+		},
+		"in the epic lanes": {
+			"[priority]\nstep = 7\n\n[epic.lanes]\norder = [[\"active\"]]\n",
+			`config.toml:5: key "epic.lanes.order" has the wrong type (order = [["active"]]); ` + epicLanesFallback,
+		},
+		"beside the same key in the other case": {
+			"[lanes]\nOrder = [[\"x\"]]\norder = [[\"inbox\"]]\n[priority]\nstep = 7\n",
+			`config.toml:3: key "lanes.order" has the wrong type (order = [["inbox"]]); using the default`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, warn, err := LoadBytes([]byte(c.doc), "config.toml")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(warn) == 0 || warn[0] != c.warn {
+				t.Errorf("warnings = %q\nwant      %q", warn, c.warn)
+			}
+			want := Default()
+			want.PriorityStep = 7
+			want.EpicLanesBroken = got.EpicLanesBroken
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("config = %+v\nwant the defaults and step 7: %+v", got, want)
+			}
+		})
+	}
+
+	// Each wrong type is its own warning, wherever the array stands among them.
+	_, warn, err := LoadBytes([]byte("[priority]\nstep = \"10\"\n\n[lanes]\norder = [[\"inbox\"]]\n\n[ids]\nwidth = \"5\"\n"), "config.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, line := range []string{":2: ", ":5: ", ":8: "} {
+		if len(warn) != 3 || !strings.HasPrefix(warn[i], "config.toml"+line) {
+			t.Fatalf("warnings = %q, want lines 2, 5 and 8", warn)
+		}
 	}
 }
 
@@ -554,6 +776,26 @@ func TestUserConfigUnknownTableWarnsOnBothPaths(t *testing.T) {
 	}
 }
 
+// A warning numbers a [[board]] by its place in the file. The clamp counted
+// what the salvage had left, so two mistakes were both "[[board]] #1" (t-mh2d).
+func TestUserConfigNumbersEntriesAsTheFileDoes(t *testing.T) {
+	doc := "[[board]]\npath = 1\nscopes = [\"/s\"]\n\n[[board]]\nscopes = [\"/s\"]\n\n[[board]]\npath = \"p\"\nscopes = [\"/s\"]\n"
+	g, warn, err := LoadGlobalBytes([]byte(doc), "user.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		`user.toml: [[board]] #1: key "path" has the wrong type; ignoring this board`,
+		"user.toml: [[board]] #2 has no path; ignoring it",
+	}
+	if !slices.Equal(warn, want) {
+		t.Errorf("warnings = %q, want %q", warn, want)
+	}
+	if len(g.Boards) != 1 || g.Boards[0].Entry != 3 {
+		t.Errorf("boards = %+v, want the third entry, numbered 3", g.Boards)
+	}
+}
+
 // The keys v11 removed are ordinary unknown keys now: a config that still
 // carries one keeps working, and the warning names the file, the line and the
 // key (a whole table by its header), so `furrow lint` (config-clamp) points
@@ -586,5 +828,32 @@ func TestRemovedKeysWarnWithTheirLine(t *testing.T) {
 	_, pwarn, err := LoadPointer(writePointer(t, "board = \"/abs/.furrow\"\ndefault_label = \"chord\"\n"))
 	if err != nil || len(pwarn) != 1 || !strings.Contains(pwarn[0], `:2: unknown key "default_label"; ignored`) {
 		t.Errorf("pointer warnings = %q (err %v), want the unknown key named with its line", pwarn, err)
+	}
+}
+
+// A [priority] number is written to a task or added to one's, so it has the
+// range a priority has; past it the read falls back to the default, as for 0.
+func TestPriorityKeysHaveTheRangeOfAPriority(t *testing.T) {
+	for _, c := range []struct {
+		value string
+		step  int
+		def   int
+		warns int
+	}{
+		{"1000000000", MaxPriority, MaxPriority, 0},
+		{"1000000001", defaultPriorityStep, defaultPriorityDefault, 2},
+		{"9223372036854775807", defaultPriorityStep, defaultPriorityDefault, 2},
+	} {
+		p := filepath.Join(t.TempDir(), "config.toml")
+		if err := os.WriteFile(p, []byte("[priority]\nstep = "+c.value+"\ndefault = "+c.value+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, warn, err := Load(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.PriorityStep != c.step || cfg.PriorityDefault != c.def || len(warn) != c.warns {
+			t.Errorf("%s: step %d, default %d, warnings %q; want %d, %d and %d warnings", c.value, cfg.PriorityStep, cfg.PriorityDefault, warn, c.step, c.def, c.warns)
+		}
 	}
 }

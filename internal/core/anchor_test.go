@@ -59,7 +59,7 @@ func TestAnchorArithmetic(t *testing.T) {
 
 // Every anchor-* finding is a state the write paths refuse, so each is planted
 // straight into the structs — a hand-edit — and the done lane is exempt on the
-// task side (its due is history; a move never touches it).
+// task side (its dates are history; a move never touches them).
 func TestAnchorProblems(t *testing.T) {
 	due := time.Date(2026, 11, 7, 0, 0, 0, 0, time.UTC)
 	epics := []Epic{
@@ -69,6 +69,7 @@ func TestAnchorProblems(t *testing.T) {
 	}
 	idx := &Index{Tasks: []Task{
 		{ID: "t-ok", Lane: "ready", Follows: "e-day", Due: &due},
+		{ID: "t-begins", Lane: "ready", Follows: "e-day", Start: &due},
 		{ID: "t-gone", Lane: "ready", Follows: "e-nope", Due: &due},
 		{ID: "t-unset", Lane: "ready", Follows: "e-bare", Due: &due},
 		{ID: "t-undated", Lane: "ready", Follows: "e-day"},

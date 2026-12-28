@@ -5,53 +5,14 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/store/fsstore"
 )
-
-// asV12 rewrites a shard on disk into the shape a v12 furrow wrote: each key
-// of rename takes its v12 name, and add's keys join it. It is how a v12-shaped
-// shard reaches a board in these tests, as git brings one in: by its bytes.
-func asV12(t *testing.T, store, rel string, rename map[string]string, add map[string]any) {
-	t.Helper()
-	p := filepath.Join(store, rel)
-	b, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var m map[string]any
-	if err := json.Unmarshal(b, &m); err != nil {
-		t.Fatal(err)
-	}
-	for from, to := range rename {
-		if v, ok := m[from]; ok {
-			m[to] = v
-			delete(m, from)
-		}
-	}
-	for k, v := range add {
-		m[k] = v
-	}
-	out, err := json.Marshal(m)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(p, out, 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// v12Task is asV12 for a task shard: `lane` and `follows` under their v12
-// names, with the `reviewed` and `body` keys every v12 task carried. dir is
-// the shard's store under the board directory ("" or "archive/").
-func v12Task(t *testing.T, store, dir, id string) {
-	t.Helper()
-	asV12(t, store, dir+core.TaskPath(id), map[string]string{"lane": "status", "follows": "anchor"},
-		map[string]any{"reviewed": "2026-07-10T00:00:00Z", "body": "bodies/" + id + ".md"})
-}
 
 // storeFiles reads every file under a store, keyed by relative path.
 func storeFiles(t *testing.T, store string) map[string][]byte {
@@ -100,29 +61,23 @@ func wantSameStore(t *testing.T, what string, got, want map[string][]byte) {
 	}
 }
 
-// A v12-shaped shard reaches a board that already declares v13 through git —
-// a clone's unpushed write from before the flag day, a branch merged after it
-// — and `furrow upgrade` used to call that board done: the task had no lane,
-// no `follows`, and no command would ever give them back. The upgrade now
-// converts the shard a board that declares the layout still holds in the
-// older shape: the preview lists the store and writes nothing, --yes converts
-// that shard alone, and the run after it is the clean no-op.
-func TestUpgradeConvertsAV12ShardOnABoardThatDeclaresV13(t *testing.T) {
+// A v13-shaped shard reaches a board that already declares v14 through git — a
+// clone's unpushed write from before the flag day, a branch merged after it.
+// The upgrade converts the shards such a board still holds in the older shape:
+// the preview lists the store and writes nothing, --yes converts those shards
+// alone, and the run after it is the clean no-op. The epics that held
+// `pinned: true` are counted; one that held false declared nothing. An epic a
+// merge left with a lane beside a v13 key keeps its lane, and one with no lane
+// gets it from its flags.
+func TestUpgradeConvertsAV13ShardOnABoardThatDeclaresV14(t *testing.T) {
 	a := newFSApp(t)
-	epic, err := a.EpicAdd("launch", EpicAddOpts{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	kept, err := a.Add("made after the upgrade", AddOpts{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	late, err := a.Add("made on a clone before it pulled the upgrade", AddOpts{Lane: "ready"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	asV12(t, a.Dir, core.TaskPath(late.ID), map[string]string{"lane": "status"},
-		map[string]any{"anchor": epic.ID, "reviewed": "2026-07-10T00:00:00Z", "body": "bodies/" + late.ID + ".md"})
+	mustAdd(t, a, "made after the upgrade", AddOpts{})
+	kept := mustEpic(t, a, "declared after the upgrade", EpicAddOpts{})
+	held := mustEpic(t, a, "pinned on a clone before it pulled the upgrade", EpicAddOpts{})
+	never := mustEpic(t, a, "made on that clone too", EpicAddOpts{})
+	plantExtra(t, a.Dir, core.EpicPath(held), "pinned", true)
+	plantExtra(t, a.Dir, core.EpicPath(held), "budget", 1200)
+	plantV13Epic(t, a.Dir, core.EpicPath(never), false, true, false)
 	before := storeFiles(t, a.Dir)
 
 	rep, err := a.Upgrade(false)
@@ -133,8 +88,11 @@ func TestUpgradeConvertsAV12ShardOnABoardThatDeclaresV13(t *testing.T) {
 		t.Fatalf("preview = %+v, want the one store pending", rep)
 	}
 	st := rep.Stores[0]
-	if st.From != core.SchemaVersion || st.To != core.SchemaVersion || st.Tasks != 1 || st.EpicsRewritten != 0 || st.Dropped.Reviewed != 1 {
-		t.Errorf("store = %+v, want v%d -> v%d with the one task and its review stamp", st, core.SchemaVersion, core.SchemaVersion)
+	if st.From != core.SchemaVersion || st.To != core.SchemaVersion || st.Tasks != 0 || st.EpicsRewritten != 2 || st.Dropped.Pinned != 1 {
+		t.Errorf("store = %+v, want v%d -> v%d with the two epics, one of them pinned", st, core.SchemaVersion, core.SchemaVersion)
+	}
+	if want := []UpgradeLaneCount{{"standing", 1}}; !reflect.DeepEqual(st.EpicsByLane, want) {
+		t.Errorf("epic lanes = %v, want %v: the one epic that had none", st.EpicsByLane, want)
 	}
 	wantSameStore(t, "the preview", storeFiles(t, a.Dir), before)
 
@@ -142,20 +100,25 @@ func TestUpgradeConvertsAV12ShardOnABoardThatDeclaresV13(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rep.Pending || !rep.Applied || len(rep.Stores) != 1 || rep.Stores[0] != st {
+	if rep.Pending || !rep.Applied || len(rep.Stores) != 1 || !reflect.DeepEqual(rep.Stores[0], st) {
 		t.Errorf("apply = %+v, want the preview's store applied", rep)
 	}
-	got, _, err := a.Get(late.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Lane != "ready" || got.Follows != epic.ID || len(got.ExtraKeys()) != 0 {
-		t.Errorf("the converted task = lane %q, follows %q, parked %v; want ready, %s and nothing parked", got.Lane, got.Follows, got.ExtraKeys(), epic.ID)
+	for id, want := range map[string][]string{held: {"budget"}, never: nil} {
+		e, _, err := a.Store.LoadEpic(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := e.ExtraKeys(); !slices.Equal(got, want) {
+			t.Errorf("%s after the upgrade still parks %v, want %v", id, got, want)
+		}
+		if lane := map[string]string{held: "someday", never: "standing"}[id]; e.Lane != lane {
+			t.Errorf("%s after the upgrade is in %q, want %q", id, e.Lane, lane)
+		}
 	}
 	after := storeFiles(t, a.Dir)
 	for name, data := range after {
-		if name != core.TaskPath(late.ID) && !bytes.Equal(data, before[name]) {
-			t.Errorf("%s changed, and only %s was in the older shape (%s is a v13 shard)", name, core.TaskPath(late.ID), kept.ID)
+		if name != core.EpicPath(held) && name != core.EpicPath(never) && !bytes.Equal(data, before[name]) {
+			t.Errorf("%s changed, and only %s and %s were in the older shape (%s is a v14 shard)", name, held, never, kept)
 		}
 	}
 
@@ -166,53 +129,103 @@ func TestUpgradeConvertsAV12ShardOnABoardThatDeclaresV13(t *testing.T) {
 	wantSameStore(t, "the run after", storeFiles(t, a.Dir), after)
 }
 
-// A v11 write to a v12-shaped task leaves `"lane": ""` beside the parked
-// `status`: the lane was never read, so the write had none to keep. The
-// upgrade takes the `status` then. A task that carries a lane of its own
-// keeps it and loses the parked key — the write that set the lane was made
-// knowing the board, the `status` was not.
-func TestUpgradeTakesAParkedStatusOnlyForAnEmptyLane(t *testing.T) {
+// The task half of the same round: a `claim` a v13 furrow wrote goes, from the
+// board and from the archive, and only the tasks that name a holder are
+// counted. The shard is left with the bytes it would have had without one, and
+// a board that held nothing else of the older shape lints clean.
+func TestUpgradeDropsAClaimFromABoardThatDeclaresV14(t *testing.T) {
 	a := newFSApp(t)
-	empty, err := a.Add("written by this furrow while its lane was parked", AddOpts{Lane: "ready"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	moved, err := a.Add("moved by this furrow afterwards", AddOpts{Lane: "ready"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	asV12(t, a.Dir, core.TaskPath(empty.ID), nil, map[string]any{"lane": "", "status": "in-progress"})
-	asV12(t, a.Dir, core.TaskPath(moved.ID), nil, map[string]any{"status": "in-progress"})
+	archived, _ := archivedBoard(t, a)
+	plain := mustAdd(t, a, "made after the upgrade", AddOpts{}).ID
+	held := mustAdd(t, a, "claimed on a clone before it pulled the upgrade", AddOpts{}).ID
+	null := mustAdd(t, a, "a claim of null, by hand", AddOpts{}).ID
+	clean, findings := storeFiles(t, a.Dir), mustLint(t, a)
 
-	if rep, err := a.Upgrade(true); err != nil || !rep.Applied || rep.Stores[0].Tasks != 2 {
-		t.Fatalf("upgrade = %+v (%v), want both tasks converted", rep, err)
+	plantClaim(t, a.Dir, core.TaskPath(held))
+	plantClaim(t, a.Dir, "archive/"+core.TaskPath(archived))
+	plantExtra(t, a.Dir, core.TaskPath(null), "claim", nil)
+	before := storeFiles(t, a.Dir)
+
+	want := []UpgradeStore{
+		{Path: a.Dir, From: core.SchemaVersion, To: core.SchemaVersion, Tasks: 2, Dropped: UpgradeDropped{Claims: 1, ReposLost: []UpgradeLostRepos{}}, EpicsByLane: []UpgradeLaneCount{},
+			Leftover: slices.Sorted(slices.Values([]string{held, null}))},
+		{Path: filepath.Join(a.Dir, "archive"), From: core.SchemaVersion, To: core.SchemaVersion, Tasks: 1, Dropped: UpgradeDropped{Claims: 1, ReposLost: []UpgradeLostRepos{}}, EpicsByLane: []UpgradeLaneCount{},
+			Leftover: []string{archived}},
 	}
-	for id, want := range map[string]string{empty.ID: "in-progress", moved.ID: "ready"} {
-		got, _, err := a.Get(id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got.Lane != want || len(got.ExtraKeys()) != 0 {
-			t.Errorf("%s = lane %q with %v parked, want lane %q and nothing parked", id, got.Lane, got.ExtraKeys(), want)
-		}
+	rep, err := a.Upgrade(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rep.Pending || rep.Applied || !reflect.DeepEqual(rep.Stores, want) {
+		t.Errorf("preview = %+v, want %+v pending", rep, want)
+	}
+	wantSameStore(t, "the preview", storeFiles(t, a.Dir), before)
+
+	if rep, err = a.Upgrade(true); err != nil {
+		t.Fatal(err)
+	}
+	if rep.Pending || !rep.Applied || !reflect.DeepEqual(rep.Stores, want) {
+		t.Errorf("apply = %+v, want the preview's stores applied", rep)
+	}
+	wantSameStore(t, "the upgraded board ("+plain+" never held a claim)", storeFiles(t, a.Dir), clean)
+	if got := mustLint(t, a); !reflect.DeepEqual(got, findings) {
+		t.Errorf("lint after the upgrade = %+v, want what it said before the claims: %+v", got, findings)
+	}
+	if rep, err = a.Upgrade(true); err != nil || rep.Pending || rep.Applied || len(rep.Stores) != 0 {
+		t.Errorf("the run after = %+v (%v), want a clean no-op", rep, err)
 	}
 }
 
-// What the upgrade must leave alone on a board that declares v13, each of
-// them a state the conversion has nothing to say about: an unknown key, a
-// `status` that is not a string (the conversion leaves it parked), a task
-// whose lane is already lost (`tidy --unknown-keys` pruned its `status` — the
-// lane cannot be recovered from the shard, and lint's unknown-lane names it),
-// a v13 epic whose prose holds a line that reads like a v12 activation
-// record, and an epic shard that is not in the marshaller's bytes. The run
-// reports no store and writes nothing.
+// With no active epic in the read's repo, `next` lists the tasks assigned to
+// that repo and nothing else: not the unfiled pile, not a standing epic's, and
+// not those of an epic whose shard still holds the `pinned: true` a v13 furrow
+// wrote. The key is parked, not followed, until the upgrade drops it. (A task
+// of this repo filed under another repo's active epic is not a case any more:
+// an epic's repos are its tasks', so that epic would be this repo's focus.)
+func TestNextWithNoActiveEpicInTheRepoIsTheAssignedTasksAlone(t *testing.T) {
+	a := newFSApp(t)
+	ready := func(title, epic string, repos ...string) string {
+		return mustAdd(t, a, title, AddOpts{Lane: "ready", Repos: repos, Epic: epic, NoEpic: epic == ""}).ID
+	}
+	open := mustEpic(t, a, "waiting its turn", EpicAddOpts{})
+	standing := mustEpic(t, a, "a standing epic", EpicAddOpts{})
+	setStanding(t, a, standing)
+	held := mustEpic(t, a, "pinned by an older furrow", EpicAddOpts{})
+	plantExtra(t, a.Dir, core.EpicPath(held), "pinned", true)
+	elsewhere := mustEpic(t, a, "another repo's focus", EpicAddOpts{})
+	mustActivate(t, a, elsewhere)
+	ready("unfiled", "", "o/here")
+	ready("in the open epic", open, "o/here")
+	ready("in the standing epic", standing, "o/here")
+	ready("in the older epic", held, "o/here")
+	handed := ready("handed to this repo", elsewhere, "o/there")
+
+	o := QueryOpts{ScopeRepo: "o/here"}
+	if got, err := a.Next(o); err != nil || len(got) != 0 {
+		t.Errorf("next in o/here = %v (%v), want nothing while none of its epics is active", idsOf(got), err)
+	}
+	if _, _, _, err := a.Set(handed, SetOpts{AssigneeRepo: ptr("o/here")}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := a.Next(o); err != nil || !slices.Equal(idsOf(got), []string{handed}) {
+		t.Errorf("next in o/here = %v (%v), want only the task assigned to it, %s", idsOf(got), err, handed)
+	}
+}
+
+// What the upgrade must leave alone on a board that declares v14, each of them
+// a state the conversion has nothing to say about: an unknown key, the
+// `status` a v12 furrow wrote (its conversion went with the floor), a task
+// whose lane is lost (lint's unknown-lane names it), an epic whose prose holds
+// a line that reads like the activation record v12 kept there, and an epic
+// shard that is not in the marshaller's bytes. The run reports no store and
+// writes nothing.
 //
-// bite-exempt: it holds what the fix must not change — the base upgrade never
-// looked past meta.json on such a board.
+// bite-exempt: it holds what the change must not change — the base upgrade
+// leaves a board on its own layout alone as well.
 func TestUpgradeLeavesACurrentBoardAlone(t *testing.T) {
 	a := newFSApp(t)
 	unknown, _ := a.Add("carries a key from somewhere else", AddOpts{})
-	notString, _ := a.Add("carries a status no furrow wrote", AddOpts{})
+	oldKey, _ := a.Add("carries the lane under the name it had in v12", AddOpts{})
 	lost, _ := a.Add("lost its lane to a prune", AddOpts{})
 	prose, err := a.EpicAdd("never activated", EpicAddOpts{})
 	if err != nil {
@@ -222,13 +235,24 @@ func TestUpgradeLeavesACurrentBoardAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	asV12(t, a.Dir, core.TaskPath(unknown.ID), nil, map[string]any{"parent": "t-gone"})
-	asV12(t, a.Dir, core.TaskPath(notString.ID), nil, map[string]any{"status": 7})
-	asV12(t, a.Dir, core.TaskPath(lost.ID), nil, map[string]any{"lane": ""})
+	plantExtra(t, a.Dir, core.TaskPath(unknown.ID), "parent", "t-gone")
+	plantExtra(t, a.Dir, core.TaskPath(oldKey.ID), "status", "ready")
+	plantExtra(t, a.Dir, core.TaskPath(lost.ID), "lane", "")
 	if err := a.Store.SaveBody(prose.ID, "# never activated\n\n2026-11-05 14:21 activated\n"); err != nil {
 		t.Fatal(err)
 	}
-	asV12(t, a.Dir, core.EpicPath(respelled.ID), nil, nil)
+	shard := filepath.Join(a.Dir, core.EpicPath(respelled.ID))
+	raw, err := os.ReadFile(shard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, raw); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(shard, compact.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	before := storeFiles(t, a.Dir)
 
 	for _, apply := range []bool{false, true} {
@@ -239,18 +263,18 @@ func TestUpgradeLeavesACurrentBoardAlone(t *testing.T) {
 	}
 	wantSameStore(t, "a current board", storeFiles(t, a.Dir), before)
 	if e, _, err := a.Store.LoadEpic(prose.ID); err != nil || e.Activated != nil {
-		t.Errorf("a v13 epic's prose became its activation record: %+v (%v)", e, err)
+		t.Errorf("an epic's prose became its activation record: %+v (%v)", e, err)
 	}
 }
 
-// An upgrade killed outright cannot put the version back: it leaves meta.json
-// raised over whatever shards it had not reached, and the next run saw a
-// board on the current layout and did nothing. Each state below is one a
-// kill leaves — the converted files that had landed, over the v12 board — and
-// one more `upgrade --yes` must end on the bytes of an upgrade that was never
-// interrupted, the repos/ shards gone with it.
+// An upgrade killed outright cannot put anything back. It raises the version
+// last, so each state a kill leaves — the converted files that had landed,
+// over the v13 board — still declares v13: every read refuses it, naming the
+// upgrade, where a board raised first read its unconverted epics as epics in
+// no lane (t-2jx4). One more `upgrade --yes` must end on the bytes of an
+// upgrade that was never interrupted.
 func TestUpgradeFinishesAnUpgradeKilledPartWay(t *testing.T) {
-	v12 := boardFiles(t, boardV12Dir)
+	v13 := boardFiles(t, boardV13Dir)
 	plant := func(files map[string][]byte) (*App, string) {
 		t.Helper()
 		dir := t.TempDir()
@@ -273,18 +297,18 @@ func TestUpgradeFinishesAnUpgradeKilledPartWay(t *testing.T) {
 		}
 		return a, store
 	}
-	whole, wholeStore := plant(v12)
+	whole, wholeStore := plant(v13)
 	if _, err := whole.Upgrade(true); err != nil {
 		t.Fatal(err)
 	}
 	clean := boardFiles(t, wholeStore)
 
-	// The order writeUpgrade lands its files in: the version, the tasks, the
-	// epics, and the removal of repos/ last.
+	// The order writeUpgrade lands its files in: the tasks, the epics, the
+	// version.
 	var order []string
 	for _, dir := range []string{"tasks/", "epics/"} {
 		var names []string
-		for n := range v12 {
+		for n := range v13 {
 			if strings.HasPrefix(n, dir) {
 				names = append(names, n)
 			}
@@ -292,27 +316,105 @@ func TestUpgradeFinishesAnUpgradeKilledPartWay(t *testing.T) {
 		slices.Sort(names)
 		order = append(order, names...)
 	}
+	order = append(order, "meta.json")
 	for landed := 0; landed <= len(order); landed++ {
 		files := map[string][]byte{}
-		for name, data := range v12 {
+		for name, data := range v13 {
 			files[name] = data
 		}
-		files["meta.json"] = clean["meta.json"]
 		for _, name := range order[:landed] {
 			files[name] = clean[name]
 		}
 		a, store := plant(files)
 
-		rep, err := a.Upgrade(false)
-		if err != nil || !rep.Pending || len(rep.Stores) != 1 || rep.Stores[0].From != core.SchemaVersion {
-			t.Fatalf("killed after %d shard(s): preview = %+v (%v), want the store pending at v%d", landed, rep, err, core.SchemaVersion)
+		unfinished := landed < len(order)
+		if _, err := a.Store.LoadEpics(); unfinished && (core.AsError(err) == nil || core.AsError(err).Kind != core.KindSchemaUpgradeRequired) {
+			t.Errorf("killed after %d file(s): a read = %v, want schema-upgrade-required", landed, err)
 		}
-		if rep, err = a.Upgrade(true); err != nil || !rep.Applied {
-			t.Fatalf("killed after %d shard(s): the run after = %+v (%v)", landed, rep, err)
+		rep, err := a.Upgrade(false)
+		if err != nil || rep.Pending != unfinished || (len(rep.Stores) == 1) != unfinished {
+			t.Fatalf("killed after %d file(s): preview = %+v (%v), want pending %v", landed, rep, err, unfinished)
+		}
+		if unfinished && rep.Stores[0].From != core.SchemaVersion-1 {
+			t.Errorf("killed after %d file(s): the store is listed from v%d, want v%d", landed, rep.Stores[0].From, core.SchemaVersion-1)
+		}
+		if rep, err = a.Upgrade(true); err != nil || rep.Applied != unfinished {
+			t.Fatalf("killed after %d file(s): the run after = %+v (%v)", landed, rep, err)
 		}
 		wantSameStore(t, "the run after a kill", boardFiles(t, store), clean)
-		if rep, err = a.Upgrade(true); err != nil || len(rep.Stores) != 0 {
-			t.Errorf("killed after %d shard(s): a third run = %+v (%v), want a clean no-op", landed, rep, err)
+		if rep, err := a.Upgrade(true); err != nil || len(rep.Stores) != 0 {
+			t.Errorf("killed after %d file(s): a third run = %+v (%v), want a clean no-op", landed, rep, err)
+		}
+	}
+}
+
+// The order above, asked of a real run: an upgrade killed just before each of
+// its files, with the board lock held (a Save of several shards is then
+// recorded, and the next writer puts them back) and without it. After every
+// kill the board still declares v13, so a read refuses it and names the
+// upgrade, and the next `upgrade --yes` ends on the bytes of one that was
+// never interrupted.
+func TestAKilledUpgradeLeavesTheBoardDeclaringItsOlderLayout(t *testing.T) {
+	plant := func() string {
+		t.Helper()
+		dir := t.TempDir()
+		if _, err := Init(dir); err != nil {
+			t.Fatal(err)
+		}
+		for name, data := range boardFiles(t, boardV13Dir) {
+			p := filepath.Join(dir, DirName, name)
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, data, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return dir
+	}
+	upgrade := func(a *App) error { _, err := a.Upgrade(true); return err }
+	whole := plant()
+	if _, _, err := asProcess(t, whole, nil, upgrade); err != nil {
+		t.Fatal(err)
+	}
+	clean := boardFiles(t, filepath.Join(whole, DirName))
+
+	for _, locked := range []bool{true, false} {
+		for n := 1; ; n++ {
+			dir := plant()
+			kill := beforeFile(n, func() error { panic(killedWrite{}) })
+			var killed bool
+			if locked {
+				killed, _, _ = asProcess(t, dir, kill, upgrade)
+			} else {
+				func() {
+					defer func() {
+						if r := recover(); r != nil {
+							if _, ok := r.(killedWrite); !ok {
+								panic(r)
+							}
+							killed = true
+						}
+					}()
+					a := openFixed(t, dir)
+					a.Store.(*fsstore.Store).CutWrites(kill)
+					_ = upgrade(a)
+				}()
+			}
+			if !killed {
+				if n == 1 {
+					t.Fatal("the upgrade wrote no file")
+				}
+				break
+			}
+			_, err := openFixed(t, dir).Store.LoadEpics()
+			if fe := core.AsError(err); fe == nil || fe.Kind != core.KindSchemaUpgradeRequired {
+				t.Errorf("locked %v, killed before file %d: a read = %v, want schema-upgrade-required", locked, n, err)
+			}
+			if _, _, err := asProcess(t, dir, nil, upgrade); err != nil {
+				t.Fatalf("locked %v, killed before file %d: the run after = %v", locked, n, err)
+			}
+			wantSameStore(t, "the run after a kill", boardFiles(t, filepath.Join(dir, DirName)), clean)
 		}
 	}
 }

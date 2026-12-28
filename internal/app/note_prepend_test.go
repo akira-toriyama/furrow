@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -29,8 +30,16 @@ func TestPrependedBodyPlacement(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := prependedBody(c.body, c.text); got != c.want {
+			if got, _ := prependedBody(c.body, c.text); got != c.want {
 				t.Errorf("prependedBody(%q, %q) =\n%q\nwant\n%q", c.body, c.text, got, c.want)
+			}
+			// The lines it adds end as the body's do; those in the text are the caller's.
+			if !strings.Contains(c.body, "\n") || strings.Contains(c.text, "\n") {
+				return
+			}
+			crlf := strings.NewReplacer("\n", "\r\n")
+			if got, _ := prependedBody(crlf.Replace(c.body), c.text); got != crlf.Replace(c.want) {
+				t.Errorf("prependedBody(%q, %q) =\n%q\nwant\n%q", crlf.Replace(c.body), c.text, got, crlf.Replace(c.want))
 			}
 		})
 	}
@@ -82,7 +91,7 @@ func TestPrependNoteWritesFirstAndBumpsUpdated(t *testing.T) {
 // The epic twin shares the placement rule and stamps the epic's Updated.
 func TestEpicPrependNoteWritesFirst(t *testing.T) {
 	a, clk := newAppWith(at(time.Date(2026, 10, 13, 9, 0, 0, 0, time.UTC)))
-	e, err := a.EpicAdd("epic", EpicAddOpts{Repos: []string{"o/r"}})
+	e, err := a.EpicAdd("epic", EpicAddOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}

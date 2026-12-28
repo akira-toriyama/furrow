@@ -2,7 +2,7 @@
 
 furrow is a clonable, git-native, plain-text task tracker — an alternative to
 GitHub Projects/Issues — written in Go (module
-`github.com/akira-toriyama/furrow/v11`, Go 1.26+). One board can live outside the
+`github.com/akira-toriyama/furrow/v11`, Go 1.27+). One board can live outside the
 repos it backs and be reached by configuration (a central board — each task
 carries its repos as first-class `owner/repo` identifiers, so one board can back
 many) or sit repo-local in a single repo's `.furrow/`. This document describes
@@ -77,8 +77,8 @@ same `--json`/`--ndjson` contract an agent does.
 | `internal/store/memstore` | In-memory `core.Store` twin for tests (a normal package, not a test helper). |
 | `internal/gitrepo` | git subprocess adapter behind `sync`, `doctor`'s freshness probe and autocommit (command assembly + error classification). Driven only through `internal/app`. |
 | `internal/core` | Pure domain: the entity structs, the `Marshal*`/`Unmarshal*` single path (incl. the unknown-key passthrough), the `Store`/`Clock` ports, `Validate`, the two-sided version gate, and in-memory index ops. |
-| `internal/schema` | The three JSON Schemas as Go constants; emitted by `furrow schema [task\|meta\|epic]`. |
-| `internal/recur` | Recurrence, a leaf beside `query`: the short `--repeat` spelling to one RFC 5545 RRULE line, a stored rule to its next occurrence. The only importer of the RRULE library and the only package that knows the grammar; `internal/app` owns WHEN a rule advances (a close). The library traps it contains are the doc comments on `Next`, `Skips`, `refuseDtstart`, `OffLattice` and `naked`. |
+| `internal/schema` | The stored files' JSON Schemas; `Of` derives the commands' from Go types. |
+| `internal/recur` | Recurrence, a leaf beside `query`: the short `--repeat` spelling to one RFC 5545 RRULE line, a stored rule to its next occurrence. The only importer of the RRULE library and only package that knows the grammar; `internal/app` owns WHEN a rule advances (a close). The library traps it contains are the doc comments on `Next`, `Skips`, `ruleParts`, `refuseDtstart`, `refuseOutOfReach`, `OffLattice` and `naked`. |
 | `internal/query` | Pure parser (stdlib only) for the `-q` typed-query DSL, producing an AST. It knows the GRAMMAR, not furrow's fields; `internal/app`'s `compileQuery` binds it to the one task predicate every filtering read uses. |
 | `internal/gittest` | Test-only: isolates real-git tests from ambient git config at the process-env level, from `TestMain`. Imported only by `_test.go` files. |
 | `internal/testutil` | Test-only, like `gittest`: the user-level config fixture under an isolated config home. Imports nothing of furrow's own, so any package's `_test.go` files may use it. |
@@ -107,11 +107,14 @@ The seams between the pure core and the outside world are interfaces declared in
   canonicalizing the caller's index in place, the ungated `BoardVersion`, the
   one raiser `SetBoardVersion`) are the doc comments in
   [`internal/core/ports.go`](../internal/core/ports.go) — read them there.
+  `fsstore` reaches every file through an `os.Root` on the store's directory, so
+  a symbolic link out of the board is refused (`symlink-escape`), never followed
+  ([`root.go`](../internal/store/fsstore/root.go)).
 - **`Clock`** — supplies `Now()`; injected so tests are deterministic
   (`core.SystemClock()` in production).
 
 Both adapters carry `var _ core.Store = (*Store)(nil)`; `cli` never imports a store
-adapter; `app` also imports `fsstore` to build its stores and for `WriteFileAtomic`. `internal/app` widens it slightly as
+adapter; `app` also imports `fsstore` to build its stores and for `WriteFileAtomic` and the `WriteFileIn` family. `internal/app` widens it slightly as
 `app.Store` (`DeleteBody`, `BodyFile` for the `$EDITOR` shell-out).
 
 ### "Crossing a layer means a missing port"
@@ -160,7 +163,7 @@ the binary does not know in an unexported `extras` field, and the matching
 why a field added without a bump needs it, and its doc comments keep the two
 rules behind reproduced corruptions: "known?" is `strings.EqualFold`
 (`isKnown`), and **`Task` must never grow a `MarshalJSON` method**
-(`encodeCanonicalWithExtras`). **The gate stops a bumped layout from being
+(`encodeCanonicalWithExtras`). **The gate stops a bumped schema from being
 misread; the passthrough stops an unbumped one from being destroyed.**
 Preserved is not honoured, so `lint` warns `unknown-shard-key` over all four
 written file kinds — in `archive/` as in the board, the same set
@@ -175,9 +178,9 @@ against an old binary's re-emitted extras.
 
 - **Golden round-trip tests.** `internal/core`'s shard goldens freeze each shard
   marshaller's bytes, and write → read → write must stay byte-identical.
-- **Schema drift test.** `furrow schema [task|meta|epic]` prints
-  `internal/schema`'s three schemas; [`docs/schema/`](schema/) holds committed
-  copies of the same bytes, and CI diffs all three.
+- **Schema drift test.** [`docs/schema/`](schema/) holds a copy of every schema
+  `furrow schema` prints, the commands' (`read/`) on `furrow init`'s lanes; CI
+  diffs all.
 - **Struct-fingerprint golden.** `TestShardFieldsGolden`
   (`internal/core/schema_fields_test.go`) fails on any change to a persisted
   type's json keys or their order, naming the version to bump; its doc comment
@@ -203,27 +206,29 @@ against an old binary's re-emitted extras.
 A task carries a **first-class `repos` set** (`owner/repo`, 0..N, the same set
 semantics as labels; a repo is **not** a label; an empty set is a **draft**).
 Promoting it to a schema field is what motivated the **version gate**, whose
-governing idea is: `core.SchemaVersion` is the layout **this binary writes**;
+governing idea is: `core.SchemaVersion` is the schema **this binary writes**;
 `meta.json`'s `schema_version` is what **the board declares**. They are two
 different numbers, and the board's is an **INPUT to every read and write, never
 an output**. A binary reads and writes only a board declaring *exactly* its own
-layout:
+schema:
 
 - **A *newer* board** is refused (`core.CheckSchemaVersion`, kind
   **`schema-too-new`**, exit 3 — fix the binary): preserving (the passthrough)
   is not understanding.
-- **An *older* or unstamped board** is refused too (kind
+- **An *older* board** is refused too (kind
   **`schema-upgrade-required`**, exit 2 — run `furrow upgrade`): no code here
-  reads a layout this binary does not write. `core.CheckReadable` is the READ
+  reads a schema this binary does not write. `core.CheckReadable` is the READ
   gate, `core.CheckWritable` the WRITE gate.
 
 Their doc comments (`internal/core/task.go`) carry the reasoning and the
 `details`. Both adapters gate every load of a shard and every write;
 `Store.ForUpgrade` is the one view that reads an older board, for
-`App.Upgrade`. `furrow sync` still pulls and pushes a stale board (another
-machine's upgrade arrives that way). **No ordinary write raises `meta.json`'s version**:
-only a genuinely fresh, empty store is stamped, and a garbled `meta.json` is an
-error, never a fallback to the binary's version (`fsstore.Store.LoadMeta` /
+`App.Upgrade`. `furrow sync` still syncs a stale board (upgrades arrive
+that way), but sends nothing half-upgraded, nothing to a newer upstream, and no
+board its reads refuse (repairs still arrive).
+**No ordinary write raises `meta.json`'s version**:
+only a fresh, empty store is stamped; beside shards, a garbled `meta.json` is
+an error and a missing one **`meta-missing`** (exit 2), never a fallback to the binary's version (`fsstore.Store.LoadMeta` /
 `BoardVersion` say why). This is the fix for the 2026-07-13 outage recorded in
 [`non-goals.md`](non-goals.md#no-automatic-schema-migration), and
 `scripts/check-schema-write-guard.sh` makes the regression un-writable. The
@@ -235,18 +240,18 @@ passthrough's (above).
 `App.Upgrade` ([`internal/app/upgrade.go`](../internal/app/upgrade.go)) is the
 only caller of `SetBoardVersion`; its comments, `UpgradeReport` and
 `furrow upgrade --help` carry the contract (preview unless `--yes`, both
-stores, every task and epic shard re-serialized, the review record that v13
-dropped is counted and removed, idempotent, no downgrade). It starts from `core.UpgradeFloor`, the layout the previous major
+stores, every task and epic shard re-serialized, idempotent, no downgrade).
+It starts from `core.UpgradeFloor`, the schema the previous major
 wrote; a board below it is refused whole (`core.CheckUpgradable`, kind
-**`schema-too-old`**, exit 2), and a hop's one conversion is `convertV13`.
-`TestUpgradeTurnsTheV12BoardIntoTheFrozenBoard` holds it to committed bytes: a
-v12 board, upgraded, must be the frozen board. A run killed outright, or git
-afterwards, can leave v12-shaped shards on a board that declares v13, so
-`App.Upgrade` asks the shards too: a record `Task.V12Keys` / `Epic.V12Keys`
-names, or a `repos/` file, is converted by the same steps on the next run.
+**`schema-too-old`**, exit 2), and a hop's one conversion is `convertV14`.
+`TestUpgradeTurnsTheV13BoardIntoTheFrozenBoard` holds it to committed bytes: a
+v13 board, upgraded, must be the frozen board. It raises the version last, so
+a killed run leaves v13 declared. Git can bring v13-shaped shards onto a board
+that declares v14, so `App.Upgrade` asks the shards too: a record
+`Task.V13Keys` / `Epic.V13Keys` names is converted by the same steps.
 Until then `lint` errors `shard-outdated`. It is a **flag day** whose order furrow
 cannot enforce, because it cannot see the fleet's pins; README's
-[Raise a board's layout](../README.md#raise-a-boards-layout-furrow-upgrade)
+[Raise a board's schema](../README.md#raise-a-boards-schema-furrow-upgrade)
 states that order. `sync-task-lane.yml` pre-flights
 `furrow board --json` and fails with one annotated error when
 `.writable != true`.
@@ -256,10 +261,11 @@ states that order. `sync-task-lane.yml` pre-flights
 `App.Board` reads the version **ungated** (`Store.BoardVersion`) and
 **reports** the schema fields (`SchemaTriple`, `internal/app/board.go`)
 instead of raising: `board` is the last command that works when board and
-binary disagree, which is what makes it the CI pre-flight; a stale board, or
-a stale archive store, refuses `furrow lint` like every read.
-`writable` is also false in a worktree copy, where `copy_of` names the board
-and `schema_state` stays what the layout says (`App.Board`).
+binary disagree, which makes it the CI pre-flight. A stale board
+refuses every read, a stale `archive/` only what opens it (`furrow lint`),
+and `writable` stays true. A worktree copy (`copy_of`) or a symbolic link out of
+the store that halts writes (`App.haltingLink`) makes it false; `schema_state`
+stays the schema's.
 The same contract makes its `git` key a **state, never an error** — `BoardGit`
 and `boardGit` (same file) give the closed vocabulary and the probes.
 
@@ -280,7 +286,7 @@ A `.furrow/` store directory contains:
   bodies/<id>.md       prose, one file per task OR epic (hand/agent editable;
                          ids are prefix-disjoint, so one directory is unambiguous)
   bodies/assets/       <id>-<sanitized-name>, written ONLY via Store.SaveAsset / SaveAssetRaw
-  meta.json            {"schema_version": 13} — MarshalMeta; stamped only on a
+  meta.json            {"schema_version": 14} — MarshalMeta; stamped only on a
                          fresh store (`init`) or by `furrow upgrade`; an ordinary
                          Save READS it (the write gate) and leaves it alone
   config.toml          human config (written by `init`, then only by `furrow config set`)
@@ -293,11 +299,13 @@ A `.furrow/` store directory contains:
 `fsstore.Load` folds every `tasks/*.json` shard into one `core.Index` and
 records the bytes it read; `fsstore.Save` is the inverse and touches **only what
 this index changed**, so a no-op save touches no files and a shard this index
-never met is left exactly as found — the store takes no lock itself, and the
+never met is left as found — the store takes no lock, and the
 old sweep deleted a concurrent writer's new shards (t-msqv). `Save` *reads* `meta.json`
-as the write gate's input and stamps only a genuinely empty store; the index
+as the write gate's input and stamps only an empty store; the index
 carries no version. The rules and their history are `fsstore.Save`'s doc
-comment (`memstore.Save` answers the same two questions per entry). The
+comment (`memstore.Save` answers the same two questions per entry). An epic
+shard is read, written and refused by the same code: `core.Shards` describes
+each kind once, and where the two differ, the difference is a field of it. The
 same-task race it leaves — the later `Save` wins — is closed one layer up, by
 [the board lock](#the-board-lock).
 
@@ -305,10 +313,12 @@ same-task race it leaves — the later `Save` wins — is closed one layer up, b
 
 Every write is a temp file in the **destination directory**, `fsync`, then
 rename over the target (`atomicWrite`): a crash never leaves a half-written
-shard, and a bulk change is atomic **per shard**. A batch of bodies lands in
-two phases — all staged, then all renamed (`SaveBodies`) — because a note is
-not idempotent (t-5n2x); the why is the `SaveBodies` port doc in
-`internal/core/ports.go`.
+file. A write of several files is recorded in `.local/unfinished-write` while
+it runs, a pull's rebase in `.local/unfinished-pull`, and the next holder of
+the board lock undoes one that stopped part-way (`fsstore/unfinished.go`,
+`app/sync_unfinished.go`), and is refused while `.local/stranded-stash` names
+an entry still in `git stash` (`app/stranded.go`). Bodies are all staged, then
+all renamed (`SaveBodies`).
 
 ### Lazy body load
 
@@ -318,14 +328,14 @@ task, and long markdown never collapses into an escaped JSON string.
 
 ### Frozen, collision-free random ids
 
-`NextID` returns a **random** id (prefix + a Crockford-base32 suffix,
+`NextID` returns a **random** id (prefix + Crockford-base32 suffix,
 `[ids].width` chars) from **no shared counter**, so separate worktrees never
-mint the same id, and the mint skips an id retired to `archive/` too
+mint the same id, and the mint skips an id retired to `archive/`
 (`App.uniqueIDExcluding`). Both stores **refuse to `Save`** an index carrying
-a duplicate (`core.CheckUniqueIDs`, whose doc says why reads stay open);
-archive and unarchive refuse an id the board and `archive/` hold as two
-different tasks, and finish the move when it is one task an interruption left
-in both (`core.SameTask`), refusing instead where that would drop a line of
+an id that is duplicated, empty or a path, and an epic likewise
+(`core.Shards.CheckSave`, whose doc says why reads stay open). Archive and unarchive refuse an id the board and
+`archive/` hold as two tasks, and finish the move when it is one task an
+interruption left in both (`core.SameTask`), refusing instead where that would drop a line of
 `archive/`'s body, its title heading aside; while an id sits in both, any move
 carrying an asset it owns refuses where the two copies differ beyond what git
 makes of one file — line endings, and the git-lfs pointer a checkout leaves;
@@ -350,9 +360,8 @@ against a real `fsstore`.
 
 `internal/app` is the **only mutation funnel**: the CLI (and any front-end,
 through the CLI/JSON contract) calls `App` methods, one per verb; the
-authoritative list is the exported method set of [`internal/app`](../internal/app)
-itself (a hand copy here rotted). One place for every edit is what
-keeps the invariants from being re-implemented. `App.load()` canonicalizes on
+authoritative list is the exported method set of [`internal/app`](../internal/app).
+One place for every edit is what keeps the invariants from being re-implemented. `App.load()` canonicalizes on
 every read, so reads see lane→priority→id order regardless of any hand-edit.
 
 **Every verb reads the board once** — writes through `App.mutate`/`mutateIn`
@@ -376,18 +385,18 @@ it; a replacement equal to the stored body writes nothing.
 The invariants the funnel keeps, beyond what each verb's `--help` promises:
 
 - **`Move` / `Done`**: moving INTO the done lane stamps `Closed`, moving OUT
-  clears it; other terminal lanes (`icebox`, `waiting`) leave it alone — *parked
-  is not closed*.
-- **Actionable has one definition** (`App.actionable`: in a `[next].lanes` lane,
-  every dep done — deliberately NOT epic-aware), shared by `-q
-  is:actionable` and `ls`'s ★; `next` inlines it and narrows it further
-  with the active/pinned epic scope (`App.NextScope`) and by who works a task
+  clears it; the parked lanes leave it alone.
+- **Actionable has one definition** (`App.readiness`: in a `[next].lanes` lane,
+  every dep done, no start ahead — NOT epic-aware), shared by `-q
+  is:actionable`, `ls`'s ★ and `next`, which narrows it further
+  with the active-epic scope (`App.nextScopeIn`) and by who works a task
   (`QueryOpts.ByAssignee`), so across the board ★ is a superset of what `next`
   hands out. Lane semantics live in config, never in core.
-- **Epic roll-ups are derived, never stored**, and computed for every epic in
-  ONE pass over the full index (`epicMemberStats`) so a read filter cannot
-  under-count an epic; `epic` is the GROUPING and `deps` the GATE (a DAG across
-  epics), so they never nest.
+- **An epic's state is its lane**, read by role (`core.EpicLanes`), never by name.
+- **Epic roll-ups and an epic's repos are derived, never stored**: ONE pass
+  over the full index (`App.membersIn`), so a read filter cannot under-count an
+  epic, plus the archive for an epic that ran and has no task left; `epic` is
+  the GROUPING and `deps` the GATE (a DAG across epics), so they never nest.
 - **Assets move by one rule** (`asset_hold.go`, shared by archive / unarchive /
   rm): a store loses a file only when nothing remaining there holds it — no
   remaining body shows it, no remaining entity owns it — and a move never
@@ -415,46 +424,29 @@ from a stale read and the later `Save` undid the earlier at exit 0 (t-fvk0:
   autocommit and the body journal are inside it. An arm that reads stdin reads
   it first (`openAppLockLater`); `edit` lets go before the editor opens. Reads
   never take it.
-- **`sync`** holds it from its pre-flight until the pull has rebased, and not
-  for the push: a write landing under the rebase was lost, and one landing
-  during the fetch could leave conflict markers in a shard.
-- **A wait that runs out** (30s) is the retryable `board-busy`, with nothing
-  done that turn.
+- **A read and a pull**: git rewrites the checkout's files one by one, and a
+  read between two of them answered "not found" or "corrupt" at random. `sync`
+  marks its pull in `.local/pulling`; a read waits while the mark is up and
+  the lock is held, and the CLI holds its output and runs the command again
+  when the mark changed under it (`app/steady.go`, `cli/steadyread.go`).
+- **`sync`** holds it from its pre-flight until the pull has rebased: a write
+  landing under the rebase was lost, and one between the commit and the
+  rebase could leave conflict markers in a shard. The fetch comes before and
+  the push after, so no write waits for the network. Both name commits, as
+  another sync moves the refs meanwhile: the pull rebases onto the upstream
+  commit it read when its turn began, and the push sends the commit that turn
+  ended on. The fetches of one checkout take turns on `.local/`: a running
+  fetch empties `FETCH_HEAD`. A wait that lasts says on stderr what it waits
+  for, and the fetch and the push stop at a limit (`sync --help`).
+- **A wait that runs out** (30s) is retryable: `board-busy`, nothing done
+  that turn, stdin kept. So is a write under a rebase — `git rebase --abort`
+  would take it; a killed `sync`'s is `sync-op-in-progress` — and a read no
+  pull left alone.
 
 It spans one process, not a session's read and its later write — across that
-gap only the replacement of a whole body loses another writer's change, and
+gap only a body or section replacement loses another writer's change, and
 `edit --expect-updated` refuses it (`stale-read`) — and not two machines,
 which meet in `sync`.
-
-### The claim
-
-The lock orders writes; it does not say who is working a task. The **claim**
-does: `claim {by, until}` on the task shard (`internal/core/claim.go`), taken
-by `furrow claim` under the name in `FURROW_AS` for `core.ClaimTTL` and ended
-by `furrow release`.
-
-- **Exclusive against a second claim only.** Every other write goes through
-  and is told the holder (`noteForeignClaims` in `internal/app/claim.go`):
-  most closes on a shared board are a CI job's, and a claim that refused them
-  would stop the footer that closes the task.
-- **Whether it holds is read, never written.** A claim holds until its
-  `until`, on a task in a non-terminal lane. `App.load` settles every index
-  (`Task.SettleClaim`): a claim that does not hold is set aside — out of every
-  view's sight, and still written back as the shard's `claim` — so
-  `Claim != nil` means "held now" everywhere, and only `claim` and `release`
-  change the field. A close that cleared it would conflict, in a sync, with the holder
-  claiming again on another machine.
-- **One value in a merge.** Holder and deadline sit under one shard key, and
-  `mergeClaim` (`internal/core/merge.go`) settles two sides without a
-  conflict, because neither machine can write the other's claim to resolve
-  one: between two names the earlier deadline stays (the claim taken first),
-  one name keeps its later deadline, and a claim outlives a release that never
-  saw it. The side that lost hears it from a sync (`claims_lost`): its own
-  when that one merged, else its next pull — which reports a lost claim, not
-  a lost release (`furrow sync --help`).
-
-It is a statement, not a lock or an assignment: furrow hands out no work with
-it, and `next` orders tasks as before.
 
 ### CLI commands
 
@@ -463,7 +455,7 @@ contract — flags, `--json` shape, exit codes — is its `--help`, never a copy
 or in the README, whose table is generated from this tree:
 
 `init`, `add`, `ls`, `show`, `next`, `brief`, `revisit`, `search`, `stats`,
-`board`, `boards`, `doctor`, `claim`, `release`, `edit`, `note`, `reconcile`, `attach`, `done`,
+`board`, `doctor`, `edit`, `note`, `reconcile`, `attach`, `done`,
 `move`, `set`,
 `check`, `epic`,
 `apply`, `sync`, `archive`, `unarchive`, `rm`, `tidy`, `upgrade`, `lint`, `config`, `schema`, `version`, `vocab`
@@ -471,15 +463,15 @@ or in the README, whose table is generated from this tree:
 
 ### Output, errors, and exit codes
 
-- `--json` emits JSON to **stdout only**; logs and errors go to stderr. `--json`
+- `--json` writes to **stdout only**, logs and errors to stderr. `--json`
   and `--ndjson` are honored **wherever furrow emits JSON**: `jsonMode()`
   (`internal/cli/output.go`) is the single predicate, `emitObject`/`emitList`
   the single emitters (indented, or compact one-per-line). Which command emits
-  an array and which one object is read off its signature — the rule is
-  `furrow --help`'s. CLI JSON uses the shards' encoding.
+  an array and which one object is read off its signature (`furrow --help`).
+  CLI JSON uses the shards' encoding, null for each key they omit.
 - **Read filters resolve through one path.** Every filtering read (`ls`, `next`,
   `revisit`, `stats`, `search`) takes the same `-l`/`-r`/`-q`/`-e` (`--lane` all but
-  `next`/`revisit`, `-n` all but `stats`), and the
+  `next`, `-n` all but `stats`), and the
   batch mutators (`set`/`done`/`move`) take `-q` (with `--all-repos`) as a
   write-side selector resolved through that very path, so `ls --all -q …`
   previews exactly what the write would touch. `-r` is the scope control (`--all-repos` lifts the
@@ -497,11 +489,11 @@ or in the README, whose table is generated from this tree:
   the body path instead of launching an editor. **Destructive ops preview unless
   `--yes`** — the one list is `furrow --help`'s.
 - **Exit codes and the error envelope** are `core.Code` and `core.Error`
-  (`internal/core/errors.go`), and `furrow --help` prints both: an empty query
-  result is exit `0`, never `1`; a non-zero exit writes one `{"error":{...}}`
-  envelope to stderr, and callers branch on its `kind` (`furrow vocab
-  error-kinds`) and `retryable`, never on the message. `cmd/furrow/main.go` is
-  literally `os.Exit(cli.Execute())`.
+  (`internal/core/errors.go`), and `furrow --help` prints both. A non-zero exit
+  writes one `{"error":{...}}` envelope to stderr, on one line unless stderr is
+  a terminal, and callers branch on its `kind` (`furrow vocab error-kinds`) and
+  `retryable`, never on the message. `cmd/furrow/main.go` is literally
+  `os.Exit(cli.Execute())`.
 
 ---
 
@@ -512,17 +504,17 @@ every command; **the one writer is `furrow config set`** (a surgical,
 git-config-style edit; `furrow init` writes the template once), landed with the
 store's tmp+rename. The policy is **clamp-don't-reject**: unknown keys are
 ignored, out-of-range values fall back with a warning `furrow lint` surfaces, a
-missing file is the defaults; only malformed TOML is an error — a table
-defined twice included, since blanking the header would hand its keys to the
-table above.
+missing file is the defaults; only malformed TOML is an error, a table
+defined twice included. One mistake in `[epic.lanes]` drops the whole table
+(`config.resolveEpicLanes` says why).
 
 Sections and their defaults:
-`[lanes]`, `[next]`, `[priority]`, `[ids]`, `[archive]`, `[lint]`,
-`[due]`, `[revisit]`, and the top-level
-`mode` and `default_repo`. The keys and per-key reasoning live in the repo-root
-[`config.toml`](../config.toml), the exact file `furrow init` writes and
-check.sh diffs byte-for-byte; `scripts/check-docs-vocab.sh` holds this list to
-`config.TopLevelKeys()`.
+`[lanes]`, `[epic]`, `[epic.lanes]`, `[next]`, `[priority]`, `[ids]`, `[archive]`, `[lint]`,
+`[due]`, `[start]`, `[revisit]`, one `[meta.<key>]` table per key of the board's
+own items on a task or an epic, and the top-level `mode` and `default_repo`. The keys and per-key reasoning live in the repo-root
+[`config.toml`](../config.toml), which `furrow init` writes with the machine's
+`[due].timezone` added and check.sh diffs; `scripts/check-docs-vocab.sh` holds
+this list to `config.BoardKeys()`.
 
 `lane` is just a name from `[lanes].order` — the lane enum and the sort
 rank at once. `mode` is presentation-only (no schema gate, no byte), so it lives
@@ -582,7 +574,7 @@ written into `repos`**; the chain (origin URL, ghq-style path, unscoped) and its
 worktree handling are [`internal/app/gitorigin.go`](../internal/app/gitorigin.go)'s.
 `furrow config init` / `config set --user` are the file's two writers, through
 `internal/app`; discovery stays silent on its inert path, so `lint` and
-`config path` are what report a half-written file.
+`doctor` are what report a half-written file.
 
 ---
 

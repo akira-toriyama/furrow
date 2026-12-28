@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -85,5 +86,34 @@ func TestBoardHumanShowsBothAxes(t *testing.T) {
 	}
 	if !strings.Contains(out, "layout:   central") {
 		t.Errorf("human board output must name the layout:\n%s", out)
+	}
+}
+
+// `board` answers which lanes read no start and no due date. The done lane is
+// in both whatever config.toml says, since no date is read there: a front-end
+// that had only the key's own lanes would still draw a start as pending on a
+// finished task.
+func TestBoardReportsTheLanesThatIgnoreADate(t *testing.T) {
+	initStore(t)
+	read := func() (start, due []string) {
+		t.Helper()
+		var b struct {
+			Start []string `json:"start_ignore_lanes"`
+			Due   []string `json:"due_ignore_lanes"`
+		}
+		if err := json.Unmarshal([]byte(mustRun(t, "board", "--json")), &b); err != nil {
+			t.Fatal(err)
+		}
+		return b.Start, b.Due
+	}
+	if start, due := read(); !slices.Equal(start, []string{"in-progress", "done", "icebox", "bin"}) || !slices.Equal(due, []string{"done", "icebox", "bin"}) {
+		t.Errorf("the shipped config: start %v, due %v", start, due)
+	}
+	writeBoardConfig(t, "[start]\nignore_lanes = [\"waiting\", \"backlog\"]\n[due]\nignore_lanes = []\n")
+	if start, due := read(); !slices.Equal(start, []string{"backlog", "waiting", "done"}) || !slices.Equal(due, []string{"done"}) {
+		t.Errorf("a board's own, in lane order: start %v, due %v", start, due)
+	}
+	if human := mustRun(t, "board"); !strings.Contains(human, "start ignored in: backlog, waiting, done\n") || !strings.Contains(human, "due ignored in:   done\n") {
+		t.Errorf("board must print both:\n%s", human)
 	}
 }

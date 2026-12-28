@@ -1,6 +1,7 @@
 package fsstore
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -24,8 +25,7 @@ func epicNamed(id, title string) *core.Epic {
 		Title:   title,
 		Goal:    "done when the pamphlet is printed",
 		Labels:  []string{"travel"},
-		Repos:   []string{"akira-toriyama/furrow"},
-		Meta:    map[string]string{"place": "Hokkaido"},
+		Meta:    core.MetaValues{"place": json.RawMessage(`"Hokkaido"`)},
 		Created: now,
 		Updated: now,
 	}
@@ -49,7 +49,7 @@ func TestSaveAndLoadEpic(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("LoadEpic ok=%v err=%v", ok, err)
 	}
-	if got.Title != "旅行の準備" || got.Goal != want.Goal || got.Meta["place"] != "Hokkaido" {
+	if got.Title != "旅行の準備" || got.Goal != want.Goal || string(got.Meta["place"]) != `"Hokkaido"` {
 		t.Errorf("round-trip lost data: %+v", got)
 	}
 }
@@ -222,5 +222,22 @@ func TestDeleteEpic(t *testing.T) {
 	}
 	if err := s.DeleteEpic("e-gone"); err != nil {
 		t.Errorf("absent is not an error: %v", err)
+	}
+}
+
+// An epic with no id is refused: SaveEpic files an epic under its id, so this
+// one went to epics/.json, a hidden shard under no id (t-ayx8).
+func TestSaveEpicRefusesAnEpicWithNoID(t *testing.T) {
+	s := newStore(t)
+	err := s.SaveEpic(&core.Epic{Title: "no id"})
+	var fe *core.Error
+	if !errors.As(err, &fe) || fe.Kind != core.KindValidation || fe.Code != core.CodeValidation {
+		t.Fatalf("SaveEpic = %v, want a validation refusal", err)
+	}
+	if !strings.Contains(fe.Msg, "nothing was written") {
+		t.Errorf("the refusal does not say that nothing was written: %s", fe.Msg)
+	}
+	if _, err := os.Stat(s.epicPath("")); !os.IsNotExist(err) {
+		t.Errorf("the refused write left %s behind", s.epicPath(""))
 	}
 }

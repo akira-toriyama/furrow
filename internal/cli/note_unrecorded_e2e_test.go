@@ -40,14 +40,15 @@ func TestNoteSaysWhenItsBodyWriteCannotBeRecorded_EndToEndViaCLI(t *testing.T) {
 
 	id := addTask(t, "long-running task")
 	mustRun(t, "sync")
-	// A file where the directory of the record belongs: nothing can be
-	// created under it, whoever runs the test. `add` left the directory
-	// there, so it goes first.
-	local := filepath.Join(boardRoot, app.DirName, ".local")
-	if err := os.RemoveAll(local); err != nil {
+	// A directory that is not empty where the record's file belongs: nothing
+	// can be renamed over it, whoever runs the test. The rest of .local/ stays
+	// writable: a note is a body and a shard, and the record of that write
+	// goes there too — without it the note is refused, not written.
+	journal := filepath.Join(boardRoot, app.DirName, ".local", "touched-bodies")
+	if err := os.RemoveAll(journal); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(local, []byte("not a directory\n"), 0o600); err != nil {
+	if err := os.MkdirAll(filepath.Join(journal, "in the way"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -67,7 +68,7 @@ func TestNoteSaysWhenItsBodyWriteCannotBeRecorded_EndToEndViaCLI(t *testing.T) {
 		t.Errorf("the failed record is said once, got %d times:\n%s", n, stderr)
 	}
 
-	if err := os.Remove(local); err != nil {
+	if err := os.RemoveAll(journal); err != nil {
 		t.Fatal(err)
 	}
 	sout := mustRun(t, "sync")

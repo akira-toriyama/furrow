@@ -24,7 +24,7 @@ func TestEpicOpenMembersCountsWhatEpicClosedWarnsAbout(t *testing.T) {
 	}
 	mustAdd(t, a, "another epic's member", AddOpts{Epic: mustEpic(t, a, "other epic", EpicAddOpts{})})
 
-	if _, _, err := a.EpicDone(eid, ""); err != nil {
+	if _, _, err := epicDone(a, eid, ""); err != nil {
 		t.Fatalf("epic done: %v", err)
 	}
 	got := a.EpicOpenMembers(eid)
@@ -58,7 +58,7 @@ func TestEpicOpenMembersCountsWhatEpicClosedWarnsAbout(t *testing.T) {
 		t.Fatal(err)
 	}
 	warned := 0
-	for _, p := range core.EpicProblems(idx, epics, a.Cfg.Terminal, nil, false) {
+	for _, p := range core.EpicProblems(idx, epics, a.Cfg.Terminal, nil, a.EpicLanes(), 1, false) {
 		if p.Code == "epic-closed" {
 			warned++
 		}

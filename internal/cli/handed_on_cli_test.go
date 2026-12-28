@@ -118,9 +118,9 @@ func TestShowNamesTheOccurrenceTheSeriesWasHandedOnTo(t *testing.T) {
 				t.Errorf("show has no %q:\n%s", line, human)
 			}
 
-			for _, lean := range [][]string{{pred, "--no-body"}, {pred, "--no-body", "--backlinks"}} {
+			for _, lean := range [][]string{{pred, "--no-body"}, {pred, "--no-body", "--backlinks"}, {pred, "--outline"}, {pred, "--outline", "--backlinks"}} {
 				if _, present := handedOn(t, lean...); present {
-					t.Errorf("show %v --json carries handed_on_to; --no-body omits it with body", lean)
+					t.Errorf("show %v --json carries handed_on_to; %s omits it with body", lean, lean[1])
 				}
 			}
 			if human := mustRun(t, "show", pred, "--no-body"); strings.Contains(human, "handed on to") {

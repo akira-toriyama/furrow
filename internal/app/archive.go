@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/store/fsstore"
 )
 
 // archivable returns the ids of done-lane tasks closed strictly before cutoff —
@@ -26,7 +27,7 @@ func archivable(idx *core.Index, doneLane string, cutoff time.Time, repos ...str
 		if t.Lane != doneLane || t.Closed == nil || !t.Closed.Before(cutoff) {
 			continue
 		}
-		if len(repos) > 0 && !containsAny(t.Repos, repos) {
+		if len(repos) > 0 && !anyRepoMatch(t.Repos, repos) {
 			continue
 		}
 		ids = append(ids, t.ID)
@@ -58,7 +59,13 @@ func containsAny(have, want []string) bool {
 // SEVERAL repos without touching another's. (Repo count, not mode: a standalone
 // board may back several repos too, and a shared board usually backs one.)
 // Empty repos keeps the sweep global (the default).
+//
+// While the board has no done lane (noDoneLane), both Archive and ArchiveIDs
+// refuse, a preview too: the stand-in's tasks are not done ones.
 func (a *App) Archive(olderThanDays int, dryRun bool, repos ...string) (*ArchiveReport, error) {
+	if err := a.noDoneLane(""); err != nil {
+		return nil, err
+	}
 	idx, err := a.load()
 	if err != nil {
 		return nil, err
@@ -131,9 +138,10 @@ func depHolds(idx *core.Index, leaving map[string]bool) map[string][]string {
 
 // ArchiveIDs archives exactly the named tasks — retiring specific done tasks by
 // id, the targeted counterpart to the age sweep (so folding one finished task no
-// longer needs a board-wide `--older-than 0`). Every id must exist AND be in the
-// done lane; a non-done id is a validation error naming it (archiving an
-// in-progress task would strand live work in archive/). A named task that a
+// longer needs a board-wide `--older-than 0`). Every id must exist (the batch
+// not-found shape, details.missing) AND be in the done lane; a non-done id is a
+// validation error naming it (archiving an in-progress task would strand live
+// work in archive/). A named task that a
 // task staying in the hot store depends on is refused (kind `referenced`, the
 // edges in details.references.deps) — the sweep holds such a task back, but a
 // named id that silently stayed would be a write that did not do what it was
@@ -143,31 +151,32 @@ func depHolds(idx *core.Index, leaving map[string]bool) map[string][]string {
 // dryRun reports without moving. Uses the same destination-before-source move as
 // Archive.
 func (a *App) ArchiveIDs(ids []string, dryRun bool) (*ArchiveReport, error) {
+	if err := a.noDoneLane(""); err != nil {
+		return nil, err
+	}
 	idx, err := a.load()
 	if err != nil {
 		return nil, err
 	}
-	var moved []core.Task
-	seen := map[string]bool{}
-	for _, id := range ids {
-		if seen[id] {
-			continue
-		}
-		seen[id] = true
-		t, i := idx.Find(id)
-		if i < 0 {
-			return nil, a.notFoundTask(id)
-		}
+	order, err := a.resolveBatch(idx, ids, "archived")
+	if err != nil {
+		return nil, err
+	}
+	moved := make([]core.Task, 0, len(order))
+	leaving := map[string]bool{}
+	for _, id := range order {
+		t, _ := idx.Find(id)
 		if t.Lane != a.Cfg.DoneLane {
 			return nil, core.Validationf(id, "only done-lane tasks can be archived by id; %s is in %q (move it to %s first)", id, t.Lane, a.Cfg.DoneLane)
 		}
+		leaving[id] = true
 		moved = append(moved, *t)
 	}
-	if holds := depHolds(idx, seen); len(holds) > 0 {
+	if holds := depHolds(idx, leaving); len(holds) > 0 {
 		refs := newReferences()
 		for _, t := range moved {
 			for _, by := range holds[t.ID] {
-				refs.Deps = append(refs.Deps, DepEdge{From: by, To: t.ID})
+				refs.Deps = append(refs.Deps, TaskDep{DepEdge: DepEdge{From: by, To: t.ID}})
 			}
 		}
 		return nil, &core.Error{
@@ -192,7 +201,7 @@ func archivedDepsOf(moved []core.Task, arcIdx, hot *core.Index, leaving map[stri
 			if leaving[dep] || hot.Has(dep) || !arcIdx.Has(dep) {
 				continue
 			}
-			refs.Deps = append(refs.Deps, DepEdge{From: t.ID, To: dep})
+			refs.Deps = append(refs.Deps, TaskDep{DepEdge: DepEdge{From: t.ID, To: dep}, InArchive: true})
 		}
 	}
 	return refs
@@ -217,9 +226,9 @@ func (r References) archivedDeps() []string {
 // because a task staying there depends on them (always empty on a by-id
 // retire, which refuses instead).
 type ArchiveReport struct {
-	Tasks  []core.Task   `json:"tasks"`
-	Assets AssetTransfer `json:"assets"`
-	Held   []HeldTask    `json:"held_tasks"`
+	Tasks  []core.Task
+	Assets AssetTransfer
+	Held   []HeldTask
 }
 
 // HeldTask is one done task the age sweep selected but left in the hot store.
@@ -240,19 +249,26 @@ type UnarchiveReport struct {
 // archiveMove commits `moved` (tasks currently in the loaded hot index idx) to
 // the sibling .furrow/archive/ store and removes them from the hot store — the
 // shared engine behind the age sweep (Archive) and by-id retire (ArchiveIDs).
-// With dryRun (or nothing to move) it just reports — the asset outcome
-// included, read from the hot store as it stands. It commits the destination
-// BEFORE destroying the source: copy every body and in-play asset into the
-// archive and update both in-memory indexes, persist both, and only after BOTH
-// succeed delete the hot bodies and reap the hot assets nothing remaining
-// holds (asset_hold.go). It never deletes a hot file while the hot index or a
-// hot body still references it. An interrupted run leaves one of three
-// states: archive/ copies of bodies and assets that no archive/ shard names
-// (stopped before archive/'s index was saved — no lint sees them, and the
-// re-run overwrites them); the task in BOTH indexes (stopped between the two
+// With nothing to move it just reports. With dryRun it reports too — the asset
+// outcome included, read from the hot store as it stands — but after every
+// refusal of the move: a preview that passed over one promised a --yes that
+// exits 2 (t-mh2d). It commits the destination BEFORE destroying the source:
+// copy every body and in-play asset into the archive and update both in-memory
+// indexes, persist both, and only after BOTH succeed delete the hot bodies and
+// reap the hot assets nothing remaining holds (asset_hold.go). It never deletes
+// a hot file while the hot index or a hot body still references it. An
+// interrupted run leaves one of three states: archive/ copies of bodies and
+// assets that no archive/ shard names (stopped before archive/'s index was
+// saved — no lint sees them, and the re-run overwrites them); the task in BOTH
+// indexes (stopped between the two
 // saves — lint's duplicate-id, finished by the re-run); or hot bodies and
 // assets the hot index no longer names (stopped after the hot save — lint's
-// orphan-body warns on the bodies).
+// orphan-body warns on the bodies). The third is left only by a store that is
+// not guarded: the hot half is one write (whole), so a stop inside it is
+// undone into the second state, which the re-run finishes. Unrecorded, the
+// tasks were in neither index's way and no re-run named them again. archive/
+// is another store, which no record covers; the order above is what covers
+// it, here and in Unarchive.
 //
 // An id archive/ already holds is that middle state only when it is the same
 // task (core.SameTask). The re-run then writes the hot copy over archive/'s,
@@ -283,11 +299,6 @@ func (a *App) archiveMove(idx *core.Index, moved []core.Task, dryRun bool) (*Arc
 	if err != nil {
 		return nil, err
 	}
-	if dryRun {
-		rep.Assets.Copied = plan.inPlay
-		rep.Assets.Deleted, rep.Assets.Kept = plan.outcome()
-		return rep, nil
-	}
 	if a.Dir == "" {
 		return nil, core.Internalf("", "archive requires a file-backed store")
 	}
@@ -295,21 +306,23 @@ func (a *App) archiveMove(idx *core.Index, moved []core.Task, dryRun bool) (*Arc
 	if err != nil {
 		return nil, err
 	}
-	if err := raiseMoveRefusals(a.Store, idx, arc, arcIdx); err != nil {
+	if err := a.refuseUnwritable(idx, arc, arcIdx); err != nil {
 		return nil, err
 	}
 	if err := refuseIDClash(moved, arcIdx, "in archive/", "archived"); err != nil {
 		return nil, err
 	}
-	keepArchived := map[string]bool{} // finished moves whose blank hot body leaves archive/ its own
+	bodies := make(map[string]string, len(moved)) // the hot ones, all read before the first is written
+	keepArchived := map[string]bool{}             // finished moves whose blank hot body leaves archive/ its own
 	var lossy []string
 	for _, t := range moved {
-		if !arcIdx.Has(t.ID) { // a fresh move; an id archive/ holds is the same task (refuseIDClash)
-			continue
-		}
 		board, err := a.Store.LoadBody(t.ID)
 		if err != nil {
 			return nil, err
+		}
+		bodies[t.ID] = board
+		if !arcIdx.Has(t.ID) { // a fresh move; an id archive/ holds is the same task (refuseIDClash)
+			continue
 		}
 		archived, err := arc.LoadBody(t.ID)
 		if err != nil {
@@ -329,13 +342,14 @@ func (a *App) archiveMove(idx *core.Index, moved []core.Task, dryRun bool) (*Arc
 	if err := refuseAssetClash(a.Store, arc, plan, sharedIDs(idx, arcIdx), "archived"); err != nil {
 		return nil, err
 	}
+	if dryRun {
+		rep.Assets.Copied = plan.inPlay
+		rep.Assets.Deleted, rep.Assets.Kept = plan.outcome()
+		return rep, nil
+	}
 	for _, t := range moved {
 		if !keepArchived[t.ID] {
-			body, err := a.Store.LoadBody(t.ID)
-			if err != nil {
-				return nil, err
-			}
-			if err := arc.SaveBody(t.ID, body); err != nil {
+			if err := arc.SaveBody(t.ID, bodies[t.ID]); err != nil {
 				return nil, err
 			}
 		}
@@ -353,15 +367,20 @@ func (a *App) archiveMove(idx *core.Index, moved []core.Task, dryRun bool) (*Arc
 	if err := arc.Save(arcIdx); err != nil {
 		return nil, err
 	}
-	if err := a.saveIndex(idx); err != nil {
-		return nil, err
-	}
-	for _, t := range moved { // both indexes are durable now — safe to delete the source
-		if err := a.deleteBody(t.ID); err != nil {
-			return nil, err
+	var deleted []string
+	var kept []KeptAsset
+	err = a.whole(func() (err error) {
+		if err := a.saveIndex(idx); err != nil {
+			return err
 		}
-	}
-	deleted, kept, err := reapAssets(a.Store, plan)
+		for _, t := range moved { // both indexes are durable now — safe to delete the source
+			if err := a.deleteBody(t.ID); err != nil {
+				return err
+			}
+		}
+		deleted, kept, err = reapAssets(a.Store, plan)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -370,7 +389,7 @@ func (a *App) archiveMove(idx *core.Index, moved []core.Task, dryRun bool) (*Arc
 }
 
 // raiseMoveRefusals raises, before a move between the hot store and archive/
-// writes anything, every refusal its two Saves would raise: each store's
+// (or an `epic rm` that severs in both) writes anything, every refusal its two Saves would raise: each store's
 // write gate and each index's duplicate-id check. Both directions commit the
 // destination first, so a refusal Save raised itself came after bodies,
 // assets, or a whole index had landed, leaving the task in both stores behind
@@ -395,7 +414,25 @@ func raiseMoveRefusals(hot core.Store, hotIdx *core.Index, arc core.Store, arcId
 	if err := core.CheckUniqueIDs(hotIdx); err != nil {
 		return err
 	}
-	return core.CheckUniqueIDs(arcIdx)
+	return inArchiveStore(core.CheckUniqueIDs(arcIdx))
+}
+
+// refuseUnwritable raises, before a write that also has a preview, every
+// refusal the save of idx would raise: the worktree copy's, the write gate's and
+// the duplicate-id check's. The preview asks it as well as the apply, so neither
+// answers for a write that the other refuses. arc is nil when the write leaves
+// archive/ alone.
+func (a *App) refuseUnwritable(idx *core.Index, arc *fsstore.Store, arcIdx *core.Index) error {
+	if err := a.refuseInCopy("write"); err != nil {
+		return err
+	}
+	if arc != nil {
+		return raiseMoveRefusals(a.Store, idx, arc, arcIdx)
+	}
+	if err := a.Store.Writable(); err != nil {
+		return err
+	}
+	return core.CheckUniqueIDs(idx)
 }
 
 // reIDRepair is the one hand repair for two tasks under one id, which the
@@ -460,11 +497,10 @@ func pickFinishedBody(board, archived string) (useBoard, ok bool) {
 // holdsProse reports whether board keeps every line of archived: each
 // non-blank line, trailing whitespace aside, appears in board at least as
 // often, wherever it sits — a note or an attach link adds lines, and a
-// reorder only moves them. The one line exempt is archived's title heading,
-// retitleHeading's (the first real line when it is an H1, blank lines and an
-// occurrence's back-link allowed above it): `set --title` rewrites it, and the
-// shard carries the title. An occurrence's `previous: [[id]]` back-link
-// counts, being its only tie to its series.
+// reorder only moves them. The one line exempt is archived's title heading
+// (core.TitleLine): `set --title` rewrites it, and the shard carries the title.
+// An occurrence's `previous: [[id]]` back-link counts, being its only tie to
+// its series.
 func holdsProse(board, archived string) bool {
 	have := map[string]int{}
 	for _, ln := range strings.Split(board, "\n") {
@@ -472,18 +508,8 @@ func holdsProse(board, archived string) bool {
 			have[ln]++
 		}
 	}
-	want := strings.Split(archived, "\n")
-	heading := -1
-	for i, ln := range want {
-		if strings.TrimSpace(ln) == "" || isPreviousLine(ln) {
-			continue
-		}
-		if strings.HasPrefix(ln, "# ") {
-			heading = i
-		}
-		break
-	}
-	for i, ln := range want {
+	heading, _ := core.TitleLine(archived)
+	for i, ln := range strings.Split(archived, "\n") {
 		if ln = strings.TrimRight(ln, " \t\r"); i == heading || strings.TrimSpace(ln) == "" {
 			continue
 		}
@@ -570,14 +596,14 @@ func (a *App) Unarchive(ids []string) (*UnarchiveReport, error) {
 	var missing []string
 	seen := map[string]bool{}
 	for _, id := range ids {
-		if seen[id] {
+		if id = arcIdx.ResolveID(id); seen[id] {
 			continue
 		}
 		seen[id] = true
 		t, i := arcIdx.Find(id)
 		if i < 0 {
-			if idx.Has(id) {
-				return nil, core.Validationf(id, "%s is not archived — it is already on the hot board", id)
+			if id = idx.ResolveID(id); idx.Has(id) {
+				return nil, core.Validationf(id, "%s is not archived — it is already on the board", id)
 			}
 			missing = append(missing, id)
 			continue
@@ -585,14 +611,16 @@ func (a *App) Unarchive(ids []string) (*UnarchiveReport, error) {
 		moved = append(moved, *t)
 	}
 	if len(missing) > 0 {
+		epics := a.otherKind(missing, true)
 		return nil, &core.Error{
-			Code:    core.CodeNotFound,
-			Kind:    core.KindNotFound,
-			Msg:     fmt.Sprintf("%d of %d ids not found in the archive — nothing was restored", len(missing), len(moved)+len(missing)),
+			Code: core.CodeNotFound,
+			Kind: core.KindNotFound,
+			Msg: fmt.Sprintf("%d of %d ids not found in the archive — nothing was restored", len(missing), len(moved)+len(missing)) +
+				a.epicsClause(epics, epics, epicUse{cmd: "archive"}),
 			Details: map[string]any{"missing": missing},
 		}
 	}
-	if err := refuseIDClash(moved, idx, "on the hot board", "restored"); err != nil {
+	if err := refuseIDClash(moved, idx, "on the board", "restored"); err != nil {
 		return nil, err
 	}
 	onBoard := map[string]bool{} // ids whose interrupted move this call finishes

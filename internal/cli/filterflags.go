@@ -2,7 +2,9 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/akira-toriyama/furrow/v11/internal/app"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
@@ -49,36 +51,70 @@ func firstOf(vs []string) string {
 // a second occurrence silently replaced the first: `ls -r o/a -r o/b` listed
 // o/b alone, and a write selector `-r a -r b` previewed — and with --yes
 // applied — a narrower set than the operator had asked for. One repo and one
-// epic is what a read scopes to; an OR over several is -q's job, and the
-// refusal names that spelling where the command has -q. Where it has none
-// (brief, epic ls, epic search) a -q remedy is exit 2 again, so a repeated -r
-// names --all-repos instead.
-func singleFlag(cmd *cobra.Command, name, short string, vals []string, qualifier string) error {
+// epic is what a read scopes to (severalRemedy).
+func singleFlag(cmd *cobra.Command, name, short string, vals []string) error {
 	if len(vals) <= 1 {
 		return nil
 	}
-	remedy := ""
-	switch {
-	case cmd.Flags().Lookup("query") != nil:
-		remedy = fmt.Sprintf("; for an OR over several use -q '%s:%s'", qualifier, strings.Join(vals, ","))
-	case name == "repo":
-		remedy = "; --all-repos reads the whole board"
-	}
-	return core.Validationf("", "-%s given %d times — a read scopes to one %s%s", short, len(vals), name, remedy)
+	return core.Validationf("", "-%s given %d times — %s", short, len(vals), severalRemedy(cmd, name, vals))
 }
 
-// joinQuery ANDs repeated -q values: the grammar ANDs terms by juxtaposition,
-// so the queries are joined with a space. A lone `-q ""` stays the deliberate
-// match-everything query. (A second -q used to replace the first in silence,
-// which widened a write selector's target set.)
-func joinQuery(qs []string) string {
-	parts := make([]string, 0, len(qs))
-	for _, q := range qs {
-		if strings.TrimSpace(q) != "" {
-			parts = append(parts, q)
-		}
+// severalMiss words err, the miss of the one value -r or -e takes, when that
+// value is a comma list: --lane, -l and `add -r` split on a comma, so
+// `ls -r a,b` is a natural first try and "no known repo" did not say what to
+// type instead. The value is resolved whole first, since an epic's title may
+// hold a comma; the kind and the candidates stay the miss's own.
+func severalMiss(cmd *cobra.Command, name, val string, err error) error {
+	miss, vals := core.AsError(err), splitCSV([]string{val})
+	if miss == nil || len(vals) < 2 {
+		return err
 	}
-	return strings.Join(parts, " ")
+	worded := *miss
+	switch miss.Kind {
+	case core.KindRepoUnknown:
+		// Not the miss's own words: they ask for the full owner/repo form,
+		// which each half of the list may already have.
+		worded.Msg = fmt.Sprintf("repo %q matches no known repo", val)
+	case core.KindEpicNotFound:
+	default:
+		return err
+	}
+	worded.Msg += " — " + severalRemedy(cmd, name, vals)
+	return &worded
+}
+
+// severalRemedy says what to type for several repos or epics on a read that
+// takes one: -q's OR where the command has -q. Where it has none (brief, epic
+// ls, epic search) a -q remedy is exit 2 again, so -r names --all-repos instead.
+func severalRemedy(cmd *cobra.Command, name string, vals []string) string {
+	says := "a read scopes to one " + name
+	switch {
+	case cmd.Flags().Lookup("query") != nil:
+		// -q filters inside the scope that -r, and next's -e, read instead of,
+		// so the line lifts that scope.
+		lift, placeholder := "", "<id>"
+		switch {
+		case name == "repo":
+			lift, placeholder = "--all-repos ", "<repo>"
+		case cmd.Flags().Lookup("all-epics") != nil:
+			lift = "--all-epics "
+		}
+		// A quoted -q value is an epic's whole title, not the part of one that
+		// -e takes, so a value -q reads only in quotes is named by its id.
+		if slices.ContainsFunc(vals, quotedInQuery) {
+			vals = []string{placeholder, placeholder}
+		}
+		says += fmt.Sprintf("; for an OR over several use %s-q '%s:%s'", lift, name, strings.Join(vals, ","))
+	case name == "repo":
+		says += "; --all-repos reads the whole board"
+	}
+	return says
+}
+
+// quotedInQuery reports whether v is a value -q reads only in quotes: one with
+// a space of any kind, a quote, or what -q reads as a comparison or a range.
+func quotedInQuery(v string) bool {
+	return strings.ContainsAny(v, "\"'<>") || strings.Contains(v, "..") || strings.ContainsFunc(v, unicode.IsSpace)
 }
 
 // filterFlag selects one shared flag, optionally overriding the canonical
@@ -101,16 +137,18 @@ func wantUsage(name, usage string) filterFlag { return filterFlag{name: name, us
 // The canonical usage lines — the best wording of what were 2-4 divergent
 // spellings each.
 const (
-	usageLane     = "filter by lane (OR; comma-separated or repeated --lane, e.g. --lane inbox,backlog or --lane inbox --lane backlog)"
-	usageLabel    = "filter by label (OR; comma-separated or repeated -l, e.g. -l bug,urgent or -l bug -l urgent); a pure tag that ANDs with the board scope"
-	usageRepo     = "filter by repo (owner/repo or a unique short name) instead of the board's repo scope"
+	usageLane     = "only tasks in one of these lanes (comma-separated or repeated)"
+	usageLabel    = "only what has one of these labels (comma-separated or repeated)"
+	usageRepo     = "read this repo (owner/repo or a unique short name) instead of the board's repo scope"
 	usageAllRepos = "lift the board's repo scope: the whole board"
-	usageEpic     = "only that epic's members (id, unique id prefix, or unique title substring; strict — no unfiled carve-out)"
+	usageEpicLane = "filter by epic lane, a closed one too (OR; comma-separated or repeated --lane)"
+	usageEpic     = "only the members of this epic (id, unique id prefix, or unique title substring)"
+	usageOneEpic  = "only the members of this epic, active or not (id, unique id prefix, or unique title substring)"
 	usageEpics    = "read only this epic (id, unique id prefix, or unique title substring); repeat -e to read several"
 	usageLimit    = "max rows (0 = all)"
-	usageArchived = "read from the archive store (.furrow/archive/) instead of the hot board"
-	usageSince    = "only tasks updated on/after this date (YYYY-MM-DD or RFC3339)"
-	usageUntil    = "only tasks updated on/before this date (YYYY-MM-DD includes the whole day, or RFC3339)"
+	usageArchived = "read the archive (.furrow/archive/) instead of the board"
+	usageSince    = "only tasks updated on or after this date (YYYY-MM-DD or RFC3339)"
+	usageUntil    = "only tasks updated on or before this date"
 )
 
 // addFilterFlags registers the selected shared flags on cmd, storing values in
@@ -135,11 +173,11 @@ func addFilterFlags(cmd *cobra.Command, f *filterFlags, flags ...filterFlag) {
 			// answers to "which repos", so one registration carries both.
 			cmd.Flags().StringArrayVarP(&f.repo, "repo", "r", nil, use(usageRepo))
 			addAllReposFlag(cmd, usageAllRepos)
-			guardSingle(cmd, "repo", "r", &f.repo, "repo")
+			guardSingle(cmd, "repo", "r", &f.repo)
 			guardRepoFlags(cmd)
 		case "epic":
 			cmd.Flags().StringArrayVarP(&f.epic, "epic", "e", nil, use(usageEpic))
-			guardSingle(cmd, "epic", "e", &f.epic, "epic")
+			guardSingle(cmd, "epic", "e", &f.epic)
 		case "epics":
 			// -e on a read OF epics: it names the epics read, not an epic whose
 			// members are read, and it repeats — such a read has no -q for
@@ -174,7 +212,7 @@ func addFilterFlags(cmd *cobra.Command, f *filterFlags, flags ...filterFlag) {
 }
 
 // guardSingle chains singleFlag into cmd's PreRunE (the -n guard's shape).
-func guardSingle(cmd *cobra.Command, name, short string, vals *[]string, qualifier string) {
+func guardSingle(cmd *cobra.Command, name, short string, vals *[]string) {
 	prev := cmd.PreRunE
 	cmd.PreRunE = func(c *cobra.Command, args []string) error {
 		if prev != nil {
@@ -182,7 +220,7 @@ func guardSingle(cmd *cobra.Command, name, short string, vals *[]string, qualifi
 				return err
 			}
 		}
-		return singleFlag(c, name, short, *vals, qualifier)
+		return singleFlag(c, name, short, *vals)
 	}
 }
 
@@ -209,28 +247,10 @@ func repoFlagGiven(cmd *cobra.Command) bool {
 	return cmd.Flags().Changed("repo") || allRepos(cmd)
 }
 
-// repoFlagsErr refuses the two -r spellings that name no one repo. An empty
-// -r used to mean the whole board, and a shell that drops the quotes drops
-// the argument with them, so the next word became the repo (t-kr1g):
-// --all-repos is the one spelling of that. And -r beside --all-repos asks for
-// one repo and for every repo.
+// repoFlagsErr refuses -r beside --all-repos: they ask for one repo and for
+// every repo.
 func repoFlagsErr(cmd *cobra.Command) error {
-	f := cmd.Flags().Lookup("repo")
-	if f == nil || !f.Changed {
-		return nil
-	}
-	vals := []string{f.Value.String()}
-	if s, ok := f.Value.(interface{ GetSlice() []string }); ok {
-		vals = s.GetSlice()
-	}
-	named := false
-	for _, v := range vals {
-		named = named || strings.TrimSpace(v) != ""
-	}
-	if !named {
-		return core.Validationf("", "-r was given an empty value; name a repo (owner/repo or a unique short name), or pass --all-repos for the whole board")
-	}
-	if allRepos(cmd) {
+	if cmd.Flags().Changed("repo") && allRepos(cmd) {
 		return core.Validationf("", "-r and --all-repos cannot be combined — -r reads one repo, --all-repos the whole board")
 	}
 	return nil
@@ -251,7 +271,8 @@ func guardRepoFlags(cmd *cobra.Command) {
 
 // window applies --since/--until to o — the ONE parse of the pair (ls and
 // stats used to carry 14-line copies of it). A bare --until includes the
-// whole day; parse errors are exit 2.
+// whole day; a parse error is exit 2, and so is a --since past the --until, whose
+// empty window reads as "nothing happened then".
 func (f *filterFlags) window(cmd *cobra.Command, o *app.QueryOpts) error {
 	if cmd.Flags().Changed("since") {
 		ts, err := parseDateBound(f.since, false)
@@ -266,6 +287,9 @@ func (f *filterFlags) window(cmd *cobra.Command, o *app.QueryOpts) error {
 			return err
 		}
 		o.Until = &ts
+	}
+	if o.Since != nil && o.Until != nil && o.Since.After(*o.Until) {
+		return core.Validationf("", "the range is backwards, so it holds nothing; write --since %s --until %s", core.ShellQuote(f.until), core.ShellQuote(f.since))
 	}
 	return nil
 }

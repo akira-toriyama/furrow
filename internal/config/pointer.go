@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"strings"
 )
 
 // Pointer is a repo-local .furrow-pointer.toml: it redirects furrow at a central
@@ -22,12 +23,17 @@ type rawPointer struct {
 	DefaultRepo string `toml:"default_repo"`
 }
 
+// pointerHolds ends every error about a pointer's text. A pointer has two keys,
+// so an error has room for both.
+const pointerHolds = "a pointer holds board = \"<path to the central .furrow>\" and, optionally, default_repo = \"<owner/repo>\""
+
 // LoadPointer parses a .furrow-pointer.toml. Unlike config.Load it does NOT
 // clamp the essentials: a pointer with no board is useless and a malformed
 // pointer must fail loudly rather than silently send writes to the wrong
-// store. The warnings are stderr-bound notes: any unknown key (strict decode,
-// named with its line, same as Load — a typo'd optional key must not vanish
-// silently even here).
+// store. Every error names the file, so a caller adds no path of its own. The
+// warnings are stderr-bound notes: any unknown key (strict decode, named with
+// its line, same as Load — a typo'd optional key must not vanish silently even
+// here).
 // Resolving the board path (relative/~/abs) and checking it exists is the
 // caller's job — only the caller knows the pointer file's directory.
 func LoadPointer(path string) (*Pointer, []string, error) {
@@ -38,12 +44,16 @@ func LoadPointer(path string) (*Pointer, []string, error) {
 		return nil, nil, err
 	}
 	var r rawPointer
-	warn, err := decodeStrict(data, &r, path)
+	warn, err := decodeWhole(data, &r, path)
 	if err != nil {
-		return nil, nil, fmt.Errorf("malformed pointer TOML: %w", err)
+		return nil, nil, fmt.Errorf("%w — %s", err, pointerHolds)
 	}
 	if r.Board == "" {
-		return nil, nil, fmt.Errorf("pointer is missing required key `board`")
+		err := fmt.Errorf("%s: pointer is missing required key `board` — %s", path, pointerHolds)
+		if len(warn) > 0 { // the key may be there, misspelled
+			err = fmt.Errorf("%w; %s", err, strings.Join(warn, "; "))
+		}
+		return nil, nil, err
 	}
 	return &Pointer{Board: r.Board, DefaultRepo: r.DefaultRepo}, warn, nil
 }

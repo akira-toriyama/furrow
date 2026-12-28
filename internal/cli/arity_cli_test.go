@@ -15,7 +15,6 @@ import (
 // were.
 func TestCLIAWrongArgumentCountNamesTheUsage(t *testing.T) {
 	initStore(t)
-	id := addTask(t, "one", "--lane", "ready")
 	for _, c := range []struct {
 		args  []string
 		count string
@@ -24,9 +23,9 @@ func TestCLIAWrongArgumentCountNamesTheUsage(t *testing.T) {
 		{[]string{"search"}, "requires at least 1 arg(s), only received 0", "furrow search <term> [flags]"},
 		{[]string{"config", "set", "mode"}, "accepts 2 arg(s), received 1", "furrow config set <key> <value> [flags]"},
 		{[]string{"move", "-q", "lane:ready"}, "requires at least 1 arg(s), only received 0", "furrow move [<id>...] <lane> [flags]"},
-		{[]string{"claim"}, "accepts 1 arg(s), received 0", "furrow claim <id> [flags]"},
-		{[]string{"release", id, id}, "accepts 1 arg(s), received 2", "furrow release <id> [flags]"},
-		{[]string{"epic", "activate"}, "accepts 1 arg(s), received 0", "furrow epic activate <epic> [flags]"},
+		{[]string{"edit"}, "accepts 1 arg(s), received 0", "furrow edit <id> [flags]"},
+		{[]string{"epic", "done"}, "accepts 1 arg(s), received 0", "furrow epic done <epic> [flags]"},
+		{[]string{"epic", "done", "e-0001", "e-0002"}, "accepts 1 arg(s), received 2", "furrow epic done <epic> [flags]"},
 		{[]string{"brief", "extra"}, `unknown command "extra" for "furrow brief"`, "furrow brief [flags]"},
 	} {
 		fe, _ := runErr(t, c.args...)
@@ -56,6 +55,15 @@ func TestCLIACallThatNamesNoTaskIsToldHowToNameOne(t *testing.T) {
 		{[]string{"set", "--lane", "ready"}, "`set` names no task: pass ids, or select with -q '<query>'", "furrow set [<id>...] [flags]"},
 		{[]string{"move", id}, "`move` takes the tasks and then the lane: ids before <lane>, or a -q '<query>' selection", "furrow move [<id>...] <lane> [flags]"},
 		{[]string{"move"}, "`move` takes the tasks and then the lane", "furrow move [<id>...] <lane> [flags]"},
+		// --yes=false is no --yes: these exited 0 with nothing said (t-yp8r).
+		{[]string{"done", "--yes=false"}, "`done` names no task: pass ids, or select with -q '<query>'", "furrow done [<id>...] [flags]"},
+		{[]string{"set", "--yes=false", "--value", "3"}, "`set` names no task: pass ids, or select with -q '<query>'", "furrow set [<id>...] [flags]"},
+		{[]string{"move", "--yes=false", "ready"}, "`move` takes the tasks and then the lane", "furrow move [<id>...] <lane> [flags]"},
+		// --yes with no ids names no task either: "explicit ids apply directly
+		// … drop --yes" answered ids that were never given (t-q5jt).
+		{[]string{"done", "--yes"}, "`done` names no task: pass ids, or select with -q '<query>'", "furrow done [<id>...] [flags]"},
+		{[]string{"set", "--yes", "--value", "3"}, "`set` names no task: pass ids, or select with -q '<query>'", "furrow set [<id>...] [flags]"},
+		{[]string{"move", "ready", "--yes"}, "`move` names no task: pass ids, or select with -q '<query>'", "furrow move [<id>...] <lane> [flags]"},
 	} {
 		fe, _ := runErr(t, c.args...)
 		if fe == nil || fe.Code != 2 || fe.Kind != core.KindValidation {

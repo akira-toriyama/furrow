@@ -78,6 +78,51 @@ func TestLintWarnsUnknownKeysInEveryShardKind(t *testing.T) {
 	}
 }
 
+// A finding about what a shard holds names the file it is in. A shard renamed
+// by hand still holds its id, and the path built from the id was a file that
+// was not there (t-2jx4).
+func TestLintNamesTheFileOfAShardNamedForAnotherID(t *testing.T) {
+	dir := t.TempDir()
+	a, err := Init(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := a.Add("a task", AddOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	box, err := a.EpicAdd("an epic", EpicAddOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(dir, DirName)
+	for _, f := range []struct{ from, to string }{
+		{core.TaskPath(task.ID), "tasks/t-zzzzz.json"},
+		{core.EpicPath(box.ID), "epics/e-zzzzz.json"},
+	} {
+		b, err := os.ReadFile(filepath.Join(root, f.from))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b = []byte(strings.Replace(string(b), "{", "{\n  \"zzz\": 1,", 1))
+		if err := os.WriteFile(filepath.Join(root, f.to), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(filepath.Join(root, f.from)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := byID(problemsWithCode(mustLint(t, a), "unknown-shard-key"))
+	for id, want := range map[string]string{
+		task.ID: "task shard tasks/t-zzzzz.json carries 1 key(s) this furrow does not know (zzz)",
+		box.ID:  "epic shard epics/e-zzzzz.json carries 1 key(s) this furrow does not know (zzz)",
+	} {
+		if p, ok := got[id]; !ok || !strings.HasPrefix(p.Msg, want) {
+			t.Errorf("%s: unknown-shard-key = %q, want it to open %q", id, p.Msg, want)
+		}
+	}
+}
+
 // archive/ parks unknown keys like the hot store, and upgrade reports what it
 // kept there — so lint names them too, each file under archive/ and the
 // archive's meta.json blamed on `archive`. A lint blind to archive/ kept the key out of sight between flag
@@ -106,76 +151,89 @@ func TestLintWarnsUnknownKeysInArchiveStore(t *testing.T) {
 	}
 }
 
-// A shard in the v12 shape on a board that declares v13 was two warnings and
-// exit 0 — unknown-lane, and an unknown-shard-key whose advice, `furrow tidy
-// --unknown-keys`, deletes the task's lane for good. It is an ERROR of its own
-// code now, in every place such a shard can sit (a task and an epic, in the
-// hot store and in archive/, and a repos/ file the upgrade removes), each
-// naming `furrow upgrade --yes`; unknown-shard-key keeps the keys that are
-// unknown and never names a v12 one.
-func TestLintReportsAV12ShapedShardAsAnError(t *testing.T) {
+// The keys a shard parks are told apart by cause. The ones the previous layout
+// wrote are an ERROR of their own code that names `furrow upgrade --yes`: as
+// an unknown-shard-key their advice would be `furrow tidy --unknown-keys`,
+// which deletes for good what the upgrade carries over. unknown-shard-key
+// keeps the keys that are unknown and never names one of those.
+func TestLintTellsAnOlderLayoutsKeysFromUnknownOnes(t *testing.T) {
+	const what = "epic shard archive/epics/e-0001.json"
+	for _, c := range []struct {
+		name      string
+		keys, v13 []string
+		outdated  string
+		unknown   string
+	}{
+		{"both kinds", []string{"old_a", "old_b", "parent"}, []string{"old_a", "old_b"},
+			what + " is in an older schema's shape (old_a, old_b)", what + " carries 1 key(s) this furrow does not know (parent)"},
+		{"an older layout's alone", []string{"old_a"}, []string{"old_a"},
+			what + " is in an older schema's shape (old_a)", ""},
+		{"unknown alone", []string{"parent"}, nil,
+			"", what + " carries 1 key(s) this furrow does not know (parent)"},
+		{"nothing parked", nil, nil, "", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ps := parkedKeyProblems("e-0001", what, c.keys, c.v13)
+			for code, want := range map[string]struct {
+				open, fix, severity string
+			}{
+				"shard-outdated":    {c.outdated, "`furrow upgrade --yes`", core.SevError},
+				"unknown-shard-key": {c.unknown, "`furrow tidy --unknown-keys`", core.SevWarn},
+			} {
+				got := problemsWithCode(ps, code)
+				if want.open == "" {
+					if len(got) != 0 {
+						t.Errorf("%s = %v, want none", code, got)
+					}
+					continue
+				}
+				if len(got) != 1 || got[0].ID != "e-0001" || got[0].Severity != want.severity ||
+					!strings.HasPrefix(got[0].Msg, want.open) || !strings.Contains(got[0].Msg, want.fix) {
+					t.Errorf("%s = %+v, want one %s that opens %q and names %s", code, got, want.severity, want.open, want.fix)
+				}
+			}
+		})
+	}
+}
+
+// A v13-shaped shard on a board that declares v14 is an error in both stores,
+// each blamed on its record, until the upgrade converts it. A key that is
+// unknown rather than old stays unknown-shard-key's, before and after.
+func TestLintReportsAV13ShapedShardAsAnError(t *testing.T) {
 	a := newFSApp(t)
-	archived, archivedEpic := archivedBoard(t, a)
-	task, err := a.Add("made on a clone before it pulled the upgrade", AddOpts{Lane: "ready"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	epic, err := a.EpicAdd("made there too", EpicAddOpts{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	archivedTask, archived := archivedBoard(t, a)
+	epic := mustEpic(t, a, "made on a clone before it pulled the upgrade", EpicAddOpts{})
+	task := mustAdd(t, a, "claimed on that clone", AddOpts{}).ID
 	if got := problemsWithCode(mustLint(t, a), "shard-outdated"); len(got) != 0 {
 		t.Fatalf("a board this furrow wrote must be clean, got %v", got)
 	}
-	v12Task(t, a.Dir, "", task.ID)
-	plantExtra(t, a.Dir, core.TaskPath(task.ID), "parent", "t-gone")
-	asV12(t, a.Dir, core.EpicPath(epic.ID), nil, map[string]any{"body": "bodies/" + epic.ID + ".md", "reviewed": nil})
-	v12Task(t, a.Dir, "archive/", archived)
-	asV12(t, a.Dir, "archive/"+core.EpicPath(archivedEpic), nil, map[string]any{"body": "bodies/" + archivedEpic + ".md"})
-	for _, dir := range []string{"repos", "archive/repos"} {
-		if err := os.MkdirAll(filepath.Join(a.Dir, dir), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(a.Dir, dir, "acme__app.json"), []byte("{\"repo\": \"acme/app\"}\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
+	plantV13Epic(t, a.Dir, core.EpicPath(epic), false, false, false)
+	plantExtra(t, a.Dir, core.EpicPath(epic), "sprint", "s3")
+	plantExtra(t, a.Dir, "archive/"+core.EpicPath(archived), "pinned", true)
+	plantClaim(t, a.Dir, core.TaskPath(task))
+	plantClaim(t, a.Dir, "archive/"+core.TaskPath(archivedTask))
 
 	ps := mustLint(t, a)
-	found := problemsWithCode(ps, "shard-outdated")
-	want := map[string]string{
-		task.ID:      "task shard tasks/" + task.ID + ".json is in an older layout's shape (body, reviewed, status)",
-		epic.ID:      "epic shard epics/" + epic.ID + ".json is in an older layout's shape (body, reviewed)",
-		archived:     "task shard archive/tasks/" + archived + ".json is in an older layout's shape (body, reviewed, status)",
-		archivedEpic: "epic shard archive/epics/" + archivedEpic + ".json is in an older layout's shape (body)",
+	found := byID(problemsWithCode(ps, "shard-outdated"))
+	if len(found) != 4 {
+		t.Errorf("shard-outdated = %v, want one on each of %s, %s, %s and %s", found, epic, archived, task, archivedTask)
 	}
-	seen := map[string]int{}
-	for _, p := range found {
-		seen[p.ID]++
-		if p.Severity != core.SevError || !strings.Contains(p.Msg, "`furrow upgrade --yes`") {
-			t.Errorf("shard-outdated on %s = %s %q, want an error that names `furrow upgrade --yes`", p.ID, p.Severity, p.Msg)
+	for id, open := range map[string]string{
+		epic:         "epic shard epics/" + epic + ".json is in an older schema's shape (active, pinned, standing)",
+		archived:     "epic shard archive/epics/" + archived + ".json is in an older schema's shape (pinned)",
+		task:         "task shard tasks/" + task + ".json is in an older schema's shape (claim)",
+		archivedTask: "task shard archive/tasks/" + archivedTask + ".json is in an older schema's shape (claim)",
+	} {
+		if p := found[id]; p.Severity != core.SevError || !strings.HasPrefix(p.Msg, open) || !strings.Contains(p.Msg, "`furrow upgrade --yes`") {
+			t.Errorf("shard-outdated on %s = %s %q, want an error that opens %q and names `furrow upgrade --yes`", id, p.Severity, p.Msg, open)
 		}
-		if open, ok := want[p.ID]; ok && !strings.HasPrefix(p.Msg, open) {
-			t.Errorf("shard-outdated on %s = %q, want it to open %q", p.ID, p.Msg, open)
-		}
-	}
-	for id := range want {
-		if seen[id] != 1 {
-			t.Errorf("want one shard-outdated on %s, got %d: %v", id, seen[id], found)
-		}
-	}
-	if seen["acme__app"] != 2 || len(found) != 6 {
-		t.Errorf("want the two repos/ files named and six findings in all, got %v", found)
 	}
 	unknown := problemsWithCode(ps, "unknown-shard-key")
-	if len(unknown) != 1 || unknown[0].ID != task.ID || !strings.Contains(unknown[0].Msg, "carries 1 key(s) this furrow does not know (parent)") {
-		t.Errorf("unknown-shard-key = %v, want the one key that is unknown, on %s", unknown, task.ID)
+	if len(unknown) != 1 || unknown[0].ID != epic || !strings.Contains(unknown[0].Msg, "carries 1 key(s) this furrow does not know (sprint)") {
+		t.Errorf("unknown-shard-key = %v, want the one key that is unknown, on %s", unknown, epic)
 	}
-	if !core.HasErrors(ps) {
-		t.Error("lint must exit non-zero on a v12-shaped shard")
-	}
-	if sum, err := a.LintErrorCounts(); err != nil || sum.Codes["shard-outdated"] != 6 {
-		t.Errorf("the count sync prints = %+v (%v), want shard-outdated 6", sum, err)
+	if sum, err := a.LintErrorCounts(); err != nil || sum.Codes["shard-outdated"] != 4 {
+		t.Errorf("the count sync prints = %+v (%v), want shard-outdated 4", sum, err)
 	}
 
 	if _, err := a.Upgrade(true); err != nil {

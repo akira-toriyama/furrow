@@ -247,14 +247,14 @@ func TestDidYouMeanRepo(t *testing.T) {
 	}
 }
 
-// AddMany (add --stdin) honors Repos on the shared opts and resolves them.
+// AddMany (a bulk add) honors Repos on the shared opts and resolves them.
 func TestAddManyAttachesRepos(t *testing.T) {
 	a := newApp()
 	a.Add("seed", AddOpts{Repos: []string{"akira-toriyama/furrow"}})
 	created, err := a.AddMany([]AddSpec{
 		{Title: "alpha", AddOpts: AddOpts{Repos: []string{"furrow"}}},
 		{Title: "beta", AddOpts: AddOpts{Repos: []string{"furrow"}}},
-	}, "--stdin")
+	}, "--batch")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +264,7 @@ func TestAddManyAttachesRepos(t *testing.T) {
 		}
 	}
 	// a draft-with-repo spec fails before anything is written.
-	if _, err := a.AddMany([]AddSpec{{Title: "x", AddOpts: AddOpts{Draft: true, Repos: []string{"a/b"}}}}, "--stdin"); err == nil {
+	if _, err := a.AddMany([]AddSpec{{Title: "x", AddOpts: AddOpts{Draft: true, Repos: []string{"a/b"}}}}, "--batch"); err == nil {
 		t.Error("AddMany should reject Draft+Repos")
 	}
 }

@@ -4,7 +4,7 @@
 package app
 
 import (
-	"slices"
+	"fmt"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
@@ -25,7 +25,7 @@ func UncheckedItems(texts []string) []core.ChecklistItem {
 
 // seedChecklist copies the seed items into the shard. Add and AddMany BOTH
 // call it: the bulk path used to omit Checklist from its task literal
-// entirely, so `add --stdin --check x` silently created an empty checklist
+// entirely, so a bulk add with `--check x` silently created an empty checklist
 // while the identical single add stored the item — the same silent-drop
 // divergence as t-ek9y (--type) and t-adx9 (--value/--effort). One function,
 // one behavior. Blanks never reach here: requireNonBlank rejects them up
@@ -74,12 +74,14 @@ type AddOpts struct {
 	Refs   []string
 	Body   string // initial body markdown; "" seeds a heading from the title
 	// Repeat is the raw `--repeat` spelling (see recur.Compile), anchored to
-	// this task's own Due — which is therefore required alongside it.
+	// this task's own Due, or to its Start when it has no Due — one of the two
+	// is therefore required alongside it (seriesDate).
 	Repeat string
-	// Follows is the raw `--follows` reference: the epic whose day this task's due
-	// follows, resolved by resolveAnchorRef (the epic exists and carries a day,
-	// the day judged after the spec's missing due and repeat rule). It needs a
-	// Due and refuses Repeat, exactly as `set --follows` does.
+	// Follows is the raw `--follows` reference: the epic whose day this task's
+	// start and due follow, resolved by resolveAnchorRef (the epic exists and
+	// carries a day, the day judged after the spec's missing date and repeat
+	// rule). It needs a Start or a Due and refuses Repeat, exactly as `set
+	// --follows` does.
 	Follows string
 	// Checklist seeds checklist items at creation: `--check` texts arrive
 	// unticked (UncheckedItems), and only a batch line may seed a ticked one
@@ -106,6 +108,17 @@ type AddOpts struct {
 	// stored value: resolution lives here so every front-end reads "+1d" the same
 	// way, against the app's clock. "" leaves the task dateless.
 	Due string
+	// Start is the raw `--start` spelling, Due's twin: the instant before which
+	// the task is not to be started. "" leaves it free to begin at any time. A
+	// start after the due is refused.
+	Start string
+	// Meta is the raw `--meta key=value` flags, key -> the text after the
+	// first "=", read into values of the types the board defines
+	// (metaFromFlags). MetaValues is a batch line's "meta" object, JSON
+	// already, and wins over Meta key by key. A key the board does not define
+	// is refused in either.
+	Meta       map[string]string
+	MetaValues core.MetaValues
 }
 
 // requireNonBlankValues applies the blank rule to every list-valued creation
@@ -162,8 +175,8 @@ func (a *App) uniqueIDExcluding(idx *core.Index, reserved map[string]bool) (stri
 		if err != nil {
 			return "", err
 		}
-		if idx.Has(id) || reserved[id] {
-			continue
+		if idx.Has(idx.ResolveID(id)) || reserved[id] {
+			continue // held in any letter case: one shard on a case-folding disk
 		}
 		retired, err := a.isRetiredID(id)
 		if err != nil {
@@ -176,42 +189,94 @@ func (a *App) uniqueIDExcluding(idx *core.Index, reserved map[string]bool) (stri
 	return "", core.Internalf("", "could not generate a unique id after 100 attempts")
 }
 
-// inheritableEpic returns the id of the ONE active epic visible in the board
-// scope, or "" — the epic a plain `add` files new work under (the epic mirror of
-// placeAdd's scope repo: a capture during a declared focus defaults to
-// that focus, disclosed by the CLI and reversed with `set --clear-epic`). Exactly-one
-// is the rule: zero actives means no focus to inherit, and two or more (a
-// multi-repo board) would make furrow GUESS which focus the capture belongs to,
-// which it never does. Pinned-but-inactive channels do not count — pinned is a
-// visibility declaration, not a focus. Errors resolve to "" (capture must not
-// fail on a broken epic shard; the task just lands unfiled).
-func (a *App) inheritableEpic() string {
+// inheritableEpic returns the ONE active epic of the board scope, or none —
+// the epic a plain `add` files new work under (the epic mirror of
+// placeAdd's scope repo: a capture during a declared focus defaults to that
+// focus, disclosed by the CLI and reversed with `set --clear-epic`).
+// Exactly-one is the rule: zero actives means no focus to inherit, and two or
+// more would make furrow GUESS which focus the capture belongs to, which it
+// never does (noteSeveralEpics says so). Errors resolve to none (capture must
+// not fail on a broken epic shard; the task just lands unfiled).
+//
+// With a scope repo the epic is the one USING it — the slot
+// (core.EpicRepos.Slot), next's own scope, so a task filed by this rule is in
+// the next read of the same checkout. One case has no such epic and still has
+// an answer: the board's ONLY active epic, while it uses no repo at all. An
+// epic's repos come from its tasks, so the first task of a new epic could
+// never match one, and would land unfiled with next left empty: the first
+// thing a new board does. A board with a second active epic is back to
+// guessing, and gets none.
+//
+// An epic that uses no repo but belongs to some (every task of it that names
+// one is finished) takes only a task of a repo it belongs to
+// (inheritedEpic.of): its next task there is more of the same work, and
+// another repo's is not.
+func (a *App) inheritableEpic(idx *core.Index) inheritedEpic {
 	scope := ""
 	if a.AutoFilter {
 		scope = a.DefaultRepo
 	}
-	// The epics alone decide (open, active, in scope — EpicList's own filter
-	// minus the member stats): going through EpicList read the task index a
-	// second time on every add.
 	epics, err := a.Store.LoadEpics()
 	if err != nil {
-		return ""
+		return inheritedEpic{}
 	}
-	found := ""
+	repos := a.membersIn(idx, epics, a.Clock.Now()).repos
+	lanes := a.EpicLanes()
+	var active, using []string
 	for i := range epics {
 		e := &epics[i]
-		if !e.IsOpen() || !e.Active {
+		if !e.IsActive(lanes) {
 			continue
 		}
-		if scope != "" && !anyRepoMatch(e.Repos, []string{scope}) {
-			continue
+		active = append(active, e.ID)
+		if scope == "" || anyRepoMatch(repos[e.ID].Slot, []string{scope}) {
+			using = append(using, e.ID)
 		}
-		if found != "" {
-			return "" // two actives — never guess between focuses
-		}
-		found = e.ID
 	}
-	return found
+	in := inheritedEpic{}
+	switch {
+	case len(using) == 1:
+		in.id = using[0]
+	case len(using) == 0 && len(active) == 1 && len(repos[active[0]].Slot) == 0:
+		in.id = active[0]
+	default:
+		in.several = using
+		return in // none, or several — never guess between focuses
+	}
+	if r := repos[in.id]; len(r.Slot) == 0 {
+		in.only = r.Member
+	}
+	return in
+}
+
+// inheritedEpic is the epic a plain add files under ("" = none), and the repos
+// a task must name one of to be filed there (empty = any task is). several is the
+// epics that kept it from being one: more than one is active and uses the scope.
+type inheritedEpic struct {
+	id      string
+	only    []string
+	several []string
+}
+
+// of is the epic a task of repos inherits, "" when it inherits none.
+func (in inheritedEpic) of(repos []string) string {
+	if len(in.only) > 0 && !anyRepoMatch(in.only, repos) {
+		return ""
+	}
+	return in.id
+}
+
+// noteSeveralEpics says, once for a write, that n of its tasks are in no epic
+// because several active ones use the scope repo. With one such epic the add
+// files there and says so, so a missing note was the only sign that this one had
+// not, and the board's default limit lets two epics use one repo.
+func (a *App) noteSeveralEpics(idx *core.Index, several []string, n int) {
+	which := fmt.Sprintf("%d epics are active", len(several))
+	if a.AutoFilter && a.DefaultRepo != "" {
+		which = fmt.Sprintf("%d active epics use %s", len(several), a.DefaultRepo)
+	}
+	a.noteWrite(idx, "%d task(s) in no epic: %s (%s), and furrow does not choose — name one with -e <epic>, or none with --unfiled; `furrow set <id> -e <epic>` files a task now",
+		n, which, strings.Join(several, ", "))
 }
 
 // placeAdd decides where a new task belongs and who works it, from the repos
@@ -235,7 +300,7 @@ func (a *App) placeAdd(repos []string, draft bool) (placed []string, assigneeRep
 		return repos, ""
 	case len(repos) == 0:
 		return []string{a.DefaultRepo}, ""
-	case slices.ContainsFunc(repos, func(r string) bool { return strings.EqualFold(r, a.DefaultRepo) }):
+	case core.HasRepo(repos, a.DefaultRepo):
 		return repos, ""
 	}
 	return repos, a.DefaultRepo

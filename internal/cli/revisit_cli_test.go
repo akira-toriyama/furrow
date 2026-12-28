@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -54,6 +55,33 @@ func TestCLIRevisitJSONReasons(t *testing.T) {
 	}
 	if !codes[core.RevisitValueUnset] || !codes[core.RevisitEffortUnset] {
 		t.Errorf("expected value-unset + effort-unset, got %+v", got.Revisit)
+	}
+}
+
+// --lane keeps the flagged tasks of the lanes it names, a watched parked lane
+// included. A lane revisit never reads is exit 2, as on `next --lanes`: an empty
+// list would say that nothing in it needs a look.
+func TestCLIRevisitLane(t *testing.T) {
+	initStore(t)
+	inbox, ready := addTask(t, "in the inbox", "--lane", "inbox"), addTask(t, "ready", "--lane", "ready")
+	addTask(t, "backlog", "--lane", "backlog")
+	if got := qIDs2(t, "revisit", "--lane", "ready"); !slices.Equal(got, []string{ready}) {
+		t.Errorf("--lane ready = %v, want %s", got, ready)
+	}
+	if got := qIDs2(t, "revisit", "--lane", "inbox,ready"); !slices.Equal(got, []string{inbox, ready}) {
+		t.Errorf("--lane inbox,ready = %v, want %s then %s", got, inbox, ready)
+	}
+	if fe, _ := runErr(t, "revisit", "--lane", "nosuch,done"); fe == nil || fe.Kind != core.KindUnknownLane {
+		t.Errorf("an unknown lane is named first, got %+v", fe)
+	}
+	mustRun(t, "config", "set", "revisit.watch_lanes", "waiting")
+	mustRun(t, "revisit", "--lane", "waiting")
+	fe, _ := runErr(t, "revisit", "--lane", "done,ready,icebox,waiting")
+	if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "`furrow ls --lane done,icebox`") {
+		t.Fatalf("want exit 2 naming the lanes revisit does not read, got %+v", fe)
+	}
+	if slices.Contains(fe.Candidates, "done") || !slices.Contains(fe.Candidates, "waiting") || !slices.Contains(fe.Candidates, "ready") {
+		t.Errorf("candidates = %v, want the lanes revisit reads", fe.Candidates)
 	}
 }
 
@@ -155,20 +183,20 @@ func TestCLIRevisitConfigStaleDaysDefault(t *testing.T) {
 // TestCLIRevisitHumanRowsEndWithSignals pins the human table's trailer: every
 // row ends `← code: detail` (several signals joined by `; `), the same reasons
 // --json attaches. The row is still ONE line per task, so `revisit | grep <id>`
-// yields the signal with it. Seven drill runs in a row read a bare `dep-done`
-// row as "every dep is done" and reached for --json to learn it meant one dep;
-// the row now names that dep.
+// yields the signal with it. A dep-done row names the deps, and there is none
+// while one of them is open.
 func TestCLIRevisitHumanRowsEndWithSignals(t *testing.T) {
 	initStore(t)
 	gate := addTask(t, "gate", "--lane", "ready", "--value", "3", "--effort", "2", "-r", "o/r")
 	other := addTask(t, "still open", "--lane", "ready", "--value", "3", "--effort", "2", "-r", "o/r")
-	waits := addTask(t, "waits on gate and other", "--lane", "ready", "--value", "3", "--effort", "2", "-r", "o/r")
-	if _, code := run(t, "set", waits, "--add-dep", gate, "--add-dep", other); code != 0 {
-		t.Fatalf("dep exit = %d", code)
+	waits := addTask(t, "waits on gate and other", "--lane", "backlog", "--value", "3", "--effort", "2", "-r", "o/r", "--dep", gate, "--dep", other)
+	one := addTask(t, "waits on gate", "--lane", "backlog", "--value", "3", "--effort", "2", "-r", "o/r", "--dep", gate)
+	mustRun(t, "done", gate)
+	if out := mustRun(t, "revisit"); strings.Contains(out, waits) {
+		t.Errorf("%s still waits on %s, so it has no signal:\n%s", waits, other, out)
 	}
-	if _, code := run(t, "done", gate); code != 0 {
-		t.Fatalf("done exit = %d", code)
-	}
+	mustRun(t, "done", other)
+	quiet := addTask(t, "no signal", "--lane", "ready", "--value", "3", "--effort", "2", "-r", "o/r")
 	unest := addTask(t, "needs estimates", "--lane", "ready", "-r", "o/r")
 
 	out, code := run(t, "revisit")
@@ -188,21 +216,26 @@ func TestCLIRevisitHumanRowsEndWithSignals(t *testing.T) {
 		}
 		return hits[0]
 	}
-	if row, want := rowOf(waits), "  ← dep-done: dep "+gate+" is done"; !strings.HasSuffix(row, want) {
-		t.Errorf("dep-done row should end %q (naming the ONE done dep), got:\n%s", want, row)
+	deps := []string{gate, other}
+	slices.Sort(deps)
+	if row, want := rowOf(waits), "  ← dep-done: all 2 deps are done ("+strings.Join(deps, ", ")+")"; !strings.HasSuffix(row, want) {
+		t.Errorf("the row of a task with two done deps should end %q, got:\n%s", want, row)
+	}
+	if row, want := rowOf(one), "  ← dep-done: dep "+gate+" is done"; !strings.HasSuffix(row, want) {
+		t.Errorf("the row of a task with one done dep should end %q, got:\n%s", want, row)
 	}
 	if row, want := rowOf(unest), "  ← value-unset: value estimate missing; effort-unset: effort estimate missing"; !strings.HasSuffix(row, want) {
 		t.Errorf("multi-signal row should end %q, got:\n%s", want, row)
 	}
-	if strings.Contains(out, other) {
-		t.Errorf("a task with no signal must not surface (%s):\n%s", other, out)
+	if strings.Contains(out, quiet) {
+		t.Errorf("a task with no signal must not surface (%s):\n%s", quiet, out)
 	}
 }
 
-// A waiting task nobody touched reaches no routine read on a board that left
-// [revisit].watch_lanes unset; once the board names the lane, `revisit` lists
-// it as stale and `brief` counts it on its revisit line. One `furrow note`
-// answers it. (Aged via a past-clock app over the same store, as above.)
+// A waiting task nobody touched is stale on a new board, which watches the lane
+// ([revisit].watch_lanes): `revisit` lists it and `brief` counts it on its
+// revisit line. It reaches no routine read on a board that watches no lane. One
+// `furrow note` answers it. (Aged via a past-clock app over the same store, as above.)
 func TestCLIRevisitReadsWatchLanesFromConfig(t *testing.T) {
 	initStore(t)
 	fdir := os.Getenv(app.EnvDir)
@@ -264,14 +297,13 @@ func TestCLIRevisitReadsWatchLanesFromConfig(t *testing.T) {
 		return listed, briefLine
 	}
 
+	leaveKeyEmpty(t, "revisit.watch_lanes")
 	if listed, line := surfaces(); listed || !strings.HasPrefix(line, "revisit: 0 stale") {
-		t.Errorf("with watch_lanes unset the waiting task must stay out: listed=%v, brief %q", listed, line)
+		t.Errorf("with no lane watched the waiting task must stay out: listed=%v, brief %q", listed, line)
 	}
-	if out, code := run(t, "config", "set", "revisit.watch_lanes", "waiting"); code != 0 {
-		t.Fatalf("config set exit = %d:\n%s", code, out)
-	}
+	mustRun(t, "config", "set", "revisit.watch_lanes", "waiting")
 	if listed, line := surfaces(); !listed || !strings.HasPrefix(line, "revisit: 1 stale") {
-		t.Errorf("with the lane named the waiting task must surface: listed=%v, brief %q", listed, line)
+		t.Errorf("with the lane named, as init names it, the waiting task must surface: listed=%v, brief %q", listed, line)
 	}
 	if out, code := run(t, "note", old.ID, "still waiting — the fix is not out"); code != 0 {
 		t.Fatalf("note exit = %d:\n%s", code, out)

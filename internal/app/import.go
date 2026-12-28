@@ -27,14 +27,18 @@ type AddSpec struct {
 	// own AssigneeRepo resolved, else what placeAdd derived (the scope repo,
 	// when the spec's repos leave it out). Set by validation.
 	assigneeRepo string
+	// meta is the task's meta: the spec's Meta flags read into values of the
+	// board's types, with its MetaValues over them. Set by validation.
+	meta core.MetaValues
 }
 
-// AddMany creates several tasks and saves the index ONCE, so a bulk add is a
-// single atomic write rather than N. Bodies are written first (an interrupted
-// import leaves at worst orphan body files, which `furrow lint` reports). All
-// lanes are validated up front so a bad spec fails before anything is written.
-// source names the input a failing spec's error points into ("--stdin");
-// see specAt.
+// AddMany creates several tasks in ONE write: every body, then the index.
+// (Where nothing undoes a write that stops part-way — an unguarded store — an
+// interrupted import leaves orphan body files, which `furrow lint` reports.)
+// All lanes are validated up front so a bad spec fails before anything is
+// written.
+// source names the input a failing spec's error points into, as "--batch"
+// names AddBatch's; see specAt.
 func (a *App) AddMany(specs []AddSpec, source string) ([]core.Task, error) {
 	return a.addMany(specs, source)
 }
@@ -44,7 +48,7 @@ func (a *App) AddMany(specs []AddSpec, source string) ([]core.Task, error) {
 // add_parity_test.go records (t-adx9: --value/--effort dropped; t-ek9y: --type
 // dropped; --check dropped; an unfolded title) is structurally impossible: a
 // rule added here exists on both paths by construction. source names the bulk
-// input in the error prefix ("--batch", "--stdin") — a failing spec
+// input in the error prefix ("--batch") — a failing spec
 // must be nameable in a batch; single Add passes "" and its errors keep the
 // classic single-task wording.
 func (a *App) addMany(specs []AddSpec, source string) ([]core.Task, error) {
@@ -78,15 +82,25 @@ func (a *App) addMany(specs []AddSpec, source string) ([]core.Task, error) {
 		idx.Add(t)
 		ids = append(ids, t.ID)
 	}
-	if err := a.saveBodies(bodies); err != nil {
+	if b.unchosen > 0 {
+		a.noteSeveralEpics(idx, b.inherited.several, b.unchosen)
+	}
+	if err := a.makeBoard(); err != nil {
 		return nil, err
 	}
-	if err := a.saveIndex(idx); err != nil {
-		// The index refused (a duplicate id on disk, a marshal failure): the
-		// bodies just staged belong to tasks that do not exist, so take them
-		// back out — best effort, the refusal is the error worth reporting.
-		for id := range bodies {
-			_ = a.deleteBody(id)
+	// One write for the whole call, a batch included: it is refused whole when
+	// one spec is bad, so it lands whole too. A stop between the bodies and the
+	// index left bodies no task owns, and the re-run made the tasks under new
+	// ids beside them (t-h8wm).
+	if err := a.saveProseAndIndex(idx, bodies); err != nil {
+		if !a.landsWhole() {
+			// Nothing undid the write, and the index refused (a duplicate id on
+			// disk, a marshal failure): the bodies just staged belong to tasks
+			// that do not exist, so take them back out — best effort, the
+			// refusal is the error worth reporting.
+			for id := range bodies {
+				_ = a.deleteBody(id)
+			}
 		}
 		return nil, err
 	}
@@ -139,6 +153,15 @@ func specErr(source string, i int, s *AddSpec, err error) error {
 	return err
 }
 
+// namingIn is how a refusal of a spec from source names its fields: a bulk line
+// typed no flag.
+func namingIn(source string) naming {
+	if source == "" {
+		return byFlag
+	}
+	return byKey
+}
+
 // addBatch is the state one addMany call shares across its specs: the index
 // being written, what every spec resolves against, and the per-spec results
 // the validation pass hands the construction pass.
@@ -146,16 +169,20 @@ type addBatch struct {
 	idx      *core.Index
 	universe []string // the repo universe every -r resolves against
 	// now is the batch's one instant — it stamps created/updated AND binds
-	// every `--due` offset, so a bulk `--due +1d` is the same instant for
-	// every task in the write.
+	// every `--start` and `--due` offset, so a bulk `--due +1d` is the same
+	// instant for every task in the write.
 	now time.Time
 	// preminted is the ids AddBatch drew before the write (drawn through
 	// uniqueIDExcluding), which a dep may name before the task exists.
 	preminted map[string]bool
-	dues      []*time.Time // per spec, the bound --due (nil = none)
-	// inheritedEpic is the scope's single active epic, computed once for the
-	// batch on the first spec that needs it (nil = not yet computed).
-	inheritedEpic *string
+	dates     []setDates // per spec, the bound --start and --due (nil = none)
+	// inherited is the scope's single active epic, computed once for the
+	// batch on the first spec that needs it (nil = not yet computed). Whether
+	// a spec is filed there is asked per spec, of its own repos.
+	inherited *inheritedEpic
+	// unchosen counts the specs that would have inherited an epic, had the
+	// scope one and not several (noteSeveralEpics).
+	unchosen int
 	// epics is the epic set read once for the batch, on the first --anchor
 	// (nil = not yet read).
 	epics []core.Epic
@@ -163,7 +190,7 @@ type addBatch struct {
 
 func (a *App) newAddBatch(idx *core.Index, specs []AddSpec) *addBatch {
 	b := &addBatch{idx: idx, universe: repoUniverse(idx, a.BoardRepos), now: a.Clock.Now(),
-		preminted: map[string]bool{}, dues: make([]*time.Time, len(specs))}
+		preminted: map[string]bool{}, dates: make([]setDates, len(specs))}
 	for _, s := range specs {
 		if s.ID != "" {
 			b.preminted[s.ID] = true
@@ -174,13 +201,13 @@ func (a *App) newAddBatch(idx *core.Index, specs []AddSpec) *addBatch {
 
 // validateAddSpec is addMany's pre-flight on spec i, writing the resolved
 // forms (folded title, default label, resolved repos/epic/anchor) back into s
-// and the bound due into b.dues[i]. Every rule here mirrors single Add's, in
+// and the bound dates into b.dates[i]. Every rule here mirrors single Add's, in
 // single Add's error precedence — the bulk-vs-single divergence class
 // add_parity_test.go records (t-adx9: --value/--effort dropped; t-ek9y:
 // --type dropped) is structurally impossible because Add IS a one-spec call.
 func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) error {
 	// Fold the title exactly as single Add does. A bulk title is ordinary user
-	// input (`furrow add --stdin`, `--batch`), not a hand-edited shard,
+	// input (`furrow add --batch`), not a hand-edited shard,
 	// so it must not be the one door that lets a control character through: the
 	// title is spliced into the body's "# " heading and printed by ls, which is
 	// the body-injection/escape-sequence vector NormalizeTitle closes. Written
@@ -190,11 +217,12 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 	// specf prefixes an error with WHICH spec failed. A closed-vocabulary gate
 	// must reuse the SAME constructor single Add uses (unknownLaneErr /
 	// resolveRepoArgs) and only prefix its message: rebuilding
-	// it with Validationf would drop Candidates, so `add --stdin --lane ghots` used
-	// to exit 2 with no did-you-mean list while `add --lane ghots` had one — the
+	// it with Validationf would drop Candidates, so a bulk add with `--lane ghots`
+	// used to exit 2 with no did-you-mean list while `add --lane ghots` had one — the
 	// bulk-vs-single divergence class of t-adx9/t-ek9y, in the error shape
 	// instead of the write.
 	specf := func(err error) error { return specErr(source, i, s, err) }
+	say := namingIn(source)
 	if s.Title == "" {
 		if source != "" {
 			return core.Validationf("", "%s has an empty title", specAt(source, i, s.Line))
@@ -208,8 +236,11 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 	if lane == "" {
 		lane = a.Cfg.DefaultLane
 	}
-	if !a.Cfg.IsLane(lane) {
-		return specf(a.unknownLaneErr("", lane))
+	if err := a.laneWritable("", lane); err != nil {
+		return specf(err)
+	}
+	if err := checkRanges("", s.Priority, s.Value, s.Effort, "leave %s out to record no estimate"); err != nil {
+		return specf(err)
 	}
 	if s.Draft && len(s.Repos) > 0 {
 		return specf(core.Validationf("", "--draft cannot be combined with an explicit repo (-r): a draft is attached to no repo"))
@@ -217,11 +248,19 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 	if err := s.requireNonBlankValues(""); err != nil {
 		return specf(err)
 	}
+	meta, err := a.metaFromFlags("", s.Meta)
+	if err != nil {
+		return specf(err)
+	}
+	if err := a.checkMetaValues("", s.MetaValues); err != nil {
+		return specf(err)
+	}
+	s.meta = applyMeta(meta, s.MetaValues, nil)
 	repos, err := resolveRepoArgs(s.Repos, "", b.universe)
 	if err != nil {
 		return specf(err)
 	}
-	s.Repos, s.assigneeRepo = a.placeAdd(repos, s.Draft)
+	s.Repos, s.assigneeRepo = a.placeAdd(joinRepos(nil, repos), s.Draft)
 	if s.AssigneeRepo != "" {
 		// A short name may name one of the task's own repos even when this add
 		// is that repo's first mention on the board (`-r o/new --assignee-repo
@@ -239,10 +278,20 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 	// calling here) — a dangling one would silently drop the task out of
 	// `next`. Checked after repo resolution so the error precedence matches
 	// single Add.
+	// An existing task's id in any letter case is stored as the task's own
+	// (core.Index.ResolveID); a new slice, as the spec's lists are the caller's.
+	deps := make([]string, 0, len(s.Deps))
 	for _, dep := range s.Deps {
-		if !b.idx.Has(dep) && !b.preminted[dep] {
-			return specf(core.Validationf("", "dependency %q does not exist", dep))
+		if !b.preminted[dep] {
+			dep = b.idx.ResolveID(dep)
 		}
+		if !b.idx.Has(dep) && !b.preminted[dep] {
+			return specf(a.depMissErr("", dep, "does not exist"))
+		}
+		deps = append(deps, dep)
+	}
+	if s.Deps != nil {
+		s.Deps = deps
 	}
 	// Mirror single Add's epic resolution. Without this the bulk path would
 	// store the raw REFERENCE (a title substring, an id prefix) as if it were an
@@ -259,24 +308,37 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 	case !s.NoEpic:
 		// Mirror single Add's active-epic inheritance (computed once — the
 		// scope's single active epic is the same for the whole batch).
-		if b.inheritedEpic == nil {
-			inherited := a.inheritableEpic()
-			b.inheritedEpic = &inherited
+		if b.inherited == nil {
+			inherited := a.inheritableEpic(b.idx)
+			b.inherited = &inherited
 		}
-		s.Epic = *b.inheritedEpic
+		s.Epic = b.inherited.of(s.Repos)
+		if len(b.inherited.several) > 0 {
+			b.unchosen++
+		}
 	}
-	// Mirror single Add's due binding, for the same reason the epic ref is
+	// Mirror single Add's date binding, for the same reason the epic ref is
 	// resolved here: the bulk path must not be the one door a raw spelling —
 	// or a malformed one — reaches a shard through.
 	if s.Due != "" {
-		d, err := parseDueAt(s.Due, b.now, a.loc())
+		d, err := dueField.parseAs(say, s.Due, b.now, a.loc())
 		if err != nil {
 			return specf(err)
 		}
-		b.dues[i] = &d
+		b.dates[i].due = &d
+	}
+	if s.Start != "" {
+		d, err := startField.parseAs(say, s.Start, b.now, a.loc())
+		if err != nil {
+			return specf(err)
+		}
+		b.dates[i].start = &d
+	}
+	if dated := (core.Task{Start: b.dates[i].start, Due: b.dates[i].due}); dated.StartAfterDue() {
+		return specf(a.startAfterDueErr(say, &dated))
 	}
 	// The anchor pointer resolves against the epic set read once for the
-	// batch, and its two invariants (a due to follow with, no repeat rule)
+	// batch, and its two invariants (a date to follow with, no repeat rule)
 	// are judged here so a bad spec fails before the first body hits disk —
 	// both before the epic's missing day, which this write cannot cure
 	// (resolveAnchorRef).
@@ -288,13 +350,13 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 		}
 		resolved, dated, err := a.resolveAnchorRef(s.Follows, b.epics)
 		if err != nil {
-			return specf(err)
+			return specf(a.epicRefMiss(s.Follows, err))
 		}
-		if b.dues[i] == nil {
-			return specf(core.Validationf("", "--follows needs a --due: the pointer says what the due follows, and there is no due"))
+		if b.dates[i].start == nil && b.dates[i].due == nil {
+			return specf(core.Validationf("", "%s needs a %s or a %s: the pointer says what the task's dates follow, and there are none", say.of("follows"), say.of("due"), say.of("start")))
 		}
 		if s.Repeat != "" {
-			return specf(core.Validationf("", "a repeating task follows its own repeat_anchor, not an epic's day; --follows and --repeat cannot ride together"))
+			return specf(core.Validationf("", "a repeating task follows its own repeat_anchor, not an epic's day; %s and %s cannot ride together", say.of("follows"), say.of("repeat")))
 		}
 		if !dated {
 			return specf(undatedBoxErr(resolved))
@@ -309,6 +371,7 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 // spec's verbatim, or the seeded "# <title>" heading). Nothing is saved.
 func (a *App) composeAddTask(b *addBatch, i int, s *AddSpec, source string) (core.Task, string, error) {
 	specf := func(err error) error { return specErr(source, i, s, err) }
+	say := namingIn(source)
 	lane := s.Lane
 	if lane == "" {
 		lane = a.Cfg.DefaultLane
@@ -324,7 +387,7 @@ func (a *App) composeAddTask(b *addBatch, i int, s *AddSpec, source string) (cor
 	if s.Priority != nil {
 		prio = *s.Priority
 	} else {
-		prio = b.idx.NextPriority(lane, a.Cfg.PriorityDefault, a.Cfg.PriorityStep)
+		prio = a.tailPriority(b.idx, lane, "")
 	}
 	t := core.Task{
 		ID: id, Title: s.Title, Lane: lane, Priority: prio,
@@ -332,14 +395,14 @@ func (a *App) composeAddTask(b *addBatch, i int, s *AddSpec, source string) (cor
 		Labels: s.Labels, Repos: s.Repos, Deps: s.Deps, Refs: s.Refs,
 		Checklist: seedChecklist(s.Checklist),
 		Created:   b.now, Updated: b.now,
-		Epic: s.Epic, Due: b.dues[i], Follows: s.Follows,
-		AssigneeRepo: s.assigneeRepo,
+		Epic: s.Epic, Start: b.dates[i].start, Due: b.dates[i].due, Follows: s.Follows,
+		AssigneeRepo: s.assigneeRepo, Meta: s.meta,
 	}
 	if s.Priority != nil {
 		a.noteSharedPriority(b.idx, &t)
 	}
 	// Mirror Add: a task born in the done lane is closed at birth, so bulk
-	// `add --stdin --lane done` doesn't leak the same closed:null zombie. A
+	// add into the done lane doesn't leak the same closed:null zombie. A
 	// per-task copy keeps each Closed pointer distinct.
 	if lane == a.Cfg.DoneLane {
 		c := b.now
@@ -350,9 +413,9 @@ func (a *App) composeAddTask(b *addBatch, i int, s *AddSpec, source string) (cor
 		// advances a series — so the rule would sit on a task that can never
 		// fire it, a series with no live occurrence and nothing to say so.
 		if lane == a.Cfg.DoneLane {
-			return core.Task{}, "", specf(core.Validationf("", "a task created in the %q lane is closed at birth, so a --repeat rule on it could never fire — create it open, or drop --repeat", lane))
+			return core.Task{}, "", specf(core.Validationf("", "a task created in the %[1]q lane is closed at birth, so a %[2]s rule on it could never fire — create it open, or drop %[2]s", lane, say.of("repeat")))
 		}
-		if err := a.bindRepeat("", &t, s.Repeat); err != nil { // no task exists yet to name
+		if err := a.bindRepeatAs(say, "", &t, s.Repeat); err != nil { // no task exists yet to name
 			return core.Task{}, "", specf(err)
 		}
 	}

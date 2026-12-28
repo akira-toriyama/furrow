@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -59,12 +60,44 @@ func TestOpenResolvesToplevelFromSubdir(t *testing.T) {
 	if gotTop != wantTop {
 		t.Errorf("Toplevel = %q, want %q", gotTop, wantTop)
 	}
-	rel, err := r.RelPath(sub)
+	if spec := r.DirSpec(); spec != ".furrow" {
+		t.Errorf("DirSpec = %q, want .furrow", spec)
+	}
+	top, err := Open(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rel != ".furrow" {
-		t.Errorf("RelPath = %q, want .furrow", rel)
+	if spec := top.DirSpec(); spec != "." {
+		t.Errorf("DirSpec at the toplevel = %q, want .", spec)
+	}
+}
+
+// DirSpec is the prefix of the paths git prints for the directory, however
+// the caller spelled it: a git with core.precomposeUnicode (the macOS default)
+// prints a name the disk holds decomposed (NFD) precomposed, and a spec
+// spelled as the caller's path prefixed none of them (t-re4r). Where git
+// prints names as the disk holds them, the two spellings are one.
+func TestDirSpecPrefixesThePathsGitPrints(t *testing.T) {
+	git := gittest.GitOrSkip(t)
+	dir := initRepo(t, git)
+	sub := filepath.Join(dir, "e\u0301", ".furrow") // é, decomposed
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sub, "meta.json"), []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Open(context.Background(), sub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := r.DirSpec()
+	changes, err := r.DirtyChanges(context.Background(), spec)
+	if err != nil || len(changes) != 1 {
+		t.Fatalf("DirtyChanges(%q) = %v, %v; want the one file", spec, changes, err)
+	}
+	if want := spec + "/meta.json"; changes[0].Path != want {
+		t.Errorf("git printed %q (% x) under DirSpec %q (% x)", changes[0].Path, changes[0].Path, spec, spec)
 	}
 }
 
@@ -198,7 +231,7 @@ func TestPushClassifiesNonFastForward(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = r.Push(context.Background())
+	err = r.Push(context.Background(), "main", r.Head(context.Background()), 0)
 	if err == nil {
 		t.Fatal("push from a behind clone must fail")
 	}
@@ -445,57 +478,119 @@ func TestRunGitForcesCLocale(t *testing.T) {
 	}
 }
 
-// A push blocked by a pre-push hook: the hook's block reason (multi-line, none
-// of it matching errorLine's error:/fatal:/! scan) must ride the error's
-// Details verbatim, while the message stays git's one-liner. Before this, the
-// reason died in runGit's buffer and the operator saw only pushed=false
-// (t-7kvj, measured on the projects board whose only gate is this hook).
-func TestPushCarriesHookStderrInDetails(t *testing.T) {
+// A push a pre-push hook refused says why in the hook's own words, which match
+// none of errorLine's error:/fatal:/! prefixes: all of them in the details, on
+// whichever stream the hook wrote, and the last three in the message. The
+// reason once died in runGit's buffer and the operator saw only pushed=false
+// (t-7kvj, measured on the projects board whose only gate is this hook). Then
+// the details had it and the message was git's "failed to push some refs", and
+// a hook that wrote to stdout was heard nowhere (t-hqp5).
+func TestPushSaysWhyAHookRefused(t *testing.T) {
 	git := gittest.GitOrSkip(t)
-	origin := t.TempDir()
-	gittest.RunGit(t, git, origin, "init", "-q", "--bare", "-b", "main")
+	for name, tc := range map[string]struct {
+		hook string
+		want string // the message after "git push: "; "" for git's own closing line
+		all  []string
+	}{
+		"on stderr": {
+			hook: "{ echo 'error  epic-required: t-xxxxx is filed under no epic'; echo; echo 'pre-push: projects lint found errors'; echo 'escape hatch: git push --no-verify'; } >&2",
+			want: "error  epic-required: t-xxxxx is filed under no epic; pre-push: projects lint found errors; escape hatch: git push --no-verify",
+		},
+		"on stdout, at length": {
+			hook: "for n in 1 2 3 4 5; do echo \"epic-required: t-$n\"; done",
+			want: "… (2 more before these); epic-required: t-3; epic-required: t-4; epic-required: t-5",
+			all:  []string{"epic-required: t-1\nepic-required: t-2\n"},
+		},
+		"on both, in the order written": {
+			hook: "echo 'checked 3 shards'; echo 'lint: 1 error' >&2; echo 'bypass: git push --no-verify'",
+			want: "checked 3 shards; lint: 1 error; bypass: git push --no-verify",
+		},
+		// Its child's "fatal:" was the whole message: the first such line.
+		"after a git of its own failed": {
+			hook: "echo 'fatal: Not a valid commit name 0123' >&2; echo 'non-fast-forward push: pull first' >&2",
+			want: "fatal: Not a valid commit name 0123; non-fast-forward push: pull first",
+		},
+		"without a word": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, origin := pushClone(t, git)
+			if err := os.WriteFile(filepath.Join(dir, ".git", "hooks", "pre-push"), []byte("#!/bin/sh\n"+tc.hook+"\nexit 1\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			r, err := Open(context.Background(), dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pushErr := r.Push(context.Background(), "main", r.Head(context.Background()), 0)
+			var fe *core.Error
+			if !errors.As(pushErr, &fe) || fe.Kind != core.KindGitFailed || fe.Retryable {
+				t.Fatalf("push = %v, want kind git-failed, not retryable", pushErr)
+			}
+			closing := "error: failed to push some refs to '" + origin + "'"
+			want := tc.want
+			if want == "" {
+				want = closing
+			}
+			if fe.Msg != "git push: "+want {
+				t.Errorf("message = %q\nwant      %q", fe.Msg, "git push: "+want)
+			}
+			m, _ := fe.Details.(map[string]any)
+			said, _ := m["stderr"].(string)
+			if m["command"] != CommandPush || !strings.HasSuffix(said, closing) {
+				t.Errorf("details = %#v; want the command and all that the push printed, down to git's closing line", fe.Details)
+			}
+			for _, part := range append(tc.all, strings.Split(strings.TrimPrefix(tc.want, "… (2 more before these); "), "; ")...) {
+				if !strings.Contains(said, part) {
+					t.Errorf("details.stderr lacks %q:\n%s", part, said)
+				}
+			}
+		})
+	}
+}
 
+// A git that died before the push began says why in its "fatal:" line and puts
+// advice after it, so the end of what it printed is no reason. A push with
+// no closing line keeps errorLine's pick.
+func TestPushWordsOfAGitThatDiedBeforeThePush(t *testing.T) {
+	for said, want := range map[string]string{
+		"fatal: unable to access 'https://x/': Could not resolve host: x\n":                                          "fatal: unable to access 'https://x/': Could not resolve host: x",
+		"git@x: Permission denied (publickey).\nfatal: Could not read from remote repository.\n\nPlease make sure\n": "fatal: Could not read from remote repository.",
+		"lint: 1 error\n" + pushClosing + "'x'\n":                                                                    "lint: 1 error",
+		pushClosing + "'x'\n": pushClosing + "'x'",
+	} {
+		if got := pushWords(said, errors.New("exit status 1")); got != want {
+			t.Errorf("pushWords(%q) = %q, want %q", said, got, want)
+		}
+	}
+}
+
+// A commit a hook of the repository refused says why as a push does. git sends
+// a commit hook's stdout to stderr, and the message was the first line of
+// that: what the hook set out to check.
+func TestCommitSaysWhyAHookRefused(t *testing.T) {
+	git := gittest.GitOrSkip(t)
 	dir := initRepo(t, git)
-	gittest.RunGit(t, git, dir, "remote", "add", "origin", origin)
-	gittest.RunGit(t, git, dir, "push", "-q", "-u", "origin", "main")
-
-	hook := filepath.Join(dir, ".git", "hooks", "pre-push")
-	script := "#!/bin/sh\n" +
-		"echo 'error  epic-required: t-xxxxx is filed under no epic' >&2\n" +
-		"echo 'pre-push: projects lint found errors' >&2\n" +
-		"echo 'escape hatch: git push --no-verify' >&2\n" +
-		"exit 1\n"
-	if err := os.WriteFile(hook, []byte(script), 0o755); err != nil {
+	hook := "#!/bin/sh\necho 'hook: checking...'\necho\necho 'bad message: needs ticket id'\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(dir, ".git", "hooks", "commit-msg"), []byte(hook), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// Something to push, or git skips the hook entirely.
-	if err := os.WriteFile(filepath.Join(dir, "b.txt"), []byte("b\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "README"), []byte("changed\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	gittest.RunGit(t, git, dir, "add", "-A")
-	gittest.RunGit(t, git, dir, "commit", "-q", "-m", "blocked")
-
 	r, err := Open(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	pushErr := r.Push(context.Background())
-	var fe *core.Error
-	if !errors.As(pushErr, &fe) || fe.Kind != core.KindGitFailed {
-		t.Fatalf("push = %v, want kind git-failed", pushErr)
+	fe := core.AsError(r.Commit(context.Background(), "no ticket", "README"))
+	if fe == nil || fe.Kind != core.KindGitFailed || fe.Retryable {
+		t.Fatalf("commit = %+v, want kind git-failed, not retryable", fe)
 	}
-	if strings.Contains(fe.Msg, "\n") {
-		t.Errorf("message must stay one line, got %q", fe.Msg)
+	if want := "git commit: hook: checking...; bad message: needs ticket id"; fe.Msg != want {
+		t.Errorf("message = %q\nwant      %q", fe.Msg, want)
 	}
-	m, ok := fe.Details.(map[string]any)
-	if !ok {
-		t.Fatalf("details = %#v, want a map carrying stderr", fe.Details)
-	}
-	stderr, _ := m["stderr"].(string)
-	for _, want := range []string{"epic-required", "projects lint found errors", "--no-verify"} {
-		if !strings.Contains(stderr, want) {
-			t.Errorf("details.stderr %q should carry the hook line %q", stderr, want)
-		}
+	m, _ := fe.Details.(map[string]any)
+	if m["command"] != CommandCommit || m["stderr"] != "hook: checking...\n\nbad message: needs ticket id" {
+		t.Errorf("details = %#v; want the command and all the hook printed", fe.Details)
 	}
 }
 
@@ -524,6 +619,11 @@ func TestClassifyPushWordings(t *testing.T) {
 		{" ! [remote rejected] main -> main (refusing to allow an OAuth App to create or update workflow `.github/workflows/ci.yml` without `workflow` scope)", pushRefused},
 		{" ! [remote rejected] main -> main (branch is currently checked out)", pushRefused},
 		{" ! [remote rejected] main -> main (deny updating a hidden ref)", pushRefused},
+
+		// Nobody won a race here, and no re-run stores the pack.
+		{"error: remote unpack failed: unable to create temporary object directory\n ! [remote rejected] main -> main (unpacker error)", pushUnstored},
+		{" ! [remote rejected] main -> main (unpacker error)\n ! [remote rejected] dev -> dev (unpacker error)", pushUnstored},
+		{" ! [rejected]        main -> main (unpacker error)", pushRaced},
 
 		// Two refs in one push: the one that raced can still go through.
 		{" ! [remote rejected] main -> main (hook declined)\n ! [rejected]        dev -> dev (fetch first)", pushRaced},
@@ -565,18 +665,55 @@ func TestPushQuotesTheRemoteThatRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pushErr := r.Push(context.Background())
+	head := r.Head(context.Background())
+	pushErr := r.Push(context.Background(), "main", head, 0)
 	fe := core.AsError(pushErr)
 	if !errors.Is(pushErr, ErrRemoteRefused) || errors.Is(pushErr, ErrNonFastForward) || fe == nil || fe.Kind != core.KindGitFailed || fe.Retryable {
 		t.Fatalf("push = %+v; want ErrRemoteRefused around a git-failed that is not retryable", pushErr)
 	}
-	const want = "git push: ! [remote rejected] main -> main (pre-receive hook declined); the remote said: " +
+	// git names what it was given to send: the commit, and not the branch.
+	want := "git push: ! [remote rejected] " + head + " -> main (pre-receive hook declined); the remote said: " +
 		"error: the board has lint errors; epic-required: t-1; epic-required: t-2; … (2 more in details.stderr)"
 	if fe.Msg != want {
 		t.Errorf("message = %q\nwant      %q", fe.Msg, want)
 	}
 	if m, _ := fe.Details.(map[string]any); !strings.Contains(fmt.Sprint(m["stderr"]), "ask the owner") {
 		t.Errorf("details = %v; want all the remote said", fe.Details)
+	}
+}
+
+// A remote that cannot store what it is sent refuses every ref with git's
+// "unpacker error". No co-writer is behind that, so it is neither the race it
+// was read as nor a rule of the remote's, and the message has git's own line
+// on why the unpacking failed.
+func TestPushSaysTheRemoteCouldNotStoreIt(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a directory this user may not write")
+	}
+	git := gittest.GitOrSkip(t)
+	dir, origin := pushClone(t, git)
+	objects := filepath.Join(origin, "objects")
+	if err := os.Chmod(objects, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(objects, 0o755) })
+
+	r, err := Open(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := r.Head(context.Background())
+	pushErr := r.Push(context.Background(), "main", head, 0)
+	fe := core.AsError(pushErr)
+	if !errors.Is(pushErr, ErrRemoteUnpack) || errors.Is(pushErr, ErrNonFastForward) || errors.Is(pushErr, ErrRemoteRefused) ||
+		fe == nil || fe.Kind != core.KindGitFailed || fe.Retryable {
+		t.Fatalf("push = %+v; want ErrRemoteUnpack around a git-failed that is not retryable", pushErr)
+	}
+	if want := "git push: ! [remote rejected] " + head + " -> main (unpacker error); error: remote unpack failed: "; !strings.HasPrefix(fe.Msg, want) {
+		t.Errorf("message = %q\nwant it to begin %q", fe.Msg, want)
+	}
+	if m, _ := fe.Details.(map[string]any); m["command"] != CommandPush || !strings.Contains(fmt.Sprint(m["stderr"]), "unpacker error") {
+		t.Errorf("details = %v; want all that the push printed", fe.Details)
 	}
 }
 
@@ -603,7 +740,7 @@ func TestPushTargetFetched(t *testing.T) {
 	}
 	fetch := func() {
 		t.Helper()
-		if err := r.Fetch(context.Background()); err != nil {
+		if err := r.Fetch(context.Background(), "", 0); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -695,6 +832,160 @@ func TestCommitClassifiesIndexLockAsTransient(t *testing.T) {
 	if err := r.Commit(context.Background(), "unlocked", "x.txt"); err != nil {
 		t.Fatalf("Commit after the lock cleared: %v", err)
 	}
+}
+
+// "File exists" is the one reason for a missing lock that waiting can end. The
+// stderrs are git 2.54's, but for the last two paths.
+func TestOnlyAHeldLockIsATransientRace(t *testing.T) {
+	const another = "\n\nAnother git process seems to be running in this repository, or the lock file may be stale\n"
+	for stderr, want := range map[string]bool{
+		"fatal: Unable to create '/b/.git/index.lock': File exists." + another:                                                                true,
+		"error: Unable to create '/b/.git/index.lock': File exists." + another + "error: could not write index\nfatal: Cannot autostash\n":    true,
+		"error: cannot lock ref 'refs/remotes/origin/main': is at 1111111 but expected 2222222\n":                                             true,
+		"error: cannot lock ref 'refs/remotes/origin/main': Unable to create '/b/.git/refs/remotes/origin/main.lock': File exists." + another: true,
+
+		"fatal: Unable to create '/b/.git/index.lock': No space left on device\n":                                                          false,
+		"fatal: Unable to create '/b/.git/index.lock': Permission denied\n":                                                                false,
+		"fatal: Unable to create '/b/.git/index.lock': Read-only file system\n":                                                            false,
+		"error: Unable to create '/b/.git/index.lock': Permission denied\nerror: could not write index\nfatal: Cannot autostash\n":         false,
+		"error: cannot lock ref 'refs/remotes/origin/main': Unable to create '/b/.git/refs/remotes/origin/main.lock': Permission denied\n": false,
+		"fatal: cannot lock ref 'HEAD': Unable to create '/b/.git/refs/heads/main.lock': No space left on device\n":                        false,
+
+		"fatal: Unable to create '/b/x.lock': y/.git/index.lock': File exists." + another:      true,
+		"fatal: Unable to create '/b/x.lock': File exists/.git/index.lock': Permission denied": false,
+	} {
+		if got := isTransientRace(stderr); got != want {
+			t.Errorf("isTransientRace(%q) = %v, want %v", stderr, got, want)
+		}
+	}
+}
+
+// A board's first sync may send more paths than one command line holds. git did
+// not start, and sync said "git add: (no output)" (t-pfkj).
+func TestCommitTakesMorePathsThanACommandLine(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the long names below are longer than a path may be there")
+	}
+	git := gittest.GitOrSkip(t)
+	ctx := context.Background()
+	dir := initRepo(t, git)
+	r, err := Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	long := strings.Repeat("d", 230)
+	under := filepath.Join(long, long, long)
+	if err := os.MkdirAll(filepath.Join(dir, under), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	paths := make([]string, 3200) // of 700 bytes each: 2.2 MB
+	for i := range paths {
+		paths[i] = filepath.ToSlash(filepath.Join(under, fmt.Sprintf("%04d", i)))
+		if err := os.WriteFile(filepath.Join(dir, paths[i]), []byte("x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := exec.Command(git, append([]string{"version", "--"}, paths...)...).Run(); err == nil { //nolint:gosec // the resolved git
+		t.Skip("a command line holds them all on this system")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "README"), []byte("not asked for\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := r.Commit(ctx, "all of them", paths...); err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	if got := strings.Count(gittest.RunGit(t, git, dir, "show", "--format=", "--name-only", "HEAD"), "\n"); got != len(paths) {
+		t.Errorf("the commit has %d files, want %d", got, len(paths))
+	}
+	if err := r.Commit(ctx, "again", paths...); !errors.Is(err, ErrNothingToCommit) {
+		t.Errorf("Commit of the same paths again = %v, want ErrNothingToCommit", err)
+	}
+	if err := os.Remove(filepath.Join(dir, paths[0])); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Commit(ctx, "one gone", paths...); err != nil {
+		t.Errorf("Commit with one file gone: %v", err)
+	}
+	if got := gittest.RunGit(t, git, dir, "status", "--porcelain"); got != " M README\n" {
+		t.Errorf("status = %q; want only the file nobody asked for", got)
+	}
+}
+
+// git gives some reasons on stdout, and none at all when it does not start. The
+// message was "(no output)" for both (t-pfkj).
+func TestAFailureWithoutStderrStillHasItsReason(t *testing.T) {
+	git := gittest.GitOrSkip(t)
+	ctx := context.Background()
+	open := func(t *testing.T) (*Repo, string) {
+		t.Helper()
+		dir := initRepo(t, git)
+		r, err := Open(ctx, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r, dir
+	}
+	write := func(t *testing.T, dir, name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	says := func(t *testing.T, err error, want string) {
+		t.Helper()
+		fe := core.AsError(err)
+		if fe == nil || fe.Kind != core.KindGitFailed || !strings.HasPrefix(fe.Msg, want) {
+			t.Errorf("err = %v; want git-failed that begins %q", err, want)
+		}
+	}
+
+	t.Run("commit", func(t *testing.T) {
+		r, dir := open(t)
+		// A repository inside this one, with a change of its own: the path differs
+		// from HEAD, and there is nothing of it to commit here.
+		sub := filepath.Join(dir, "sub")
+		if err := os.Rename(initRepo(t, git), sub); err != nil {
+			t.Fatal(err)
+		}
+		gittest.RunGit(t, git, dir, "-c", "advice.addEmbeddedRepo=false", "add", "sub")
+		gittest.RunGit(t, git, dir, "commit", "-qm", "sub")
+		write(t, sub, "README", "dirty\n")
+		says(t, r.Commit(ctx, "m", "sub"), "git commit: no changes added to commit")
+	})
+	t.Run("rebase --continue", func(t *testing.T) {
+		r, dir := open(t)
+		write(t, dir, "other", "x\n")
+		gittest.RunGit(t, git, dir, "add", "-A")
+		gittest.RunGit(t, git, dir, "commit", "-qm", "other")
+		gittest.RunGit(t, git, dir, "branch", "up")
+		write(t, dir, "README", "ours\n")
+		gittest.RunGit(t, git, dir, "commit", "-qam", "ours")
+		gittest.RunGit(t, git, dir, "checkout", "-q", "up")
+		write(t, dir, "README", "theirs\n")
+		gittest.RunGit(t, git, dir, "commit", "-qam", "theirs")
+		gittest.RunGit(t, git, dir, "checkout", "-q", "main")
+		rebase := exec.Command(git, "rebase", "-q", "up")
+		rebase.Dir = dir
+		if out, err := rebase.CombinedOutput(); err == nil {
+			t.Fatalf("the rebase must stop on its conflict:\n%s", out)
+		}
+		write(t, dir, "README", "both\n")
+		if err := r.Stage(ctx, "README"); err != nil {
+			t.Fatal(err)
+		}
+		write(t, dir, "other", "unstaged\n")
+		says(t, r.ContinueRebase(ctx, nil), "git rebase --continue: You must edit all merge conflicts and then mark them as resolved using git add")
+	})
+	t.Run("git does not start", func(t *testing.T) {
+		r, dir := open(t)
+		write(t, dir, "README", "changed\n")
+		r.git = filepath.Join(dir, "no-such-git")
+		says(t, r.Commit(ctx, "m", "README"), "git add: fork/exec "+r.git+": ")
+		if _, detached, err := r.Branch(ctx); err == nil || detached {
+			t.Errorf("Branch = detached %v, %v; want the failure, not a detached HEAD", detached, err)
+		}
+	})
 }
 
 // A commit that finds its pathspecs already committed (a co-writer in the same
@@ -881,4 +1172,137 @@ func TestCommitNamesNamesACommitAlikeAcrossARebase(t *testing.T) {
 	if left, err := r.CommitNames(context.Background(), "@{u}", "HEAD"); err != nil || len(left) != 0 {
 		t.Errorf("after the push, CommitNames(HEAD) = %q, %v; want none", left, err)
 	}
+}
+
+// WorktreeTree is how a caller reads writes no commit holds, and it runs
+// inside a sync that promised to write nothing: the tree must hold what the
+// working tree does under the pathspec — an edit, a removal, an untracked file
+// — and leave the index and the working tree as they were.
+func TestWorktreeTreeHoldsTheWorkingTreeAndLeavesTheIndexAlone(t *testing.T) {
+	t.Parallel()
+	git := gittest.GitOrSkip(t)
+	dir := initRepo(t, git)
+	write := func(rel, content string) {
+		t.Helper()
+		p := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("board/kept.json", "kept\n")
+	write("board/edited.json", "old\n")
+	write("board/removed.json", "gone\n")
+	write("elsewhere.txt", "old\n")
+	gittest.RunGit(t, git, dir, "add", "-A")
+	gittest.RunGit(t, git, dir, "commit", "-qm", "base")
+	write("board/edited.json", "new\n")
+	write("board/added.json", "added\n")
+	write("elsewhere.txt", "new\n")
+	if err := os.Remove(filepath.Join(dir, "board", "removed.json")); err != nil {
+		t.Fatal(err)
+	}
+	status := gittest.RunGit(t, git, dir, "status", "--porcelain")
+
+	ctx := context.Background()
+	r, err := Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree := r.WorktreeTree(ctx, "board")
+	if tree == "" {
+		t.Fatal("WorktreeTree = \"\"; want a tree")
+	}
+	for path, want := range map[string]string{
+		"board/kept.json": "kept\n", "board/edited.json": "new\n", "board/added.json": "added\n",
+		"board/removed.json": "", "elsewhere.txt": "old\n", // outside the pathspec: as the index has it
+	} {
+		if got := string(r.FileAt(ctx, tree, path)); got != want {
+			t.Errorf("%s in the tree = %q, want %q", path, got, want)
+		}
+	}
+	if after := gittest.RunGit(t, git, dir, "status", "--porcelain"); after != status {
+		t.Errorf("status after WorktreeTree:\n%s\nwas:\n%s", after, status)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, ".git", "furrow-index-*")); len(left) > 0 {
+		t.Errorf("the scratch index was left behind: %v", left)
+	}
+}
+
+// git prints the files it refused to overwrite on the lines after the one
+// that says so, each behind a tab, and names the step that met them.
+func TestUntrackedUnder(t *testing.T) {
+	t.Parallel()
+	const checkout = "error: The following untracked working tree files would be overwritten by checkout:\n" +
+		"\tN2.md\n\tNOTES one.md\nPlease move or remove them before you switch branches.\nAborting\nerror: could not detach HEAD\n"
+	if got, want := untrackedUnder(checkout, "checkout"), []string{"N2.md", "NOTES one.md"}; !slices.Equal(got, want) {
+		t.Errorf("untrackedUnder(checkout) = %q, want %q", got, want)
+	}
+	const merge = "error: The following untracked working tree files would be overwritten by merge:\n\tN3.md\n" +
+		"Please move or remove them before you merge.\nAborting\nhint: Could not execute the todo command\n"
+	if got, want := untrackedUnder(merge, "merge"), []string{"N3.md"}; !slices.Equal(got, want) {
+		t.Errorf("untrackedUnder(merge) = %q, want %q", got, want)
+	}
+	if got := untrackedUnder(checkout, "reset"); got != nil {
+		t.Errorf("untrackedUnder(a checkout's refusal, reset) = %q, want none", got)
+	}
+	if got := untrackedUnder("fatal: invalid upstream '@{u}'\n", "checkout"); got != nil {
+		t.Errorf("untrackedUnder(another failure) = %q, want none", got)
+	}
+	const both = checkout + "error: Updating the following directories would lose untracked files in them:\n\tdrafts\n\nAborting\n"
+	if got, want := untrackedDirs(both), []string{"drafts"}; !slices.Equal(got, want) {
+		t.Errorf("untrackedDirs = %q, want %q", got, want)
+	}
+	if got := untrackedDirs(checkout); got != nil {
+		t.Errorf("untrackedDirs(files only) = %q, want none", got)
+	}
+}
+
+// PushSplit is what makes a refused push final (sync-push-rejected with
+// `retryable` false), so it answers only for a branch that is sure to push
+// elsewhere: each of git's three ways to send a push to another place, and
+// "no" for the clone that pushes where it pulls from.
+func TestPushSplit(t *testing.T) {
+	git := gittest.GitOrSkip(t)
+	origin, elsewhere := t.TempDir(), t.TempDir()
+	for _, bare := range []string{origin, elsewhere} {
+		gittest.RunGit(t, git, bare, "init", "-q", "--bare", "-b", "main")
+	}
+	dir := initRepo(t, git)
+	gittest.RunGit(t, git, dir, "remote", "add", "origin", origin)
+	gittest.RunGit(t, git, dir, "push", "-q", "-u", "origin", "main")
+	ctx := context.Background()
+	r, err := Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expect := func(when string, want PushSplit, wantOK bool) {
+		t.Helper()
+		if got, ok := r.PushSplit(ctx, "main"); ok != wantOK || got != want {
+			t.Errorf("%s: PushSplit = %+v, %v; want %+v, %v", when, got, ok, want, wantOK)
+		}
+	}
+	expect("a clone that pushes where it pulls from", PushSplit{}, false)
+
+	gittest.RunGit(t, git, dir, "remote", "set-url", "--push", "origin", elsewhere)
+	expect("a push URL", PushSplit{Remote: "origin", From: origin, Ref: "main", PushRemote: "origin", To: elsewhere, PushRef: "main"}, true)
+	gittest.RunGit(t, git, dir, "remote", "set-url", "--push", "origin", origin)
+	expect("a push URL that is the fetch URL", PushSplit{}, false)
+	gittest.RunGit(t, git, dir, "config", "--unset", "remote.origin.pushurl")
+
+	gittest.RunGit(t, git, dir, "remote", "add", "fork", elsewhere)
+	gittest.RunGit(t, git, dir, "config", "branch.main.pushRemote", "fork")
+	// git resolves no single destination under push.default=simple, and
+	// pushes the branch to the other remote all the same.
+	expect("a pushRemote", PushSplit{Remote: "origin", From: origin, Ref: "main", PushRemote: "fork", To: elsewhere}, true)
+	gittest.RunGit(t, git, dir, "config", "--unset", "branch.main.pushRemote")
+
+	gittest.RunGit(t, git, dir, "config", "remote.origin.push", "refs/heads/main:refs/heads/other")
+	expect("a push refspec", PushSplit{Remote: "origin", From: origin, Ref: "main", PushRemote: "origin", To: origin, PushRef: "other"}, true)
+	gittest.RunGit(t, git, dir, "config", "--unset", "remote.origin.push")
+
+	gittest.RunGit(t, git, dir, "branch", "--unset-upstream")
+	expect("a branch with no upstream", PushSplit{}, false)
 }

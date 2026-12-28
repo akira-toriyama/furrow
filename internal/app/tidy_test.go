@@ -17,7 +17,7 @@ import (
 // plantExtra rewrites a shard on disk with an extra top-level key, so the next
 // Load parks it — the only honest way into the passthrough (nothing in furrow
 // can invent an unknown key).
-func plantExtra(t *testing.T, dir, rel, key, val string) {
+func plantExtra(t *testing.T, dir, rel, key string, val any) {
 	t.Helper()
 	p := filepath.Join(dir, rel)
 	b, err := os.ReadFile(p)
@@ -479,26 +479,19 @@ func TestTidySavesTheArchiveIndexOnlyForTaskKeys(t *testing.T) {
 	}
 }
 
-// A v12-shaped shard's keys are parked like unknown ones, and the sweep
-// listed and pruned them: `status` gone, the task's lane with it, for good
-// (lint's advice led there). On a board holding such a shard the unknown-key
-// class is refused, the preview as the apply, with the command that converts
-// the shard; nothing is written, the other class still runs, and after the
-// upgrade the sweep prunes what really is unknown.
-func TestTidyUnknownKeysRefusesABoardWithV12ShapedShards(t *testing.T) {
+// --unknown-keys refuses a board that still holds v13-shaped shards, in either
+// store, and changes nothing: pruning a v13 key would leave the upgrade nothing
+// to convert or count. --done-deps alone runs. After the upgrade the prune
+// takes the unknown key and nothing else.
+func TestTidyUnknownKeysRefusesABoardWithV13ShapedShards(t *testing.T) {
 	a := newFSApp(t)
-	archived, _ := archivedBoard(t, a)
-	late, err := a.Add("made on a clone before it pulled the upgrade", AddOpts{Lane: "ready"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	other, err := a.Add("carries a key from somewhere else", AddOpts{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	v12Task(t, a.Dir, "", late.ID)
-	v12Task(t, a.Dir, "archive/", archived)
-	plantExtra(t, a.Dir, core.TaskPath(other.ID), "parent", "t-gone")
+	task, archived := archivedBoard(t, a)
+	late := mustEpic(t, a, "made on a clone before it pulled the upgrade", EpicAddOpts{})
+	other := mustAdd(t, a, "carries a key from somewhere else", AddOpts{}).ID
+	plantV13Epic(t, a.Dir, core.EpicPath(late), true, false, true)
+	plantExtra(t, a.Dir, "archive/"+core.EpicPath(archived), "pinned", false)
+	plantClaim(t, a.Dir, "archive/"+core.TaskPath(task))
+	plantExtra(t, a.Dir, core.TaskPath(other), "parent", "t-gone")
 	before := storeFiles(t, a.Dir)
 
 	for _, o := range []TidyOpts{
@@ -512,7 +505,7 @@ func TestTidyUnknownKeysRefusesABoardWithV12ShapedShards(t *testing.T) {
 		if rep != nil || fe == nil || fe.Kind != core.KindSchemaUpgradeRequired || fe.Code != core.CodeValidation {
 			t.Fatalf("Tidy(%+v) = %+v, %v; want schema-upgrade-required at exit 2", o, rep, err)
 		}
-		for _, want := range []string{"2 shard(s)", "tasks/" + late.ID + ".json", "1 more", "`furrow upgrade --yes`", "nothing was changed"} {
+		for _, want := range []string{"3 shard(s)", "epics/" + late + ".json", "2 more", "`furrow upgrade --yes`", "nothing was changed"} {
 			if !strings.Contains(fe.Msg, want) {
 				t.Errorf("Tidy(%+v): the refusal must say %q, got %q", o, want, fe.Msg)
 			}
@@ -533,11 +526,8 @@ func TestTidyUnknownKeysRefusesABoardWithV12ShapedShards(t *testing.T) {
 	if err != nil || !rep.Applied {
 		t.Fatalf("tidy after the upgrade = %+v (%v)", rep, err)
 	}
-	want := []TidyUnknownKeys{{ID: other.ID, File: "tasks/" + other.ID + ".json", Keys: []string{"parent"}}}
+	want := []TidyUnknownKeys{{ID: other, File: "tasks/" + other + ".json", Keys: []string{"parent"}}}
 	if !reflect.DeepEqual(rep.UnknownKeys, want) {
 		t.Errorf("pruned = %+v, want %+v", rep.UnknownKeys, want)
-	}
-	if got, _, err := a.Get(late.ID); err != nil || got.Lane != "ready" {
-		t.Errorf("the converted task must keep its lane across the prune: %+v (%v)", got, err)
 	}
 }

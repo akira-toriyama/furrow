@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
@@ -67,14 +68,17 @@ type TidyUnknownKeys struct {
 }
 
 // TidyReport is what `furrow tidy` emits — preview and apply share the shape,
-// upgrade-style: Pending says the selected classes found something this run
-// did not prune (re-run with --yes), Applied that --yes made it real. Both
-// false is a board with nothing to tidy.
+// upgrade-style: DryRun says the run had no --yes, Pending that the selected
+// classes found something this run did not prune (re-run with --yes), Applied
+// that --yes made it real. Pending and Applied both false is a board with
+// nothing to tidy. Both lists are always there, [] when the class found nothing
+// or was not selected.
 type TidyReport struct {
+	DryRun      bool              `json:"dry_run"`
 	Applied     bool              `json:"applied"`
 	Pending     bool              `json:"pending"`
-	DoneDeps    []TidyDoneDep     `json:"done_deps,omitempty"`
-	UnknownKeys []TidyUnknownKeys `json:"unknown_keys,omitempty"`
+	DoneDeps    []TidyDoneDep     `json:"done_deps"`
+	UnknownKeys []TidyUnknownKeys `json:"unknown_keys"`
 }
 
 // Tidy computes (and with o.Apply, performs) the selected prunes. The apply is
@@ -86,7 +90,7 @@ func (a *App) Tidy(o TidyOpts) (*TidyReport, error) {
 		return nil, err
 	}
 
-	rep := &TidyReport{}
+	rep := &TidyReport{DryRun: !o.Apply, DoneDeps: []TidyDoneDep{}, UnknownKeys: []TidyUnknownKeys{}}
 	doneIDs := a.doneSet(idx)
 
 	if o.DoneDeps {
@@ -115,32 +119,53 @@ func (a *App) Tidy(o TidyOpts) (*TidyReport, error) {
 		if err := refuseOutdatedShards(stores); err != nil {
 			return nil, err
 		}
+		if err := refuseEpicIDs(stores); err != nil {
+			return nil, err
+		}
 		for _, s := range stores {
 			rep.UnknownKeys = append(rep.UnknownKeys, s.rows...)
 		}
 	}
 
 	rep.Pending = len(rep.DoneDeps) > 0 || len(rep.UnknownKeys) > 0
-	if !o.Apply || !rep.Pending {
+	if !rep.Pending {
 		return rep, nil
 	}
+	if len(stores) > 0 && len(rep.DoneDeps) > 0 {
+		stores[0].reindex = true // the hot store's one index save lands the dep prune
+	}
 
-	// A refusal has to be total (raiseMoveRefusals' rule). The hot store is written
-	// first, so its own refusals fire before a byte lands; another store's —
-	// its write gate, and Save's duplicate-id check when its index is rewritten
-	// — are raised HERE, or one would fail the run after the hot prune landed.
+	// A refusal has to be total (raiseMoveRefusals' rule), and the preview's as
+	// well: every one the writes below would raise is raised HERE — the worktree
+	// copy's, each written store's gate, and Save's duplicate-id check where the
+	// index is rewritten — or archive/'s would fail the run after the hot prune
+	// landed.
+	if len(stores) == 0 { // --done-deps alone
+		if err := a.refuseUnwritable(idx, nil, nil); err != nil {
+			return nil, err
+		}
+	} else if err := a.refuseInCopy("write"); err != nil {
+		return nil, err
+	}
 	for _, s := range stores {
-		if s.store == a.Store || len(s.rows) == 0 {
+		if len(s.rows) == 0 && !s.reindex {
 			continue
 		}
 		if err := s.store.Writable(); err != nil {
 			return nil, err
 		}
-		if s.reindex {
-			if err := core.CheckUniqueIDs(s.idx); err != nil {
-				return nil, err
-			}
+		if !s.reindex {
+			continue
 		}
+		if err := core.CheckUniqueIDs(s.idx); err != nil {
+			if s.dir != "" {
+				err = inArchiveStore(err)
+			}
+			return nil, err
+		}
+	}
+	if !o.Apply {
+		return rep, nil
 	}
 
 	// Apply. One pass over the in-memory records, then each store's own write
@@ -162,13 +187,10 @@ func (a *App) Tidy(o TidyOpts) (*TidyReport, error) {
 			t.Deps = kept
 		}
 	}
-	switch {
-	case len(stores) == 0: // --done-deps alone
+	if len(stores) == 0 { // --done-deps alone
 		if err := a.saveIndex(idx); err != nil {
 			return nil, err
 		}
-	case len(rep.DoneDeps) > 0:
-		stores[0].reindex = true // the hot store's one index save lands the dep prune
 	}
 	for _, s := range stores {
 		if err := s.pruneUnknownKeys(); err != nil {
@@ -182,20 +204,20 @@ func (a *App) Tidy(o TidyOpts) (*TidyReport, error) {
 // refuseOutdatedShards stops the unknown-key sweep, preview and apply alike,
 // on a board that holds a shard in the previous layout's shape (lint's
 // shard-outdated). The sweep cannot tell that shard's keys from unknown ones
-// — they are parked the same way — and pruning them deletes the task's lane
-// and `follows` with nothing left to convert them from. Refusing the whole
+// — they are parked the same way — and pruning them deletes what they hold
+// with nothing left to convert it from. Refusing the whole
 // class rather than skipping those records keeps the preview and the apply
 // one answer, with the command that clears it.
 func refuseOutdatedShards(stores []*tidyStore) error {
 	var files []string
 	for _, s := range stores {
 		for i := range s.idx.Tasks {
-			if len(s.idx.Tasks[i].V12Keys()) > 0 {
+			if len(s.idx.Tasks[i].V13Keys()) > 0 {
 				files = append(files, s.dir+core.TaskPath(s.idx.Tasks[i].ID))
 			}
 		}
 		for i := range s.epics {
-			if len(s.epics[i].V12Keys()) > 0 {
+			if len(s.epics[i].V13Keys()) > 0 {
 				files = append(files, s.dir+core.EpicPath(s.epics[i].ID))
 			}
 		}
@@ -207,8 +229,26 @@ func refuseOutdatedShards(stores []*tidyStore) error {
 	if len(files) > 1 {
 		named = fmt.Sprintf("%s and %d more", files[0], len(files)-1)
 	}
-	return core.UpgradeUnfinished(fmt.Sprintf("%d shard(s) are still in an older layout's shape (%s): their `status`, `anchor`, `reviewed` and `body` keys are that layout's own, not unknown keys, and pruning them would delete each task's lane for good — nothing was changed; run `furrow upgrade --yes` to convert them, then tidy again",
+	return core.UpgradeUnfinished(fmt.Sprintf("%d shard(s) are still in an older schema's shape (%s): the keys they carry from that schema are not unknown keys, and pruning them would delete what they hold for good — nothing was changed; run `furrow upgrade --yes` to convert them, then tidy again",
 		len(files), named))
+}
+
+// refuseEpicIDs stops the unknown-key sweep, preview and apply alike, on a
+// store that has an epic to prune and an epic id that every write of an epic
+// to it refuses (epicIDs) — the epics' half of the tasks' CheckUniqueIDs
+// above. A hand copy that kept its id is one: the prune writes each epic under
+// its id, so the copy went over the epic it was copied from at exit 0
+// (t-ayx8), and the preview had named that epic's file for the copy's keys.
+func refuseEpicIDs(stores []*tidyStore) error {
+	for _, s := range stores {
+		if !slices.ContainsFunc(s.epics, func(e core.Epic) bool { return len(e.ExtraKeys()) > 0 }) {
+			continue
+		}
+		if err := epicIDs(s.store, s.dir != ""); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // tidyStore is one store of the board as the unknown-key sweep reads it: its
@@ -248,7 +288,7 @@ func (a *App) tidyStores(idx *core.Index) ([]*tidyStore, error) {
 	}
 	archived, err := loadTidyStore(arc, arcIdx, "archive/", "archive", arc.Save, arc.SaveEpic)
 	if err != nil {
-		return nil, err
+		return nil, inArchive(err)
 	}
 	return []*tidyStore{hot, archived}, nil
 }

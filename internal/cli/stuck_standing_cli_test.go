@@ -7,20 +7,18 @@ import (
 	"testing"
 )
 
-// Two epics `next` reads (one active, one pinned) of the same shape — one open
-// member, none actionable — differing in the standing declaration. Every read
-// that says "stuck" must agree with revisit about both: the plain epic is stuck
-// everywhere, the standing one nowhere.
+// Two epics of the same shape, one open member and none actionable: one in the
+// active lane, one in the standing lane. Every read that says "stuck" must agree
+// with revisit about both: the active epic is stuck everywhere, the standing
+// one nowhere.
 func TestCLIStandingBoxIsStuckInNoRead(t *testing.T) {
 	initStore(t)
-	plain := addEpic(t, "plain epic", "-r", "o/r")
+	plain := addEpic(t, "plain epic")
 	addTask(t, "parked member", "--lane", "backlog", "-e", plain, "-r", "o/r")
-	mustRun(t, "epic", "activate", plain)
+	mustRun(t, "epic", "move", plain, "active")
 	standing := addEpic(t, "standing epic")
-	addTask(t, "awaiting triage", "--lane", "backlog", "-e", standing)
-	if out, code := run(t, "epic", "set", standing, "--standing", "--pinned"); code != 0 {
-		t.Fatalf("epic set --standing --pinned: exit %d:\n%s", code, out)
-	}
+	addTask(t, "awaiting triage", "--lane", "backlog", "-e", standing, "-r", "o/s")
+	mustRun(t, "epic", "move", standing, "standing")
 
 	type flagged struct {
 		ID    string `json:"id"`
@@ -88,10 +86,10 @@ func TestCLIStandingBoxIsStuckInNoRead(t *testing.T) {
 	if len(boxes) != 1 || boxes[0].ID != plain {
 		t.Errorf("revisit --epics: want only %s, got %+v", plain, boxes)
 	}
-	// brief carries the flag twice: revisit's summary, and the pinned band's
-	// rows (a mandate epic is standing + pinned, the shape that showed it).
+	// brief carries the flag twice: revisit's summary, and the rows of the
+	// epics next reads.
 	var brief struct {
-		Pinned  []flagged `json:"pinned_epics"`
+		Active  []flagged `json:"active_epics"`
 		Revisit struct {
 			EpicStuck []string `json:"epic-stuck"`
 		} `json:"revisit"`
@@ -100,10 +98,12 @@ func TestCLIStandingBoxIsStuckInNoRead(t *testing.T) {
 	if len(brief.Revisit.EpicStuck) != 1 || brief.Revisit.EpicStuck[0] != plain {
 		t.Errorf("brief: revisit.epic-stuck = %v, want only %s", brief.Revisit.EpicStuck, plain)
 	}
-	if len(brief.Pinned) != 1 || brief.Pinned[0].ID != standing {
-		t.Fatalf("brief: want the standing epic in the pinned band, got %+v", brief.Pinned)
+	if len(brief.Active) != 1 || brief.Active[0].ID != plain {
+		t.Fatalf("brief: want %s alone in active_epics, got %+v", plain, brief.Active)
 	}
-	check("brief pinned", standing, brief.Pinned[0].Stuck)
+	for _, e := range brief.Active {
+		check("brief active_epics", e.ID, e.Stuck)
+	}
 
 	// The human renderings: the marker rides the plain epic's line and no line
 	// of the standing epic's.
@@ -133,34 +133,30 @@ func TestCLIStandingBoxIsStuckInNoRead(t *testing.T) {
 	}
 }
 
-// The exemption is about the flag, not about explaining an empty read: a
-// standing epic that is the active focus hands `next` nothing just the same, so
-// the note that says why still prints — without calling the epic stuck. The
-// command it names runs, and lists every member with its reason: a lane is one
-// as much as a dep, and a member can be in a repo the default scope hides.
-func TestCLINextExplainsAnEmptyStandingFocus(t *testing.T) {
-	hint := regexp.MustCompile("none are actionable; `furrow ([^`]+)`")
+// A focus that hands `next` nothing is explained: the note calls the epic stuck,
+// and an epic that came to the active lane from the standing one is no
+// exception, since the exemption is the standing lane's. The command the note
+// names runs, and lists every member with its reason: a lane is one as much as
+// a dep, and a member can be in a repo the default scope hides.
+func TestCLINextExplainsAnEmptyFocus(t *testing.T) {
+	hint := regexp.MustCompile("; `furrow ([^`]+)` shows what is in the way")
 	for _, standing := range []bool{false, true} {
 		initStore(t)
 		mustRun(t, "config", "set", "default_repo", "o/r")
-		box := addEpic(t, "the focus", "-r", "o/r")
+		box := addEpic(t, "the focus")
 		parked := addTask(t, "not yet ready", "--lane", "backlog", "-e", box, "-r", "o/r")
 		dep := addTask(t, "outside the focus", "--lane", "backlog", "-r", "o/r")
-		waiting := addTask(t, "needs the outside task", "--lane", "ready", "-e", box, "-r", "o/s")
-		mustRun(t, "set", waiting, "--add-dep", dep)
+		waiting := addTask(t, "needs the outside task", "--lane", "ready", "-e", box, "-r", "o/s", "--dep", dep)
 		if standing {
-			mustRun(t, "epic", "set", box, "--standing")
+			mustRun(t, "epic", "move", box, "standing")
 		}
-		mustRun(t, "epic", "activate", box)
+		mustRun(t, "epic", "move", box, "active")
 
 		_, stderr, code := runSplit(t, "next", "-r", "o/r")
 		if code != 0 {
 			t.Fatalf("standing=%v: next exit %d:\n%s", standing, code, stderr)
 		}
-		want := "note: focus " + box + ` "the focus" is stuck — it has open tasks but none are actionable`
-		if standing {
-			want = "note: focus " + box + ` "the focus" has open tasks but none are actionable`
-		}
+		want := "note: focus " + box + ` "the focus" is stuck — 2 open members but none actionable — only the lane holds ` + parked
 		if !strings.Contains(stderr, want) {
 			t.Errorf("standing=%v: next must say why the focus is empty; want %q in:\n%s", standing, want, stderr)
 		}

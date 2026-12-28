@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/akira-toriyama/furrow/v11/internal/app"
 	"github.com/akira-toriyama/furrow/v11/internal/config"
@@ -21,78 +22,76 @@ func newUpgradeCmd() *cobra.Command {
 	var yes bool
 	cmd := &cobra.Command{
 		Use:   "upgrade",
-		Short: "Raise the board's on-disk layout to this furrow's schema (flag day; preview unless --yes)",
-		Long: "Raise .furrow/meta.json's schema_version — and the archive store's, if there\n" +
-			"is one — to the layout this binary writes, re-serializing every task and\n" +
-			"epic shard through the current marshaller (a shard an older layout wrote\n" +
-			"gains the keys that have since become required and loses `body`, the\n" +
-			"path bodies/<id>.md that the id alone decides; an epic gains\n" +
-			"`activated` from the newest `… activated` line in its body, which is\n" +
-			"where a v12 furrow kept that record; --json counts the shards it rewrites\n" +
-			"per store as tasks_rewritten / epics_rewritten, beside the store's\n" +
-			"from_schema and to_schema).\n\n" +
-			"No other command opens the shards of a board behind this binary, so the\n" +
-			"preview is also the one count of what such a board holds: in a store below\n" +
-			"this layout every task shard is rewritten, and on a board a v12 furrow\n" +
-			"wrote every epic shard too, so tasks_rewritten and epics_rewritten are\n" +
-			"that store's tasks and epics. The board and its archive store are counted\n" +
-			"apart.\n\n" +
-			"What the v12 -> v13 conversion changes in a shard: a task's `status`\n" +
-			"becomes `lane` and its `anchor` becomes `follows`; `reviewed` and the\n" +
-			"shard's `body` path go; the repos/ shards are removed.\n\n" +
-			"One record does not come along: the review record, which this layout\n" +
-			"does not have. Every `reviewed` key goes and the repos/ shards are\n" +
-			"removed; the preview and the result count what held a stamp, per store\n" +
-			"(--json `dropped`: {reviewed, repo_shards}), so read the preview first if\n" +
-			"you want the stamps kept somewhere — git keeps the board as it was.\n\n" +
-			"This is the ONLY thing that moves a board's version: an ordinary write never\n" +
-			"raises it, so a flag day can never again happen as the side effect of a\n" +
-			"sync. A furrow reads and writes only a board on its own layout, and two\n" +
-			"kinds say which side is stale — branch on the kind:\n" +
-			"  schema-upgrade-required (exit 2) the BOARD is behind this binary. Nothing\n" +
-			"                                   reads or writes it until `furrow upgrade`\n" +
-			"                                   runs.\n" +
-			"  schema-too-new          (exit 3) the BINARY is behind the board — update\n" +
-			"                                   furrow (in CI: bump the pin). Note this is a\n" +
-			"                                   deliberate refusal that nonetheless exits 3:\n" +
-			"                                   the fix is the binary, not the input.\n" +
-			"Both carry details {board_schema, binary_schema}. Four commands still answer\n" +
-			"on a board behind the binary: `furrow board --json` reports the state\n" +
-			"(schema_state / writable) without failing, `furrow doctor` lists it as the\n" +
-			"problem schema-outdated, `furrow sync` still pulls and pushes (that is how\n" +
-			"the upgrade another machine ran arrives), and `furrow config set` is the\n" +
-			"one write that works on an older-layout board — it edits config.toml\n" +
-			"surgically and never writes the store — so a flag day can be prepared from\n" +
-			"any binary.\n\n" +
-			fmt.Sprintf("It starts from schema v%d, the layout every furrow %s release writes. An\n"+
-				"older board is refused whole (schema-too-old, exit 2, details\n"+
-				"{board_schema, binary_schema, upgrade_floor}): upgrade it with a furrow %s\n"+
-				"release first, then with this one.\n\n",
-				core.UpgradeFloor, core.UpgradeFloorRelease, core.UpgradeFloorRelease) +
-			"It is a FLAG DAY with no downgrade (the way back is a git revert on the\n" +
-			"board repo). Afterwards, no older furrow can use this board — including\n" +
-			"any CI pinned to an older release. furrow cannot see those pins, so the order\n" +
-			"is yours to keep: release the furrow that ships the schema, bump every\n" +
-			"pinned sync-task-lane.yml@vX.Y.Z caller, and only THEN `furrow upgrade --yes`.\n" +
-			"Once the upgrade is published, a clone that still holds unpushed board\n" +
-			"work runs `furrow upgrade --yes` itself before its next `furrow sync`.\n\n" +
-			"A board that already declares the layout is still checked for shards left\n" +
-			"in the older shape, and those are converted the same way. They get there\n" +
-			"after the flag day: an unpushed write an older furrow made, a branch cut\n" +
-			"before the upgrade and merged after it, or an upgrade killed part-way\n" +
-			"(run `furrow upgrade --yes` again to finish it). `furrow lint` reports each\n" +
-			"one as the error shard-outdated until then.\n\n" +
-			"--json is one report, {from_schema, to_schema, pending, applied, stores}:\n" +
-			"`pending` says a store is behind and this run did not convert it (re-run\n" +
-			"with --yes), `applied` that this run converted the stores it lists. A store\n" +
-			"that declares the layout and holds leftover shards is listed with\n" +
-			"from_schema equal to to_schema. A board\n" +
-			"already on the current layout is a clean no-op (both false, no stores, exit 0).\n" +
-			"In a git worktree's copy of a configured board, a run with something to\n" +
-			"convert is refused, preview and --yes alike (worktree-copy, exit 2): upgrade\n" +
-			"the board itself.",
-		Example: "  furrow upgrade          # preview: what would change\n" +
-			"  furrow upgrade --yes    # apply, then `furrow sync` to publish it",
+		Short: "Raise the board to this furrow's schema (preview unless --yes)",
+		Long: "Raise a board to this furrow's schema. It is a flag day.\n" +
+			"\n" +
+			"  furrow upgrade          # preview: what changes, and what is lost\n" +
+			"  furrow upgrade --json   # the preview as one report\n" +
+			"  furrow upgrade --yes    # write it\n" +
+			"  furrow sync             # then publish it\n" +
+			"\n" +
+			"A FLAG DAY has no downgrade (the way back is a git revert on the board repo).\n" +
+			"Afterwards no older furrow can use the board, and that includes any CI pinned to\n" +
+			"an older release. furrow cannot see those pins, so the order is yours to keep:\n" +
+			"\n" +
+			"  1. Release the furrow that ships the schema.\n" +
+			"  2. Bump every pinned sync-task-lane.yml@vX.Y.Z caller.\n" +
+			"  3. Only THEN `furrow upgrade --yes`, and `furrow sync`.\n" +
+			"  4. In every other clone, run `furrow sync`. If it stops and asks for `furrow\n" +
+			"     upgrade --yes` there, run that, then `furrow sync` again.\n" +
+			"\n" +
+			"On a standalone board only the third step applies, and its `sync` only commits.\n" +
+			"\n" +
+			"No other command raises a board. Every command that reads its shards refuses it\n" +
+			"until then (schema-upgrade-required, exit 2). `furrow board` and `furrow doctor`\n" +
+			"report it, `furrow sync` still pulls and pushes, so the upgrade another machine\n" +
+			"ran arrives, and `furrow config set` still edits its config.toml.\n" +
+			"\n" +
+			fmt.Sprintf("The start is schema v%d, which every furrow %s release writes. An older board\n", core.UpgradeFloor, core.UpgradeFloorRelease) +
+			fmt.Sprintf("is refused (schema-too-old, exit 2). Upgrade it with a %s release first, and\n", core.UpgradeFloorRelease) +
+			"convert there what that release's `furrow lint` calls shard-outdated.\n" +
+			"\n" +
+			"What v13 -> v14 changes, with the key that counts it per store in --json:\n" +
+			"\n" +
+			"  claim              A task's claim goes: its lane says that it is being worked.\n" +
+			"                     `dropped.claims`\n" +
+			"  pinned             An epic's pinned goes: `next` treats it like any other.\n" +
+			"                     `dropped.pinned`\n" +
+			"  repos              An epic's repos are now those of its tasks, so one that no\n" +
+			"                     task names is lost. Read the list before --yes, and file a\n" +
+			"                     task that names the repo under the epic afterwards.\n" +
+			"                     `dropped.repos_lost`: [{id, title, lane, repos}], out of\n" +
+			"                     the number in `dropped.repos_declared`\n" +
+			"  active, standing   An epic gets a `lane` instead, by its role in the board's\n" +
+			"                     [epic.lanes]. To name those lanes yourself, set them with\n" +
+			"                     `furrow config set` before the upgrade.\n" +
+			"                     `epics_by_lane`: [{lane, count}]\n" +
+			"\n" +
+			"  the epic was                    its lane is the board's\n" +
+			"  closed, with a done task        `done`\n" +
+			"  closed, with none               first other closed lane, or else `done`\n" +
+			"  open and active                 `active`\n" +
+			"  open and standing               `standing`, or else `default`\n" +
+			"  open, neither                   `default`\n" +
+			"\n" +
+			"Two things do not stop the upgrade, and it lists them:\n" +
+			"\n" +
+			"  active_over_limit   [{repo, limit, epics}]: more active epics in a repo than\n" +
+			"                      [epic].max_active_per_repo, since an epic now counts in\n" +
+			"                      the repos of its unfinished tasks.\n" +
+			"  undefined_meta      [{key, epics}]: a key of an epic's meta that config.toml\n" +
+			"                      does not define in [meta.<key>]. Its value stays, and\n" +
+			"                      `--meta` refuses the key until it is defined.\n" +
+			"\n" +
+			"--json is {from_schema, to_schema, dry_run, pending, applied, stores,\n" +
+			"active_over_limit, undefined_meta}. `stores` lists the board and its archive\n" +
+			"apart, and tasks_rewritten and epics_rewritten count every task and epic of a\n" +
+			"store on the older schema. `pending`: there is something to convert, and this\n" +
+			"run did not. `applied`: this run did. Both false: nothing to do.\n" +
+			"\n" +
+			"Run it again after one that stopped part-way, and when `furrow lint` reports\n" +
+			"shard-outdated. Such a shard came with an older furrow's unpushed write or an\n" +
+			"old branch, on a board already raised, and only those are converted.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
@@ -135,6 +134,8 @@ func printUpgradeHuman(rep *app.UpgradeReport, standalone bool) {
 		}
 		if s.From == s.To {
 			fmt.Fprintf(out, "%s\n  schema: v%d already, with shards left in the older shape (%d task shard(s) re-serialized)\n", s.Path, s.To, s.Tasks)
+			n, more := app.CapNames(len(s.Leftover))
+			fmt.Fprintf(out, "  shards: %s%s\n", strings.Join(s.Leftover[:n], ", "), more)
 		} else {
 			flagDay = true
 			fmt.Fprintf(out, "%s\n  schema: %s -> v%d (%d task shard(s) re-serialized)\n", s.Path, from, s.To, s.Tasks)
@@ -142,18 +143,57 @@ func printUpgradeHuman(rep *app.UpgradeReport, standalone bool) {
 		if s.EpicsRewritten > 0 {
 			fmt.Fprintf(out, "  older shapes: %d epic shard(s) rewritten in today's shape\n", s.EpicsRewritten)
 		}
-		if s.Dropped.Reviewed > 0 || s.Dropped.Repos > 0 {
-			fmt.Fprintf(out, "  dropped: the review record — %d `reviewed` stamp(s), %d repos/ shard(s)\n", s.Dropped.Reviewed, s.Dropped.Repos)
+		if s.Dropped.Pinned > 0 {
+			fmt.Fprintf(out, "  dropped: `pinned` — %d epic(s) held true\n", s.Dropped.Pinned)
+		}
+		if s.Dropped.Claims > 0 {
+			fmt.Fprintf(out, "  dropped: `claim` — %d task(s) held one\n", s.Dropped.Claims)
+		}
+		printLostRepos(s.Dropped)
+		if len(s.EpicsByLane) > 0 {
+			placed := make([]string, 0, len(s.EpicsByLane))
+			for _, l := range s.EpicsByLane {
+				placed = append(placed, fmt.Sprintf("%s %d", l.Lane, l.Count))
+			}
+			fmt.Fprintf(out, "  epic lanes: %s\n", strings.Join(placed, ", "))
 		}
 	}
+	if over := rep.ActiveOverLimit; len(over) > 0 {
+		fmt.Fprintf(out, "\nover the limit of %d active epic(s) per repo, counted by the epics' unfinished tasks:\n", over[0].Limit)
+		for _, o := range over {
+			fmt.Fprintf(out, "  %s  %d: %s\n", o.Repo, len(o.Epics), strings.Join(o.Epics, ", "))
+		}
+		fmt.Fprint(out, "The upgrade does not stop on this. `furrow lint` warns epic-multi-active until\n")
+		fmt.Fprint(out, "enough of them leave the active lane (`furrow epic move <id>... <lane>`) or the\n")
+		fmt.Fprint(out, "limit is raised (`furrow config set epic.max_active_per_repo <n>`).\n")
+	}
+	if undefined := rep.UndefinedMeta; len(undefined) > 0 {
+		fmt.Fprint(out, "\nmeta keys config.toml does not define, on the epics that hold them:\n")
+		for _, u := range undefined {
+			fmt.Fprintf(out, "  %s  %d: %s\n", u.Key, len(u.Epics), strings.Join(u.Epics, ", "))
+			remove := app.MetaWriteCommands(app.RmMetaFlag(u.Key), nil, u.Epics)[0]
+			if !config.MetaKeyDefinable(u.Key) {
+				fmt.Fprintf(out, "    remove it (a key with \"=\" or \".\" cannot be defined): %s\n", remove)
+				continue
+			}
+			fmt.Fprintf(out, "    define it: %s\n", app.MetaDefineCommand(u.Key, "string"))
+			fmt.Fprintf(out, "    or remove it: %s\n", remove)
+		}
+		fmt.Fprint(out, "The upgrade does not stop on this, and the values stay. `--meta` refuses such\n")
+		fmt.Fprint(out, "a key and `furrow lint` warns unknown-meta-key until config.toml defines it\n")
+		fmt.Fprint(out, "or it is removed: the commands under each key, run after the upgrade.\n")
+	}
 	if !rep.Applied {
-		fmt.Fprint(out, "\nin a shard: a task's `status` becomes `lane` and its `anchor` becomes `follows`;\n")
-		fmt.Fprint(out, "`reviewed` and the shard's `body` path go; the repos/ shards are removed.\n")
+		fmt.Fprint(out, "\nin a shard: an epic's `pinned` goes, and `next` treats an epic that held it like\n")
+		fmt.Fprint(out, "any other. An epic's `repos` goes, and its repos are those of its tasks: to keep\n")
+		fmt.Fprint(out, "one listed as lost, file a task that names it under the epic.\n")
+		fmt.Fprint(out, "An epic's `active` and `standing` go, and it gets a `lane` by the\n")
+		fmt.Fprint(out, "roles in this board's [epic.lanes] (the table is in `furrow upgrade --help`).\n")
+		fmt.Fprint(out, "A task's `claim` goes: its lane is what says that it is being worked.\n")
 		if !flagDay {
 			fmt.Fprintf(out, "\nThe board already declares schema v%d, so this is no flag day: the shards above\n", rep.To)
 			fmt.Fprint(out, "reached it in the older shape afterwards (an unpushed write an older furrow made,\n")
-			fmt.Fprint(out, "a branch merged after the upgrade, or an upgrade killed part-way);\n")
-			fmt.Fprint(out, "`furrow lint --code shard-outdated` names each one.\n")
+			fmt.Fprint(out, "or a branch merged after the upgrade).\n")
 			fmt.Fprint(out, "\npreview — re-run with --yes to apply\n")
 			return
 		}
@@ -169,8 +209,8 @@ func printUpgradeHuman(rep *app.UpgradeReport, standalone bool) {
 		fmt.Fprint(out, "  1. release a furrow that ships this schema\n")
 		fmt.Fprint(out, "  2. bump every caller's sync-task-lane.yml@vX.Y.Z pin to it\n")
 		fmt.Fprint(out, "  3. re-run with --yes, then `furrow sync`\n")
-		fmt.Fprint(out, "  4. on every other clone that holds unpushed board work, run\n")
-		fmt.Fprint(out, "     `furrow upgrade --yes` before its next `furrow sync`\n")
+		fmt.Fprint(out, "  4. in every other clone, run `furrow sync`; if it stops and asks for\n")
+		fmt.Fprint(out, "     `furrow upgrade --yes` there, run that, then `furrow sync` again\n")
 		fmt.Fprint(out, "\npreview — re-run with --yes to apply\n")
 		return
 	}
@@ -179,4 +219,27 @@ func printUpgradeHuman(rep *app.UpgradeReport, standalone bool) {
 		return
 	}
 	fmt.Fprint(out, "\nupgraded — run `furrow sync` to publish it\n")
+}
+
+// printLostRepos prints what a store's epics lose with their `repos`: the
+// count that adds up, then one row per epic that loses some. No row is left
+// out, however many there are: this list is the last place those repos are
+// written.
+func printLostRepos(d app.UpgradeDropped) {
+	if d.ReposDeclared == 0 {
+		return
+	}
+	lost := 0
+	for _, e := range d.ReposLost {
+		lost += len(e.Repos)
+	}
+	if lost == 0 {
+		fmt.Fprintf(out, "  dropped: `repos` — %d declared, each named by a task of its epic\n", d.ReposDeclared)
+		return
+	}
+	fmt.Fprintf(out, "  dropped: `repos` — %d declared, %d named by a task of its epic, %d lost on %d epic(s):\n",
+		d.ReposDeclared, d.ReposDeclared-lost, lost, len(d.ReposLost))
+	for _, e := range d.ReposLost {
+		fmt.Fprintf(out, "    %s  [%s]  %s — %s\n", e.ID, e.Lane, e.Title, strings.Join(e.Repos, ", "))
+	}
 }

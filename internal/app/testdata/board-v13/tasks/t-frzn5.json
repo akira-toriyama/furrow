@@ -1,0 +1,22 @@
+{
+  "id": "t-frzn5",
+  "title": "a frozen task carrying the fields v13 adds",
+  "lane": "backlog",
+  "priority": 100,
+  "labels": [],
+  "repos": [
+    "akira-toriyama/projects"
+  ],
+  "deps": [],
+  "refs": [],
+  "checklist": [],
+  "created": "2026-12-15T09:00:00Z",
+  "updated": "2026-12-15T09:00:00Z",
+  "closed": null,
+  "epic": "e-frzn2",
+  "assignee_repo": "akira-toriyama/furrow",
+  "claim": {
+    "by": "thread-7",
+    "until": "2026-12-16T09:00:00Z"
+  }
+}

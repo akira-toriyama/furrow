@@ -24,9 +24,9 @@ import (
 func TestBodyIsTheProseAndNothingElse(t *testing.T) {
 	initStore(t)
 	root := os.Getenv(app.EnvDir)
-	box := addEpic(t, "an epic", "-r", "o/r", "--body", "epic prose\n")
+	box := addEpic(t, "an epic", "--body", "epic prose\n")
 	id := addTask(t, "a task", "--lane", "ready", "-r", "o/r", "-e", box, "--body", "task prose\n")
-	mustRun(t, "epic", "activate", box) // brief hands out the active epic's tasks
+	mustRun(t, "epic", "move", box, "active") // brief hands out the active epic's tasks
 
 	object := func(args ...string) map[string]any {
 		t.Helper()

@@ -156,7 +156,7 @@ func TestInitRefusesAWorkTreeRootThatHoldsFiles(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(clone, "README.md"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := InitAt(clone); err == nil || !strings.Contains(err.Error(), "root of a git work tree") || !strings.Contains(err.Error(), filepath.Join(clone, DirName)) {
+	if _, err := InitAt(clone, ""); err == nil || !strings.Contains(err.Error(), "root of a git work tree") || !strings.Contains(err.Error(), filepath.Join(clone, DirName)) {
 		t.Errorf("init at a work tree's root must point at its .furrow: %v", err)
 	}
 }

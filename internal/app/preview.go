@@ -27,11 +27,13 @@ type Write struct {
 }
 
 // WriteResult is what an apply returns: the saved tasks and their series
-// reports in selection order, and the respace a single-id set caused.
+// reports in selection order, the respace a single-id set caused, and, from Do
+// alone, the tasks the write unblocked (App.unblocked).
 type WriteResult struct {
 	Tasks      []*core.Task
 	Reports    []*RepeatReport
 	Renumbered []core.PriorityChange
+	Unblocked  map[string][]TaskRef
 }
 
 // WritePreview is a preview's verdict: the refused rows, or — only when none
@@ -69,7 +71,7 @@ func SetWrite(o SetOpts) Write {
 
 // MoveWrite is `move <lane>` over a selection.
 func MoveWrite(lane string, note *string) Write {
-	return Write{run: func(a *App, ids []string) (WriteResult, error) {
+	return Write{vet: func(a *App) error { return a.laneWritable("", lane) }, run: func(a *App, ids []string) (WriteResult, error) {
 		ts, reps, err := a.MoveMany(ids, lane, note)
 		if err != nil {
 			return WriteResult{}, err
@@ -80,7 +82,7 @@ func MoveWrite(lane string, note *string) Write {
 
 // DoneWrite is `done` over a selection.
 func DoneWrite(note *string) Write {
-	return Write{run: func(a *App, ids []string) (WriteResult, error) {
+	return Write{vet: func(a *App) error { return a.laneWritable("", a.Cfg.DoneLane) }, run: func(a *App, ids []string) (WriteResult, error) {
 		ts, reps, err := a.DoneMany(ids, note)
 		if err != nil {
 			return WriteResult{}, err
@@ -91,7 +93,11 @@ func DoneWrite(note *string) Write {
 
 // Do runs w for real.
 func (a *App) Do(w Write, ids []string) (WriteResult, error) {
-	return w.run(a, ids)
+	res, err := w.run(a, ids)
+	if err == nil {
+		res.Unblocked = a.unblocked(res.Tasks)
+	}
+	return res, err
 }
 
 // PreviewWrite runs w on a fork and names every row the apply refuses. The
@@ -107,6 +113,12 @@ func (a *App) PreviewWrite(w Write, ids []string) (*WritePreview, error) {
 		if err := w.vet(fork); err != nil {
 			return nil, err
 		}
+	}
+	// A board no save may land on (a duplicate id, a shard with none) is not a
+	// row's fault, and no narrower selection passes it: the apply refuses that
+	// board for any row at all.
+	if err := fork.Store.(*previewStore).savable(); err != nil {
+		return nil, err
 	}
 	rest := slices.Clone(ids)
 	var refusals []Refusal
@@ -145,15 +157,27 @@ func (a *App) PreviewWrite(w Write, ids []string) (*WritePreview, error) {
 // shape, which leaves Subject empty for a batch). Details are read only when
 // the Subject is not a row: a refusal about one row may name others in its
 // details (the series-fork refusals name the task to set instead).
+//
+// A ready-blocked refusal is the exception: its Subject is the task that would
+// be blocked, which can be in the selection without being the row to set aside
+// (blockedRow.atFault).
 func refusedRows(ce *core.Error, rows []string) []string {
-	if slices.Contains(rows, ce.Subject) {
+	details, ok := ce.Details.(map[string]any)
+	blocked, _ := details["blocked"].([]blockedRow)
+	if blocked == nil && slices.Contains(rows, ce.Subject) {
 		return []string{ce.Subject}
 	}
-	details, ok := ce.Details.(map[string]any)
 	if !ok {
 		return nil
 	}
 	var named []string
+	for _, b := range blocked {
+		for _, id := range b.atFault() {
+			if slices.Contains(rows, id) && !slices.Contains(named, id) {
+				named = append(named, id)
+			}
+		}
+	}
 	for _, v := range details {
 		ids, ok := v.([]string)
 		if !ok {
@@ -213,14 +237,17 @@ func (a *App) forkOnto(st *previewStore, clk core.Clock) *App {
 		BoardRepos:    slices.Clone(a.BoardRepos),
 		Source:        a.Source,
 		ScopeDeclared: a.ScopeDeclared,
+		DraftExits:    a.DraftExits,
 		CopyOf:        a.CopyOf,
 		As:            a.As,
 		sleep:         a.sleep,
 		// Zero: AutoCommit (a fork has nothing to commit) and every piece of
-		// per-process write state — notes and claimNoted,
-		// bodiesTouched and bodyBefore, the pre/post write snapshots and their
-		// epic twins — and boardLock: the lock is the process's, held (or not)
-		// by a, and a fork writes nothing to wait for.
+		// per-process write state — notes, bodiesTouched and bodyBefore, the
+		// pre/post write snapshots and their epic twins — and boardLock: the
+		// lock is the process's, held (or not) by a, and a fork writes nothing
+		// to wait for, nor keeps a stdin (stdinKept). syncing and Waiting
+		// likewise: a fork runs no Sync, and it opens no read of its own
+		// (reading, readMark, askingLock).
 	}
 }
 

@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"encoding/json"
 	"testing"
 	"time"
 )
@@ -12,8 +13,8 @@ import (
 // sort+dedupe), populated deps/refs/checklist, an open task (closed == null),
 // a set due stamp (the non-null pointer path, while closed exercises the null
 // one), and the optional keys from `due` to the end of the struct, which pins
-// where each lands: `assignee_repo` is the last known key (board layout v13),
-// so a field added later goes after it.
+// where each lands: `meta` is the last known key (board layout v14), so a
+// field added later goes after it.
 func sampleTask() *Task {
 	mk := func(y int, mo time.Month, d int) time.Time {
 		return time.Date(y, mo, d, 1, 2, 3, 0, time.UTC)
@@ -36,7 +37,10 @@ func sampleTask() *Task {
 		RepeatAnchor: tp(time.Date(2026, 7, 1, 14, 59, 59, 123_000_000, time.UTC)), // sub-second: must truncate
 		Follows:      "e-k3m9p",
 		AssigneeRepo: "akira-toriyama/projects",
-		Claim:        &Claim{By: "thread-7", Until: time.Date(2026, 6, 22, 1, 2, 3, 456_000_000, time.UTC)}, // sub-second: must truncate
+		Start:        tp(time.Date(2026, 6, 29, 15, 0, 0, 789_000_000, time.UTC)), // sub-second: must truncate
+		// A meta value keeps its number's spelling and sorts an object's keys.
+		Meta: MetaValues{"weather": json.RawMessage(`"rain"`), "paths": json.RawMessage(`["docs", "internal/app"]`),
+			"estimate": json.RawMessage(`1.10`), "obj": json.RawMessage(`{"z":1,"a":2}`)},
 	}
 }
 

@@ -53,7 +53,7 @@ commits to the repo and diffs cleanly as plain text" — not "talks to the GitHu
 API."
 
 The boundary, stated once: the two GitHub touchpoints that **do** exist are
-deliberately not API integrations. `furrow sync` is a **thin git wrapper**
+deliberately not API integrations. `furrow sync` talks only to git
 (git is the transport — see *No sync daemon* below), and the task-lane
 GitHub Actions workflow is **PR-event → tracker-board reflection**: it runs
 `furrow apply` over the PR's own text to update the board *in the tracker repo it checks out*,
@@ -64,7 +64,7 @@ calling no Issues/Projects API and mirroring no external state.
 ## What the tracker does not do
 
 ### No sync daemon / server
-Multi-machine use is `furrow sync` — a **thin git wrapper** (scoped
+Multi-machine use is `furrow sync` — one command over git (scoped
 auto-commit, fetch + rebase, push; steps and failure modes:
 `furrow sync --help` and README's
 [Multi-machine: `furrow sync`](../README.md#multi-machine-furrow-sync)) that the
@@ -76,39 +76,39 @@ whole premise is "plain files in your repo".* To run furrow **on a schedule**, t
 trigger lives outside furrow in your OS scheduler — see [scheduling.md](scheduling.md) for launchd recipes.
 
 ### No reminders or alarms
-A task can be **promised** for an instant (`due`), but nothing fires at it.
-furrow rings no bell and sends no notification: the date is state, surfaced by
-the reads you already run — `furrow brief` leads with what has come due, and
-`furrow lint` warns `due-overdue` board-wide. — *A notifier needs an
+A task can carry a `start` and a deadline (`due`), but nothing fires at either.
+furrow rings no bell and sends no notification: a date is state, surfaced by
+the reads you already run — `furrow next` lists a task from its start, `furrow
+brief` leads with what has come, and `furrow lint` warns `due-overdue`
+and `start-passed` board-wide. — *A notifier needs an
 always-on process, which is the daemon non-goal above wearing a different hat.*
 Pushing the pull-read to a schedule is the OS's job — see
 [scheduling.md](scheduling.md), Recipe 5.
 
 ### No recurrence on a CLOCK
-A task **can** recur (`--repeat`, layout v10), but only a `furrow done`
+A task **can** recur (`--repeat`), but only a `furrow done`
 ever makes it happen: the close that settles one occurrence writes the next and
 hands the rule on with it. Nothing
 generates a task while furrow is not running.
 
-That is the whole of the design, and it is what keeps recurrence inside the
-non-goals above rather than against them. *A time-driven rule would need
+That keeps recurrence inside the non-goals above. *A time-driven rule would need
 something awake at midnight — the daemon non-goal again — and would have to
 decide, alone, whether a month you never closed anything in still owes you a
 task. The on-done rule cannot drift: the series only advances when a human or
 an agent says this one is finished, and a late close says how many cycles it
 skipped rather than quietly minting one task per lapsed month.*
 
-The consequence is deliberate, not a gap: a repeating task you never close
-NEVER piles up (there is only ever one open occurrence). The next-due rule is
+So a repeating task you never close NEVER piles up (one occurrence is open at a
+time). The next-date rule is
 `furrow done --help`'s.
 
 ### No stored offset, no cascade
-An epic can carry a calendar day (`epic set --anchor`, layout v11) and a task's
-due can **follow** it (`set --follows <epic>`); the reschedule is
-`furrow epic set --help`'s. That is the whole of the schedule model. A due stays one absolute instant; no
+An epic can carry a calendar day (`epic set --anchor`) and a task's
+start and due can **follow** it (`set --follows <epic>`); the reschedule is
+`furrow epic set --help`'s. Each date stays one absolute instant; no
 task stores "D-14" and no read recomputes a date from an offset; nothing
 propagates along a dependency edge; an epic's day is never rolled up from its
-members' dates.
+members' dates, and an epic has no start or due, which those dates already say.
 
 *The reschedule that asked for this (a one-day event, ~90 tasks, the day
 slipping a week) needed exactly one thing the board lacked: a way to say which
@@ -138,7 +138,8 @@ Entering the done lane is the only way a task stops being open, and it stamps th
 went away. There is no cancelled lane that closes, no resolution or close-reason
 field, no second glyph in `ls`, and an epic's `N/M` counts every done member:
 why a task closed is prose, written by `done --note "<why>"` in the same
-command and found by `search` or `-q`.
+command and found by `search` or `-q`. An epic is the exception: it has a goal to
+reach or drop, so `[epic.lanes]` takes any number of closed lanes.
 
 *Every close does the same three things — it settles the task for `next` and for
 whatever waits on it, ages it into `archive`, and lands in `stats`'s throughput
@@ -146,39 +147,36 @@ window — and a cancellation wants all three. The one bit a cancelled close wou
 add (achieved, or not) has no reader here: furrow keeps no velocity, burn-down
 or cycle-time figure for it to feed; `N/M` is how much of an epic is settled
 rather than how much was achieved, and the epic's own "all N members done" signal
-fires once every member is in the done lane, whatever each close meant; the epic itself is
-two-valued, since `epic done` stores no close-reason field either. The bit's one
+fires once every member it counts is done, whatever each close meant. The bit's one
 behavioural question — whether a cancelled dependency releases what waits on it
 — is one we found no documented answer to: Jira, Linear, GitHub Issues and
 Azure Boards all carry the bit, and none of their docs said what it does to a
-blocked dependent when this was written (GitHub's docs were re-read in 2026-12); Asana's task is a single `completed` boolean, as
+blocked dependent (GitHub's docs re-read in 2026-12); Asana's task is a single `completed` boolean, as
 this one is. Carrying it would cost a shard field, and with it a flag day for
 every pinned binary — or a `closed` stamp on a second lane, which an older
 binary (its config reader drops the key it does not know) would neither archive
 nor clear on the way out, with no lint to say so.*
 
-The other two ways a task leaves the working set stay separate verbs on purpose:
-the **icebox** lane parks it (still open, never archived, its dates silent) and
-**rm** withdraws a filing that should not have been made. What would reopen this
-is a measured case, not a preference: a session acting on a cancelled dependency
-as if it had landed. The shape then is GitHub's — a close reason the done task
-carries, read by `revisit`'s `dep-done` and by `N/M` — never a lane.
+The other ways a task leaves the working set stay separate on purpose: the
+**icebox** lane parks it (still open, never archived, its dates silent), a lane in
+`[epic].dropped_task_lanes` parks it and takes it out of `N/M`, and **rm**
+withdraws a mistaken filing. What would reopen this is a measured case, not a
+preference: a session acting on a cancelled dependency as if it had landed. The
+shape then is GitHub's — a close reason the done task carries, read by
+`revisit`'s `dep-done` and by `N/M` — never a lane that closes.
 
-### No free-form meta on a task
-An epic takes `--meta key=value` that furrow never interprets; a task does not,
-and the asymmetry is deliberate. An epic's meta labels the epic for whoever reads
-it: nothing ranks or filters epics by it, and `epic search` reads it only as
-text. A task shard is the other kind of record: each field on it
-is something `next`, `ls`, a `-q` qualifier or `lint` reads — which is why a new
-one is a schema bump — and a key/value bag furrow never reads would be a second
-body with a key syntax. The case that asked for one does not need it: two tasks
-quoting different budget splits stay exactly as invisible to `lint` as meta
-values as they are as prose, because nothing interprets either. An owner, an
-amount or a time actual goes in the body. What would reopen this is a reader,
-not a writer — a query, sort or lint rule that needs a value no field carries —
-and that value then gets a field of its own, with the bump. A per-person
-**assignee** is that kind of field; it does not exist today (see *Built and not
-built* below).
+### furrow reads no meta value
+A task or an epic carries the board's own items in `meta`: each key is one
+config.toml defines (`[meta.<key>]`), with a JSON type. furrow checks the type
+and reads nothing else into a value — no `-q` qualifier, no sort, no lint rule
+on what it says; jq reads it. A value something has to act on (rank, filter,
+hold back) gets a field of its own, with the schema bump.
+
+### No claim on a task
+`claim` marked a task as taken until v14 of the schema dropped it: nothing
+contends for a task. Whoever hands work out names the task by id, and the
+`in-progress` lane says that it is being worked. A marker can come back in a
+minor release, if a measured case of two sessions starting one task asks for it.
 
 ### No nested epics, no subtasks
 
@@ -243,13 +241,13 @@ JSON shards (fast `jq`/Go queries, field-level diffs) and prose in per-task
 markdown (no escaping, task-level diffs).
 
 ### No automatic schema migration
-furrow never raises a board's layout version on its own. An ordinary write to a
+furrow never raises a board's schema version on its own. An ordinary write to a
 board older than the binary is **refused** (`schema-upgrade-required`; so is a
 read) rather than silently upgraded; only the explicit `furrow upgrade`
 moves the number. —
 *A board is shared by default: one clone, many machines, and — through each repo's
 pinned `sync-task-lane.yml@vX.Y.Z` — many binaries that are deliberately NOT the
-newest. Raising the layout is therefore a **flag day** for every one of them, and
+newest. Raising the schema is therefore a **flag day** for every one of them, and
 a flag day cannot be a side effect. It was one, once: on 2026-07-13 a routine
 `furrow sync` from an unreleased source build migrated the shared central board
 3 → 4 because `Save` stamped `meta.json` with the binary's version on every
@@ -264,7 +262,7 @@ upgrade.
 ### No downgrade path
 There is no `furrow downgrade`, and `upgrade` refuses a board newer than the
 binary (`schema-too-new`, exit 3) rather than rewriting it downwards. — *A
-downgrade would have to drop the fields the older layout has no place for —
+downgrade would have to drop the fields the older schema has no place for —
 which is the precise damage the version gate exists to prevent, performed on
 purpose. And it is unnecessary: the board is a git repo, so the honest undo of a
 flag day is the one git already provides — `git revert` the upgrade commit on the

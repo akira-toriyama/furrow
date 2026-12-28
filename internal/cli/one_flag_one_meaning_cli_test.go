@@ -21,14 +21,14 @@ import (
 // spellings are gone, with no alias.
 func TestTheRenamedFlagsAreGone(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "epic", "-r", "o/r")
+	box := addEpic(t, "epic")
 	for _, args := range [][]string{
 		{"sync", "--body", "t-x"},
 		{"sync", "-b", "t-x"},
 		{"apply", "--on", "merge", "--body-file", "-"},
 		{"apply", "--on", "merge", "--ref", "x#1"},
-		{"epic", "activate", box, "--reason", "why"},
-		{"epic", "deactivate", box, "--reason", "why"},
+		{"epic", "move", box, "active", "--reason", "why"},
+		{"epic", "move", box, "someday", "--reason", "why"},
 		{"epic", "done", box, "--reason", "why"},
 	} {
 		if fe, _ := runErr(t, args...); fe == nil || exitOf(fe) != 2 || !strings.Contains(fe.Msg, "unknown") {
@@ -51,13 +51,12 @@ var sharedFlagTypes = map[string]struct{ types, why string }{
 	// (t-d5pq) — the one split of meaning the CLI keeps, and the same four
 	// fields each time. The reads register through addFilterFlags.
 	"label": {"stringArray stringSlice", "add / epic add attach labels (comma list); a read filters by them (repeatable, comma = OR)"},
-	"repo":  {"stringArray stringSlice", "add / epic add attach repos and archive sweeps several (comma list); a read scopes to one"},
-	"lane":  {"string stringArray", "add / set write one lane; a read filters by several"},
+	"repo":  {"stringArray stringSlice", "add attaches repos and archive sweeps several (comma list); a read scopes to one"},
+	"lane":  {"string stringArray", "add / epic add / set write one lane; a read filters by several"},
 	"epic":  {"string stringArray", "add / set file under one epic; a read of tasks takes one epic (a list, so a repeat is refused by name) and epic search names several epics"},
-	// One meaning, two value grammars: a task dep is an id (no comma inside),
-	// an epic dep is a reference that may be a title substring holding one.
-	"add-dep": {"stringArray stringSlice", "set takes task ids (comma-separated); epic set takes epic references (verbatim, repeated)"},
-	"rm-dep":  {"stringArray stringSlice", "as add-dep"},
+	// One meaning, the section of the body under a heading, named one way
+	// (core.FindSection): a read prints several, a write goes to one.
+	"section": {"string stringArray", "show / epic show print several sections; note and edit write to one"},
 }
 
 // sharedFlagWordings counts, for every long flag whose usage line is not the
@@ -70,22 +69,24 @@ var sharedFlagTypes = map[string]struct{ types, why string }{
 // two lines say the same thing is a reader's call this test cannot make.
 var sharedFlagWordings = map[string]int{
 	"add-dep": 2, "rm-dep": 2, // task ids / epic references
-	"rm-repo":   2,                                                                    // on a task, the last one leaves a draft
-	"all":       2,                                                                    // closed tasks / closed epics
-	"all-repos": 3,                                                                    // a read, a write selection, archive's sweep
-	"anchor":    2,                                                                    // epic add declares the day, epic set moves it
-	"body":      2,                                                                    // add / epic add seed it, edit replaces it
-	"due":       2, "effort": 2, "follows": 2, "priority": 2, "repeat": 2, "value": 2, // add declares, set changes
-	"epic":    5, // add, set, the member filter, next's one epic, epic search's epics
+	"all":       2,                                                                                // closed tasks / closed epics
+	"all-repos": 3,                                                                                // a read, a write selection, archive's sweep
+	"anchor":    2,                                                                                // epic add declares the day, epic set moves it
+	"archived":  2,                                                                                // a read of the archive; show's, which --backlinks excludes
+	"body":      2,                                                                                // add / epic add seed it, edit replaces it
+	"due":       2, "effort": 2, "follows": 2, "priority": 2, "repeat": 2, "start": 2, "value": 2, // add declares, set changes
+	"epic":    5, // add, set, the member filter, next's and brief's one epic, epic search's epics
+	"epics":   2, // revisit's epics / their schema
 	"goal":    2, // epic add / epic set
 	"label":   2, // attach / filter
-	"lane":    3, // add, set, the filter
+	"lane":    5, // add, epic add, set, the filter, the filter over epic lanes
 	"limit":   3, // rows; ls's top N under --sort; brief's picks
-	"meta":    2, // epic add / epic set
-	"no-body": 2, // show / epic show
-	"note":    6, // what the note records: a close, a move, a set's lane move, and the three epic switches
-	"repo":    4, // add, epic add, the read scope, archive's sweep
+	"note":    4, // what the note records: a close, a move, a set's lane move, an epic's move
+	"query":   2, // narrows a read / names what a write writes
+	"repo":    3, // add, the read scope, archive's sweep
+	"section": 3, // show prints it, note appends to it, edit replaces it
 	"title":   2, // a task's / an epic's
+	"tree":    2, // ls's groups / their schema
 	"yes":     2, // every preview; epic set's is for an --anchor move alone
 }
 
@@ -276,17 +277,17 @@ func TestALaneMoveCarriesANote(t *testing.T) {
 		args []string
 		want string
 	}{
-		"move, empty":         {[]string{"move", held, "waiting", "--note", ""}, "note text is empty"},
-		"move, blank":         {[]string{"move", held, "waiting", "--note", " \n"}, "note text is empty"},
-		"set, empty":          {[]string{"set", held, "--lane", "waiting", "--note", ""}, "note text is empty"},
+		"move, empty":         {[]string{"move", held, "waiting", "--note", ""}, "--note was given an empty value"},
+		"move, blank":         {[]string{"move", held, "waiting", "--note", " \n"}, "--note was given an empty value"},
+		"set, empty":          {[]string{"set", held, "--lane", "waiting", "--note", ""}, "--note was given an empty value"},
 		"set, no lane":        {[]string{"set", held, "--value", "3", "--note", "why"}, "rides with --lane"},
 		"set, the note alone": {[]string{"set", held, "--note", "why"}, "rides with --lane"},
 		// A selection is refused as an id is: the note is judged before a row
 		// is read, so one that matches nothing is not a way past it, and the
 		// note alone names its own rule instead of "no edit flag".
-		"move -q, empty, no row": {[]string{"move", "-q", "label:nobody", "waiting", "--note", ""}, "note text is empty"},
-		"done -q, empty, no row": {[]string{"done", "-q", "label:nobody", "--note", ""}, "note text is empty"},
-		"set -q, empty, no row":  {[]string{"set", "-q", "label:nobody", "--lane", "waiting", "--note", ""}, "note text is empty"},
+		"move -q, empty, no row": {[]string{"move", "-q", "label:nobody", "waiting", "--note", ""}, "--note was given an empty value"},
+		"done -q, empty, no row": {[]string{"done", "-q", "label:nobody", "--note", ""}, "--note was given an empty value"},
+		"set -q, empty, no row":  {[]string{"set", "-q", "label:nobody", "--lane", "waiting", "--note", ""}, "--note was given an empty value"},
 		"set -q, the note alone": {[]string{"set", "-q", "label:nobody", "--note", "why"}, "rides with --lane"},
 	} {
 		if fe, _ := runErr(t, c.args...); fe == nil || exitOf(fe) != 2 || !strings.Contains(fe.Msg, c.want) {
@@ -351,22 +352,22 @@ func TestSetNoteRidesTheOtherProse(t *testing.T) {
 // plain switch while the flag was --reason.
 func TestEpicNoteReadsLikeEveryNote(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "epic", "-r", "o/r")
-	for _, verb := range []string{"activate", "deactivate", "done"} {
+	box := addEpic(t, "epic")
+	for verb, args := range map[string][]string{"move": {"epic", "move", box, "active"}, "done": {"epic", "done", box}} {
 		for _, blank := range []string{"", "  ", "\n"} {
-			if fe, _ := runErr(t, "epic", verb, box, "--note", blank); fe == nil || exitOf(fe) != 2 || !strings.Contains(fe.Msg, "note text is empty") {
+			if fe, _ := runErr(t, append(slices.Clone(args), "--note", blank)...); fe == nil || exitOf(fe) != 2 || !strings.Contains(fe.Msg, "--note was given an empty value") {
 				t.Errorf("epic %s --note %q: want exit 2, got %+v", verb, blank, fe)
 			}
 		}
 	}
-	if out := mustRun(t, "--json", "epic", "show", box); !strings.Contains(out, `"active": false`) || !strings.Contains(out, `"closed": null`) {
+	if out := mustRun(t, "--json", "epic", "show", box); !strings.Contains(out, `"lane": "someday"`) || !strings.Contains(out, `"closed": null`) {
 		t.Errorf("a refused note switched the epic:\n%s", out)
 	}
 
-	if _, code := runIn(t, "user: epic is next\n", "epic", "activate", box, "--note", "-"); code != 0 {
-		t.Fatalf("epic activate --note -: exit %d", code)
+	if _, code := runIn(t, "user: epic is next\n", "epic", "move", box, "active", "--note", "-"); code != 0 {
+		t.Fatalf("epic move --note -: exit %d", code)
 	}
-	if body := readBody(t, box); !strings.HasSuffix(body, " activated — user: epic is next\n") {
-		t.Errorf("the note read from stdin must be on the activated line:\n%s", body)
+	if body := readBody(t, box); !strings.HasSuffix(body, " someday → active — user: epic is next\n") {
+		t.Errorf("the note read from stdin must end the line of the move:\n%s", body)
 	}
 }

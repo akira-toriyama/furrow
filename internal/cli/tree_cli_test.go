@@ -13,7 +13,6 @@ import (
 type groupJSON struct {
 	ID       *string `json:"id"`
 	Title    string  `json:"title"`
-	Active   bool    `json:"active"`
 	Progress *struct {
 		Done  int `json:"finished"`
 		Total int `json:"total"`
@@ -46,11 +45,8 @@ func buildTreeBoard(t *testing.T) (epic, gate, waiter, loose string) {
 	}
 	epic = e.ID
 	gate = addTask(t, "the gate", "-e", epic, "--lane", "ready")
-	waiter = addTask(t, "waits on the gate", "-e", epic, "--lane", "ready")
+	waiter = addTask(t, "waits on the gate", "-e", epic, "--lane", "ready", "--dep", gate)
 	loose = addTask(t, "unrelated")
-	if _, code := run(t, "set", waiter, "--add-dep", gate); code != 0 {
-		t.Fatal("dep")
-	}
 	return epic, gate, waiter, loose
 }
 
@@ -184,8 +180,13 @@ func TestCLITreeJSONGroupsAndCarriesTheDerivedFacts(t *testing.T) {
 		}
 		if string(g["id"]) == "null" {
 			unfiled++
-			if len(g) != 2 || g["tasks"] == nil {
-				t.Errorf("the unfiled group is {id: null, tasks}, got %s", l)
+			for k, v := range g {
+				if s := string(v); (k == "tasks") == (s == "null" || s == "[]") {
+					t.Errorf("the unfiled group holds its tasks and nothing else, got %s = %s", k, s)
+				}
+			}
+			if len(g) != len(group[0]) {
+				t.Errorf("the unfiled group has %d keys, want an epic's group's %d:\n%s", len(g), len(group[0]), l)
 			}
 		}
 	}

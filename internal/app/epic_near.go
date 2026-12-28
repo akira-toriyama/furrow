@@ -17,8 +17,8 @@ const epicCandidateLimit = 5
 // epicNotFound is the miss of every epic ref, whichever path resolved it: the
 // epics nearest to ref as the candidates, nearest first. The message counts the
 // board when they are not all of it, so a cut list never reads as the board.
-func epicNotFound(ref string, epics []core.Epic) *core.Error {
-	near := nearestEpics(ref, epics, epicCandidateLimit)
+func epicNotFound(ref string, epics []core.Epic, lanes core.EpicLanes) *core.Error {
+	near := nearestEpics(ref, epics, lanes, epicCandidateLimit)
 	msg := fmt.Sprintf("unknown epic %q", ref)
 	if len(near) < len(epics) {
 		msg += fmt.Sprintf(" (candidates holds the %d nearest of %d epics; `furrow epic ls --all-repos` lists the open ones)", len(near), len(epics))
@@ -29,7 +29,7 @@ func epicNotFound(ref string, epics []core.Epic) *core.Error {
 // nearestEpics is the ids of the n epics whose id or title comes closest to
 // ref, nearest first. On a tie an id beats a title (a title can quote another
 // epic's id), an open epic a closed one, and then the lower id.
-func nearestEpics(ref string, epics []core.Epic, n int) []string {
+func nearestEpics(ref string, epics []core.Epic, lanes core.EpicLanes, n int) []string {
 	type hit struct {
 		id      string
 		dist    int
@@ -40,7 +40,7 @@ func nearestEpics(ref string, epics []core.Epic, n int) []string {
 	hits := make([]hit, 0, len(epics))
 	for i := range epics {
 		e := &epics[i]
-		h := hit{id: e.ID, dist: refDistance(want, []rune(strings.ToLower(e.ID)), false), closed: !e.IsOpen()}
+		h := hit{id: e.ID, dist: refDistance(want, []rune(strings.ToLower(e.ID)), false), closed: !e.IsOpen(lanes)}
 		if d := refDistance(want, []rune(strings.ToLower(e.Title)), true); d < h.dist {
 			h.dist, h.byTitle = d, true
 		}

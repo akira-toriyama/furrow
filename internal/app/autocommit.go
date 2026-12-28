@@ -78,14 +78,10 @@ func (a *App) AutoCommitFlush(ctx context.Context, cmd string, args []string, op
 		warn("board %s is not inside a git repository — nothing committed. Run `git init` in the board's directory to enable autocommit", a.Dir)
 		return res
 	}
-	spec, err := r.RelPath(a.Dir)
-	if err != nil {
-		warn("could not locate the board under its git repo (%v) — nothing committed", err)
-		return res
-	}
+	spec := r.DirSpec()
 	// Ownership guard. Only commit when the board sits at the git repo's own top
 	// level — the board dir IS the toplevel, or its immediate child like
-	// `.furrow` (RelPath has no slash). A deeper path means gitrepo.Open walked
+	// `.furrow` (DirSpec has no slash). A deeper path means gitrepo.Open walked
 	// UP past the board's own (missing) repo into an ENCLOSING one — a code repo,
 	// a dotfiles home — where committing .furrow/ would drop board commits into
 	// an unrelated history on whatever branch is checked out. Skip loudly rather
@@ -104,7 +100,14 @@ func (a *App) AutoCommitFlush(ctx context.Context, cmd string, args []string, op
 	// contract makes the damage silent. The mutation is safely on disk; the
 	// next mutation or `furrow sync` picks it up once the operation is done.
 	if op, busy := r.MidOperation(ctx); busy {
-		warn("a git %s is in progress in %s — nothing committed; %s", op, r.Toplevel(), opRemedy(op))
+		remedy := opRemedy(op)
+		// What doctor says of the same directory: neither `--continue` nor
+		// `--abort` ends a rebase that died before it began (t-pfkj).
+		if _, dead := r.RebaseLeftover(ctx); dead {
+			remedy = "it is just starting, or died before it began and can be neither finished nor aborted: run `furrow sync`, " +
+				"which clears a dead one or says why it cannot tell"
+		}
+		warn("a git %s is in progress in %s — nothing committed; %s", op, r.Toplevel(), remedy)
 		return res
 	}
 
@@ -116,6 +119,7 @@ func (a *App) AutoCommitFlush(ctx context.Context, cmd string, args []string, op
 	if len(changes) == 0 {
 		return res // a mutation that changed no bytes (e.g. `set` to the same value) — silent
 	}
+	a.clearStaging(r.Toplevel(), spec, changes)
 
 	commitPaths, committedBodies, pendingBodies, foreign := partitionSync(spec, changes, SyncOpts{Bodies: a.touchedBodyIDs()})
 	res.PendingBodies = pendingBodies

@@ -88,11 +88,11 @@ func TestCLIDueRoundTrip(t *testing.T) {
 		t.Errorf("human show should carry the due line:\n%s", out)
 	}
 
-	// A task with no date carries no key and no line — never a 0001-01-01.
+	// A task with no date has a null due and no line — never a 0001-01-01.
 	plain := addTask(t, "undated", "-r", "o/r")
 	out, _ = run(t, "--json", "show", plain)
-	if strings.Contains(out, "\"due\"") {
-		t.Errorf("an undated task must carry no due key:\n%s", out)
+	if !strings.Contains(out, `"due": null`) {
+		t.Errorf("an undated task's due must be null:\n%s", out)
 	}
 	out, _ = run(t, "show", plain)
 	if strings.Contains(out, "due:") || strings.Contains(out, "0001-01-01") {
@@ -175,8 +175,8 @@ func TestCLISetDueEnvelope(t *testing.T) {
 	if !slices.Contains(env.Changed, "due") {
 		t.Errorf("--clear-due must report due as changed: %v", env.Changed)
 	}
-	if _, ok := env.After["due"]; ok {
-		t.Errorf("after.due should be absent once cleared: %v", env.After)
+	if due, ok := env.After["due"]; !ok || due != nil {
+		t.Errorf("after.due = %v (there: %v), want null once cleared", due, ok)
 	}
 }
 
@@ -474,7 +474,7 @@ func TestCLIExemptLanesAreNeverRenderedOverdue(t *testing.T) {
 func TestCLITreeShowsDue(t *testing.T) {
 	freezeClock(t)
 	initStore(t)
-	epic, code := run(t, "--json", "epic", "add", "ops", "-r", "o/r")
+	epic, code := run(t, "--json", "epic", "add", "ops")
 	if code != 0 {
 		t.Fatalf("epic add exit = %d:\n%s", code, epic)
 	}
@@ -621,8 +621,8 @@ func TestCLISetDueShiftPreview(t *testing.T) {
 	stdout, stderr := mustSplit(t, "set", "-q", "id:"+a+","+b, "--due-shift", "+7d")
 	for _, want := range []string{
 		"would set 2 task(s)",
-		"due 2126-11-21 21:30  → 2126-11-28 21:30",
-		"due 2126-11-20 23:59  → 2126-11-27 23:59",
+		"due 2126-11-21 21:30  due → 2126-11-28 21:30",
+		"due 2126-11-20 23:59  due → 2126-11-27 23:59",
 		"re-run with --yes to apply",
 	} {
 		if !strings.Contains(stdout, want) {
@@ -708,7 +708,7 @@ func TestCLISetDueShiftPreview(t *testing.T) {
 		t.Errorf("the applied lines should echo each shifted due:\n%s", stdout)
 	}
 	out = mustRun(t, "--json", "show", c)
-	if strings.Contains(out, `"due"`) {
+	if !strings.Contains(out, `"due": null`) {
 		t.Errorf("the undated task must stay undated:\n%s", out)
 	}
 }

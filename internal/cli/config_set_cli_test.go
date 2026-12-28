@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -99,6 +100,12 @@ func TestConfigSetRefusals(t *testing.T) {
 	// warning, so the writer refuses it outright.
 	if fe, _ := runErr(t, "config", "set", "priority.step", "0"); fe == nil || fe.Code != core.CodeValidation {
 		t.Errorf("a clamp-bound value must be refused, got %+v", fe)
+	}
+	// Past the largest priority a write takes, both keys alike.
+	for _, key := range []string{"priority.step", "priority.default"} {
+		if fe, _ := runErr(t, "config", "set", key, "9223372036854775807"); fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "must be <= 1000000000") {
+			t.Errorf("%s past the range must be refused with the bound, got %+v", key, fe)
+		}
 	}
 	if fe, _ := runErr(t, "config", "set", "lint.epic_required", "yes"); fe == nil || fe.Code != core.CodeValidation {
 		t.Errorf("a non-bool for a bool key must be exit 2, got %+v", fe)
@@ -210,5 +217,37 @@ func TestConfigSetRevisitWatchLanes(t *testing.T) {
 	}
 	if readBoardConfig(t) != before {
 		t.Error("a refused set must write nothing")
+	}
+}
+
+// `config set` knows the lint codes: one that names no check used to be written
+// at exit 0 and warned about by the next lint. The refusal is `lint --code`'s,
+// candidates included, and a real code is written as before.
+func TestConfigSetRefusesAnUnknownLintCode(t *testing.T) {
+	initStore(t)
+	before := readBoardConfig(t)
+	want, _ := runErr(t, "lint", "--code", "nosuch")
+	for _, kv := range [][2]string{
+		{"lint.severity.nosuch", "error"},
+		{"lint.ignore_codes", "nosuch"},
+		{"lint.ignore_codes", "reconcile-gap,nosuch"},
+	} {
+		fe, _ := runErr(t, "config", "set", kv[0], kv[1])
+		if fe == nil || fe.Code != core.CodeValidation || !reflect.DeepEqual(fe.Candidates, want.Candidates) || len(fe.Candidates) == 0 {
+			t.Errorf("config set %s %s must be exit 2 with the lint codes as candidates, got %+v", kv[0], kv[1], fe)
+			continue
+		}
+		if fe.Subject != "config" || !strings.HasPrefix(fe.Msg, kv[0]+": ") || !strings.HasSuffix(fe.Msg, want.Msg) {
+			t.Errorf("config set %s %s: subject %q, message %q; want the key, then %q", kv[0], kv[1], fe.Subject, fe.Msg, want.Msg)
+		}
+	}
+	if readBoardConfig(t) != before {
+		t.Error("a refused set must write nothing")
+	}
+	mustRun(t, "config", "set", "lint.severity.due-overdue", "error")
+	mustRun(t, "config", "set", "lint.ignore_codes", "reconcile-gap,epic-no-active")
+	leaveKeyEmpty(t, "lint.ignore_codes") // and back to none
+	if ps, _ := lintProblems(t); len(ps) != 0 {
+		t.Errorf("lint after legal sets: %+v", ps)
 	}
 }

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 )
@@ -8,11 +9,13 @@ import (
 // lintCodes is the authoritative registry of every stable kebab-case `code` that
 // `furrow lint` can emit. It is the closed vocabulary two features check against:
 //
-//   - `lint --code`/`--exclude-code` VALIDATE their tokens against it — an unknown
-//     token is exit 2 with these as `candidates` (symmetric with an unknown lane:
+//   - `lint --code`/`--exclude-code`, and a `config set` of the two keys below,
+//     VALIDATE their tokens against it (CheckLintCodes) — an unknown token is
+//     exit 2 with these as `candidates` (symmetric with an unknown lane:
 //     clamp-don't-reject is a config-file policy, never for an explicit CLI arg).
-//   - `[lint].ignore_codes` is CLAMPED against it — an unknown entry is a harmless
-//     no-op (it matches nothing) that `furrow lint` warns about, never an error.
+//   - `[lint].ignore_codes` and `[lint.severity]`, as READ, are CLAMPED against
+//     it — an unknown entry is a harmless no-op (it matches nothing) that `furrow
+//     lint` warns about, never an error.
 //
 // Codes are produced at scattered emission sites across core, app, and cli — so
 // this list, NOT those sites, is the single source of truth. EVERY new lint
@@ -44,6 +47,7 @@ var lintCodes = map[string]bool{
 	"anchor-undated":          true,
 	"anchor-unset":            true,
 	"archive-backlog":         true,
+	"asset-case-clash":        true,
 	"asset-missing":           true,
 	"blank-entry":             true,
 	"updated-in-future":       true,
@@ -66,18 +70,19 @@ var lintCodes = map[string]bool{
 	"epic-dep-cycle":          true,
 	"epic-dep-missing":        true,
 	"epic-dep-open":           true,
-	"epic-duplicate-id":       true,
-	"epic-id-pattern":         true,
+	"epic-empty":              true,
 	"epic-missing":            true,
 	"epic-multi-active":       true,
 	"epic-no-active":          true,
-	"epic-other-repo":         true,
+	"epic-open-closed":        true,
 	"epic-required":           true,
 	"epic-successor-closed":   true,
 	"epic-successor-dep":      true,
 	"epic-successor-missing":  true,
 	"epic-successor-standing": true,
+	"epic-unknown-lane":       true,
 	"id-pattern":              true,
+	"meta-type":               true,
 	"missing-body":            true,
 	"orphan-asset":            true,
 	"orphan-body":             true,
@@ -95,7 +100,9 @@ var lintCodes = map[string]bool{
 	"shard-misnamed":          true,
 	"shard-outdated":          true,
 	"stale-inbox":             true,
+	"start-passed":            true,
 	"unknown-lane":            true,
+	"unknown-meta-key":        true,
 	"unknown-shard-key":       true,
 	"value-range":             true,
 }
@@ -106,6 +113,25 @@ func IsLintCode(code string) bool { return lintCodes[code] }
 // LintCodeList returns the known lint codes, sorted — the did-you-mean
 // `candidates` array for an unknown `lint --code`/`--exclude-code` token.
 func LintCodeList() []string { return slices.Sorted(maps.Keys(lintCodes)) }
+
+// CheckLintCodes rejects the first token that is not a known lint code, with the
+// full vocabulary in Candidates — the did-you-mean guard a closed vocabulary gets
+// (symmetric with an unknown lane), so a typo'd code on a command line is a loud
+// exit 2: `lint --code` would list nothing, and `config set` would store a key
+// that does nothing.
+func CheckLintCodes(codes []string) error {
+	for _, c := range codes {
+		if !IsLintCode(c) {
+			return &Error{
+				Code:       CodeValidation,
+				Kind:       KindValidation,
+				Msg:        fmt.Sprintf("unknown lint code %q (`furrow vocab lint-codes` prints the vocabulary)", c),
+				Candidates: LintCodeList(),
+			}
+		}
+	}
+	return nil
+}
 
 // ProblemFilter narrows a lint problem set. The zero value filters nothing.
 //

@@ -11,9 +11,10 @@
 # of the same name.
 #
 # Who runs it: claude-epic-guard (dotfiles), when a Claude Code session runs
-# `furrow epic done <epic>` on the board and the epic's repos include a clone
-# that holds this file. A human can run it by hand; it reads the board furrow
-# resolves from where it is run.
+# `furrow epic done <epic>`, or `furrow epic move <epic>... <lane>` to a closed
+# lane, on the board and the epic's repos include a clone that holds this file.
+# A human can run it by hand; it reads the board furrow resolves from where it
+# is run.
 #
 # The decision reads the epic E and its refresh tasks — the members that carry
 # BOTH the label examples-refresh and the repo of the example — so it can never

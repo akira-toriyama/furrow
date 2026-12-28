@@ -58,7 +58,7 @@ func TestUpgradeRefusesABoardBelowTheFloor(t *testing.T) {
 }
 
 // A refusal is total. With the hot store at the floor and the archive below
-// it, raising the hot one alone would leave a v13 board over an archive no
+// it, raising the hot one alone would leave a v14 board over an archive no
 // furrow can write or upgrade — so pass 1 gates every store before pass 2
 // writes any, and the message says which store holds the board back.
 func TestUpgradeBelowTheFloorRefusesTheWholeBoard(t *testing.T) {
@@ -74,8 +74,8 @@ func TestUpgradeBelowTheFloorRefusesTheWholeBoard(t *testing.T) {
 
 	_, err := a.Upgrade(true)
 	fe := wantTooOld(t, err)
-	if !strings.HasPrefix(fe.Msg, arcDir+": ") {
-		t.Errorf("the refusal must name the store below the floor (%s): %q", arcDir, fe.Msg)
+	if !strings.HasPrefix(fe.Msg, "archive store: ") {
+		t.Errorf("the refusal must name the store below the floor: %q", fe.Msg)
 	}
 	if got, _ := os.ReadFile(hotMeta); !bytes.Equal(got, floorMeta) {
 		t.Errorf("the hot store was raised although the archive refused: %q", got)
@@ -83,19 +83,21 @@ func TestUpgradeBelowTheFloorRefusesTheWholeBoard(t *testing.T) {
 }
 
 // A store with shards and no meta.json declares no layout at all, so there is
-// nothing to say it is at the floor: refused, in words that do not call it
-// "schema v0". (furrow's advice for a garbled meta.json used to be "delete it
-// and re-stamp with `furrow upgrade --yes`"; with the floor that is this
-// refusal, so the advice is now "restore it from git" alone.)
+// nothing to say it is at the floor: refused, in words that neither call it
+// "schema v0" nor send its owner to an older furrow, which would refuse it the
+// same way.
 func TestUpgradeRefusesShardsWithoutMeta(t *testing.T) {
 	a, meta := outdatedBoard(t)
 	if err := os.Remove(meta); err != nil {
 		t.Fatal(err)
 	}
 	_, err := a.Upgrade(true)
-	fe := wantTooOld(t, err)
-	if !strings.Contains(fe.Msg, "declares no schema version") || strings.Contains(fe.Msg, "v0") {
-		t.Errorf("message = %q, want it to say the board declares no version, not name a v0", fe.Msg)
+	fe := core.AsError(err)
+	if fe == nil || fe.Kind != core.KindMetaMissing || !strings.Contains(fe.Msg, "restore it from git") {
+		t.Fatalf("upgrade error = %v, want meta-missing", err)
+	}
+	if strings.Contains(fe.Msg, "v0") || strings.Contains(fe.Msg, "release") {
+		t.Errorf("message = %q, want no v0 and no older furrow in it", fe.Msg)
 	}
 	if _, err := os.Stat(meta); !os.IsNotExist(err) {
 		t.Error("a refused upgrade stamped meta.json")
@@ -122,12 +124,13 @@ func TestUpgradeStampsAFreshUnstampedStore(t *testing.T) {
 	}
 }
 
-// The v5 -> v6 conversion is gone with the floor, so the keys it consumed —
-// `type` and `parent`, retired in v6 — are ordinary unknown keys now: upgrade
-// carries them through untouched, lint names them, and `furrow tidy
-// --unknown-keys` is how a board drops them. The one thing upgrade must not do
-// is act on them (file the task under an epic, turn it into one).
-func TestUpgradeLeavesRetiredV5KeysParked(t *testing.T) {
+// A conversion goes when the floor rises past it, so the keys it consumed —
+// `type` and `parent`, retired in v6, and `status`, `reviewed` and `body`,
+// retired in v13 — are ordinary unknown keys now: upgrade carries them through
+// untouched, lint names them, and `furrow tidy --unknown-keys` is how a board
+// drops them. The one thing upgrade must not do is act on them (move the task
+// to the old lane, file it under an epic, turn it into one).
+func TestUpgradeLeavesTheKeysOfARetiredConversionParked(t *testing.T) {
 	dir := t.TempDir()
 	a, err := Init(dir)
 	if err != nil {
@@ -138,7 +141,7 @@ func TestUpgradeLeavesRetiredV5KeysParked(t *testing.T) {
 	raw := `{
   "id": "t-old01",
   "title": "filed under an epic, the v5 way",
-  "status": "backlog",
+  "lane": "backlog",
   "priority": 100,
   "labels": [],
   "repos": [],
@@ -148,9 +151,10 @@ func TestUpgradeLeavesRetiredV5KeysParked(t *testing.T) {
   "created": "2026-06-01T10:00:00Z",
   "updated": "2026-07-01T10:00:00Z",
   "closed": null,
-  "reviewed": null,
   "body": "bodies/t-old01.md",
   "parent": "t-box01",
+  "reviewed": "2026-06-20T01:02:03Z",
+  "status": "ready",
   "type": "epic"
 }
 `
@@ -167,14 +171,10 @@ func TestUpgradeLeavesRetiredV5KeysParked(t *testing.T) {
 	if _, err := a.Upgrade(true); err != nil {
 		t.Fatal(err)
 	}
-	// The changes are v13's own: the board is on the floor layout, so the
-	// shard says `status`, which the upgrade respells in place, and carries
-	// `reviewed` and `body`, which v13 drops.
-	want := strings.Replace(raw, `"status": "backlog"`, `"lane": "backlog"`, 1)
-	want = strings.Replace(want, "  \"reviewed\": null,\n", "", 1)
-	want = strings.Replace(want, "  \"body\": \"bodies/t-old01.md\",\n", "", 1)
-	if got, _ := os.ReadFile(shard); string(got) != want {
-		t.Errorf("upgrade changed more than v13's own keys in a shard carrying retired keys:\n%s", got)
+	// The one change is v14's own: the shard gains an empty meta, before the
+	// keys it parks.
+	if got, want := readFile(t, fdir, "tasks/t-old01.json"), strings.Replace(raw, `"closed": null,`, `"closed": null,`+"\n  \"meta\": {},", 1); got != want {
+		t.Errorf("upgrade changed a shard carrying retired keys:\n%s", got)
 	}
 	epics, err := a.Store.LoadEpics()
 	if err != nil {
@@ -203,8 +203,11 @@ func TestUpgradeLeavesRetiredV5KeysParked(t *testing.T) {
 	if !rep.Applied || len(rep.UnknownKeys) == 0 {
 		t.Errorf("tidy --unknown-keys = %+v, want it to drop the retired keys", rep)
 	}
-	if got, _ := os.ReadFile(shard); strings.Contains(string(got), `"parent"`) || strings.Contains(string(got), `"type"`) {
-		t.Errorf("tidy --unknown-keys left a retired key:\n%s", got)
+	got, _ := os.ReadFile(shard)
+	for _, key := range []string{"body", "parent", "reviewed", "status", "type"} {
+		if strings.Contains(string(got), `"`+key+`":`) {
+			t.Errorf("tidy --unknown-keys left the retired key %s:\n%s", key, got)
+		}
 	}
 }
 

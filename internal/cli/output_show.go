@@ -6,6 +6,8 @@ package cli
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -66,7 +68,7 @@ func factsOf(it app.ShowItem) showFacts {
 // facts, so they read `false` and `null` on picks that are actionable by
 // construction. A shape two commands emit is changed on purpose or not at all.
 type taskView struct {
-	core.Task
+	taskRow
 	Body string `json:"body"`
 }
 
@@ -80,12 +82,13 @@ type taskView struct {
 //   - ALWAYS present there, null when there is no successor. Omitting it would
 //     leave a reader unable to tell "nothing took over" from a binary that
 //     predates the key (RepeatReport's reasoning, and `closed`'s own null).
-//   - ABSENT from both --no-body shapes, as `body` is. metaView has to stay
-//     an `ls` row plus `blocks`, which cannot carry it, and the app derives the
-//     pointer only on a read that loads bodies. metaBacklinkView goes without
-//     it for that second reason alone: its mentioned_by comes from a separate
-//     scan of every body, so "--no-body reads no body" is NOT the rule — the
-//     key is absent exactly where `body` is.
+//   - ABSENT from every shape that has no `body`: the two of --no-body and the
+//     two of --outline. metaView has to stay an `ls` row plus `blocks`, which
+//     cannot carry it, and the app derives the pointer only on a read that
+//     loads bodies. metaBacklinkView goes without it for that second reason
+//     alone: its mentioned_by comes from a separate scan of every body, so
+//     "--no-body reads no body" is NOT the rule — the key is absent exactly
+//     where `body` is.
 //   - Never on taskView: brief's picks are open tasks.
 //
 // Its value is mentionRef, not a bare id like deps and epic: those repeat an id
@@ -97,7 +100,7 @@ type taskView struct {
 // It goes after the showFacts embed, for showFacts' own reason: a new key
 // appends, and every key before it keeps its place.
 type showTaskView struct {
-	core.Task
+	taskRow
 	Body string `json:"body"`
 	showFacts
 	HandedOnTo *mentionRef `json:"handed_on_to"`
@@ -115,7 +118,7 @@ func handedOnRef(r *app.TaskRef) *mentionRef {
 // metaBacklinkView is `show --no-body --backlinks`: metadata plus mentioned_by,
 // with no `body` key at all (absent, not an empty placeholder).
 type metaBacklinkView struct {
-	core.Task
+	taskRow
 	MentionedBy []mentionRef `json:"mentioned_by"`
 	showFacts
 }
@@ -126,49 +129,81 @@ type metaBacklinkView struct {
 // the one an agent uses to decide what to pick up. `blocks` follows them: every
 // key of an `ls` row, in its order, then the one fact only `show` computes.
 type metaView struct {
-	core.Task
+	taskRow
 	showFacts
 }
 
-// showView picks the JSON shape for one `show` result. Body and backlinks are
-// each opt-in/out; an omitted facet means its key is absent, and with both off
-// the shape is the task plus its derived facts — every key of a `ls` element
-// (listItemView), then `blocks` — which is what makes `show --no-body --json` a
-// drop-in for the row an agent would otherwise have re-fetched through `ls`.
-func showView(it app.ShowItem, mentions []core.Task, noBody, backlinks bool) any {
+// outlineView is `show --outline`: metaView, then the body's headings. outline
+// is there whenever the flag is ([] for a body without one) and absent whenever
+// it is not, so it is a type of its own rather than an omitempty key.
+type outlineView struct {
+	metaView
+	Outline []headingView `json:"outline"`
+}
+
+// outlineBacklinkView is `show --outline --backlinks`.
+type outlineBacklinkView struct {
+	metaBacklinkView
+	Outline []headingView `json:"outline"`
+}
+
+// showView picks the JSON shape for one `show` result; body is what
+// bodyRead.of gave for it. Body and backlinks are each opt-in/out; an omitted
+// facet means its key is absent, and with both off the shape is the task plus
+// its derived facts — every key of a `ls` element (listItemView), then
+// `blocks` — which is what makes `show --no-body --json` a drop-in for the row
+// an agent would otherwise have re-fetched through `ls`.
+func showView(it app.ShowItem, body string, mentions []core.Task, read bodyRead, backlinks bool) any {
+	row, facts := newTaskRow(it.Task), factsOf(it)
 	switch {
-	case noBody && backlinks:
-		return metaBacklinkView{Task: it.Task, showFacts: factsOf(it), MentionedBy: toMentionRefs(mentions)}
-	case noBody:
-		return metaView{Task: it.Task, showFacts: factsOf(it)}
+	case (read.none || read.outline) && backlinks:
+		meta := metaBacklinkView{taskRow: row, showFacts: facts, MentionedBy: toMentionRefs(mentions)}
+		if read.outline {
+			return outlineBacklinkView{meta, outlineOf(body)}
+		}
+		return meta
+	case read.none || read.outline:
+		meta := metaView{taskRow: row, showFacts: facts}
+		if read.outline {
+			return outlineView{meta, outlineOf(body)}
+		}
+		return meta
 	case backlinks:
-		return backlinkView{Task: it.Task, showFacts: factsOf(it), Body: it.Body, MentionedBy: toMentionRefs(mentions), HandedOnTo: handedOnRef(it.HandedOnTo)}
+		return backlinkView{taskRow: row, showFacts: facts, Body: body, MentionedBy: toMentionRefs(mentions), HandedOnTo: handedOnRef(it.HandedOnTo)}
 	default:
-		return showTaskView{Task: it.Task, showFacts: factsOf(it), Body: it.Body, HandedOnTo: handedOnRef(it.HandedOnTo)}
+		return showTaskView{taskRow: row, showFacts: facts, Body: body, HandedOnTo: handedOnRef(it.HandedOnTo)}
 	}
 }
 
 // emitShowTask renders `show`'s one task: an OBJECT under --json, the same
-// object on one line under --ndjson, the detail block otherwise. `show <id>`
-// handles one thing by SIGNATURE, so it answers with one thing — the rule the
-// root help states, and the shape `epic show` (which emits a `show <epic>`
-// through emitEpicDetail) has always had. mentions is read only when
-// --backlinks ran.
-func emitShowTask(a *app.App, it *app.ShowItem, mentions []core.Task, noBody, backlinks bool) {
+// object on one line under --ndjson, and otherwise the detail block, or the
+// part of the body read asks for in its place. `show <id>` handles one thing
+// by SIGNATURE, so it answers with one thing — the rule the root help states,
+// and the shape `epic show` (which emits a `show <epic>` through
+// emitEpicDetail) has always had. mentions is read only when --backlinks ran.
+func emitShowTask(a *app.App, it *app.ShowItem, mentions []core.Task, read bodyRead, backlinks bool) error {
+	body, err := read.of(it.Task.ID, it.Body)
+	if err != nil {
+		return err
+	}
 	if jsonMode() {
-		emitObject(showView(*it, mentions, noBody, backlinks))
-		return
+		emitObject(showView(*it, body, mentions, read, backlinks))
+		return nil
+	}
+	if read.bodyOnly() {
+		printBodyPart(read, body)
+	} else {
+		printTaskDetail(a, it, body)
 	}
 	if backlinks {
-		printTaskDetailWithBacklinks(a, it, it.Body, mentions)
-		return
+		printMentions(mentions)
 	}
-	printTaskDetail(a, it, it.Body)
+	return nil
 }
 
-// repeatAnchorNote names the series start beside the rule. Without it the rule
-// alone cannot be read: FREQ=MONTHLY says nothing about WHICH day, which lives
-// in the anchor the rule is expanded from.
+// repeatAnchorNote names the date the series counts from beside the rule.
+// Without it the rule alone cannot be read: FREQ=MONTHLY says nothing about
+// WHICH day, which lives in the anchor the rule is expanded from.
 func repeatAnchorNote(a *app.App, t *core.Task) string {
 	if t.RepeatAnchor == nil {
 		return ""
@@ -200,6 +235,19 @@ func dueDetail(a *app.App, t *core.Task) string {
 	return s
 }
 
+// startDetail is dueDetail for the start date: the board-calendar timestamp,
+// marked while it is what keeps the task out of `next`. "" when there is none.
+func startDetail(a *app.App, t *core.Task) string {
+	if t.Start == nil {
+		return ""
+	}
+	s := calendarTime(a, *t.Start)
+	if a.HeldByStart(t) {
+		s += "  (not yet)"
+	}
+	return s
+}
+
 // epicDetailLine renders the `epic:` value: the membership id followed by the
 // epic's title, so reading one task no longer means a second `epic show` to learn
 // which epic "e-k3m9" is (t-3acv; six drill runs and an independent refutation
@@ -219,11 +267,12 @@ func epicDetailLine(id string, ref *app.EpicRef) string {
 	return line
 }
 
-// anchorDetailLine renders the `follows:` value: the epic the due follows, its
-// title, its day, and the due as a D-N count against that day — the
-// derivation furrow never stores, computed here from due − anchor in the
-// board's calendar. ref is nil when the pointer names no epic (the bare id,
-// lint's anchor-missing) and Date is "" when the epic has no day (anchor-unset).
+// anchorDetailLine renders the `follows:` value: the epic the dates follow, its
+// title, its day, and the due as a D-N count against that day, or the start of
+// a task with no due — the derivation furrow never stores, computed here from
+// the date and the anchor in the board's calendar. ref is nil when the pointer
+// names no epic (the bare id, lint's anchor-missing) and Date is "" when the
+// epic has no day (anchor-unset).
 func anchorDetailLine(a *app.App, t *core.Task, ref *app.AnchorRef) string {
 	if ref == nil {
 		return t.Follows
@@ -233,17 +282,21 @@ func anchorDetailLine(a *app.App, t *core.Task, ref *app.AnchorRef) string {
 		return line + "  (no day set on the epic)"
 	}
 	line += "  " + ref.Date
-	if t.Due != nil {
-		if days, err := core.AnchorOffsetDays(ref.Date, *t.Due, a.Calendar()); err == nil {
-			line += "  (due at " + core.FormatAnchorOffset(days) + ")"
+	word, date := "due", t.Due
+	if date == nil {
+		word, date = "start", t.Start
+	}
+	if date != nil {
+		if days, err := core.AnchorOffsetDays(ref.Date, *date, a.Calendar()); err == nil {
+			line += "  (" + word + " at " + core.FormatAnchorOffset(days) + ")"
 		}
 	}
 	return line
 }
 
 // printTaskDetail renders a single task's human detail block for `show`. JSON
-// and NDJSON are handled one layer up in emitShow/showView (which is where the
-// --no-body / --backlinks shape lives), so this is the human path only.
+// and NDJSON are handled one layer up in emitShowTask/showView (which is where
+// the bodyRead / --backlinks shape lives), so this is the human path only.
 //
 // It takes the whole ShowItem, not a bare *core.Task, because the two lines that
 // name OTHER entities (epic, deps) must print what those entities ARE, which the
@@ -273,12 +326,6 @@ func printTaskDetail(a *app.App, it *app.ShowItem, body string) {
 	}
 	if t.AssigneeRepo != "" {
 		fmt.Fprintf(out, "assignee-repo: %s\n", t.AssigneeRepo)
-	}
-	if c := t.Claim; c != nil {
-		// The deadline is in the board's calendar, as `claim` printed it when it
-		// was taken: several sessions on several machines read this line, and
-		// they should read the same one.
-		fmt.Fprintf(out, "claim:    %s, %s (until %s)\n", c.By, claimLeft(c.Until.Sub(a.Clock.Now())), calendarTime(a, c.Until))
 	}
 	if len(t.Deps) > 0 {
 		// The tally is the checklist's (t-c7kw): a derived N/M a reader would
@@ -345,11 +392,17 @@ func printTaskDetail(a *app.App, it *app.ShowItem, body string) {
 		// carrying a rule is lint's repeat-on-closed, and both lines are true.
 		fmt.Fprintf(out, "repeat:   handed on to %s\n", strings.TrimLeft(taskRefRow(*it.HandedOnTo), " "))
 	}
+	if s := startDetail(a, t); s != "" {
+		fmt.Fprintf(out, "start:    %s\n", s)
+	}
 	if d := dueDetail(a, t); d != "" {
 		fmt.Fprintf(out, "due:      %s\n", d)
 	}
 	if t.Follows != "" {
 		fmt.Fprintf(out, "follows:  %s\n", anchorDetailLine(a, t, it.AnchorRef))
+	}
+	for _, k := range slices.Sorted(maps.Keys(t.Meta)) {
+		fmt.Fprintf(out, "meta:     %s = %s\n", k, core.MetaText(t.Meta[k]))
 	}
 	fmt.Fprintf(out, "created:  %s\n", humanTime(t.Created))
 	fmt.Fprintf(out, "updated:  %s\n", humanTime(t.Updated))
@@ -375,7 +428,7 @@ type mentionRef struct {
 // the tasks that mention it. mentioned_by is always present (never null) so a
 // "nobody mentions this" result is [] rather than a missing key.
 type backlinkView struct {
-	core.Task
+	taskRow
 	Body        string       `json:"body"`
 	MentionedBy []mentionRef `json:"mentioned_by"`
 	showFacts
@@ -392,11 +445,9 @@ func toMentionRefs(mentions []core.Task) []mentionRef {
 	return refs
 }
 
-// printTaskDetailWithBacklinks renders `show --backlinks`'s human block: the
-// usual detail plus a "Mentioned in" section. JSON/NDJSON go through
-// emitShow/showView (backlinkView), so this is the human path only.
-func printTaskDetailWithBacklinks(a *app.App, it *app.ShowItem, body string, mentions []core.Task) {
-	printTaskDetail(a, it, body)
+// printMentions is the block `show --backlinks` ends its text output with.
+// JSON/NDJSON go through showView (backlinkView), so this is the human path only.
+func printMentions(mentions []core.Task) {
 	fmt.Fprintf(out, "\nMentioned in:\n")
 	refs := toMentionRefs(mentions)
 	if len(refs) == 0 {

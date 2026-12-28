@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v11/internal/app"
@@ -17,42 +18,20 @@ func newTidyCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "tidy",
-		Short: "Prune dead bookkeeping: satisfied done-lane dep edges, parked unknown shard keys (preview unless --yes)",
-		Long: "The mechanized tidy pass: report — and with --yes, prune — the two pieces of\n" +
-			"dead bookkeeping a periodic hand-tidy keeps re-finding. Everything\n" +
-			"judgment-shaped (what a parked dep should become, whether a task should\n" +
-			"retire) stays lint/revisit's to report; tidy applies only what is safe blind.\n\n" +
-			"Two classes, each behind its own selector because each is a policy call:\n\n" +
-			"  --done-deps     dep edges from OPEN tasks to done-lane tasks. Satisfied\n" +
-			"                  edges gate nothing (`next` treats them met) — but a board\n" +
-			"                  may keep them as history on purpose (epic slices wired as\n" +
-			"                  deps), so this is per-run opt-in, never config or default.\n" +
-			"  --unknown-keys  the unknown keys the passthrough parks in task/epic/repo\n" +
-			"                  shards and meta.json, the board's and archive/'s alike (a\n" +
-			"                  row's file names its store) — what `furrow upgrade` \"kept\n" +
-			"                  for a human\" and lint's unknown-shard-key keep naming.\n" +
-			"                  This IS that human's tool: the only alternative was\n" +
-			"                  hand-editing a machine-written shard, which the store\n" +
-			"                  contract forbids. Accepting it accepts that a key a NEWER\n" +
-			"                  furrow wrote is dropped with the junk — the preview names\n" +
-			"                  every key first. A shard still in an older layout's shape\n" +
-			"                  (lint's shard-outdated) holds that layout's keys, not\n" +
-			"                  unknown ones: while the board has one, this class is\n" +
-			"                  refused, preview and --yes alike (schema-upgrade-required,\n" +
-			"                  exit 2) — run `furrow upgrade --yes` first.\n\n" +
-			"With no selector it previews BOTH classes; --yes requires naming what to\n" +
-			"apply. The apply never advances `updated` (a prune is bookkeeping, not\n" +
-			"progress — respace's rule), rewrites only the shards whose bytes change, and\n" +
-			"is idempotent: a re-run finds only what is still there. The board repo's git\n" +
-			"history is the record of what a tidy removed.\n\n" +
-			"--json is one report, {applied, pending, done_deps, unknown_keys}: `pending`\n" +
-			"says the preview found something a --yes run would prune, `applied` that\n" +
-			"this run pruned what it lists, and both false is a board with nothing to\n" +
-			"tidy.",
-		Example: "  furrow tidy                        # preview both classes\n" +
-			"  furrow tidy --unknown-keys --yes   # drop the parked legacy keys\n" +
-			"  furrow tidy --done-deps --yes      # prune satisfied dep edges\n" +
-			"  furrow tidy --json                 # machine preview",
+		Short: "Prune deps on done tasks and unknown keys (preview unless --yes)",
+		Long: "Prune two kinds of dead bookkeeping.\n\n" +
+			"  furrow tidy                        # preview both\n" +
+			"  furrow tidy --done-deps --yes\n" +
+			"  furrow tidy --unknown-keys --yes\n\n" +
+			"--done-deps drops the deps of open tasks on done ones. They block nothing, but\n" +
+			"a board may keep them as history.\n\n" +
+			"--unknown-keys drops the keys that this furrow does not know from the shards\n" +
+			"and meta.json, archive/ included. A newer furrow may have written one, so read\n" +
+			"the preview: it names every key.\n\n" +
+			"A prune does not advance `updated`.\n\n" +
+			"--json is {dry_run, applied, pending, done_deps, unknown_keys}. `pending`: the\n" +
+			"preview found something to prune. `applied`: this run pruned it. Both false:\n" +
+			"there is nothing to tidy.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
@@ -75,11 +54,15 @@ func newTidyCmd() *cobra.Command {
 				emitObject(rep)
 				return nil
 			}
+			// The ids are padded to the longest: a board whose [ids].width was
+			// raised holds ids of two lengths.
+			wID := maxWidth(slices.Concat(column(rep.DoneDeps, func(d app.TidyDoneDep) string { return d.ID }),
+				column(rep.UnknownKeys, func(u app.TidyUnknownKeys) string { return u.ID })))
 			for _, d := range rep.DoneDeps {
-				fmt.Fprintf(out, "done-dep      %-8s  %s\n", d.ID, strings.Join(d.Deps, ", "))
+				fmt.Fprintf(out, "done-dep      %s  %s\n", pad(d.ID, wID), strings.Join(d.Deps, ", "))
 			}
 			for _, u := range rep.UnknownKeys {
-				fmt.Fprintf(out, "unknown-keys  %-8s  %s (%s)\n", u.ID, strings.Join(u.Keys, ", "), u.File)
+				fmt.Fprintf(out, "unknown-keys  %s  %s (%s)\n", pad(u.ID, wID), strings.Join(u.Keys, ", "), u.File)
 			}
 			switch {
 			case !rep.Pending && !rep.Applied:

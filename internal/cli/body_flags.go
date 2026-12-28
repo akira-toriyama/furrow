@@ -5,7 +5,6 @@ import (
 	"os"
 	"strings"
 
-	"github.com/akira-toriyama/furrow/v11/internal/app"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/spf13/cobra"
 )
@@ -22,7 +21,7 @@ type bodyFlags struct {
 
 func (b *bodyFlags) register(cmd *cobra.Command, bodyUsage string) {
 	cmd.Flags().StringVar(&b.body, "body", "", bodyUsage)
-	cmd.Flags().StringVar(&b.file, "body-file", "", "read the body markdown from this file ('-' reads stdin); --body takes the markdown itself, never a path")
+	cmd.Flags().StringVar(&b.file, "body-file", "", "read the body markdown from this file ('-' reads stdin)")
 	cmd.MarkFlagsMutuallyExclusive("body", "body-file")
 }
 
@@ -31,7 +30,7 @@ func (b *bodyFlags) given(cmd *cobra.Command) bool {
 }
 
 // stdinFlag names the flag that will consume stdin, "" when neither does — a
-// caller with another stdin reader (`add --stdin`, `--batch -`) refuses the
+// caller with another stdin reader (`add --batch -`) refuses the
 // combination before text reads anything.
 func (b *bodyFlags) stdinFlag() string {
 	switch {
@@ -47,11 +46,7 @@ func (b *bodyFlags) stdinFlag() string {
 // stdinFree is false when another reader owns stdin, so the refusal below never
 // offers a stdin spelling that the same call would reject.
 //
-// A one-line --body naming an existing path is refused rather than stored: the
-// caller meant the file's contents, and exit 0 with the path as the whole body
-// is the confident wrong answer (t-4x3c — a recurring agent mistake). The
-// escape for a body that really is that one line is stdin, which is never
-// path-checked.
+// A --body that names an existing file is refused (textSource.refusePath).
 func (b *bodyFlags) text(cmd *cobra.Command, stdinFree bool) (string, error) {
 	if flag := b.stdinFlag(); flag != "" {
 		s, err := readTextArg(cmd, "-")
@@ -68,19 +63,52 @@ func (b *bodyFlags) text(cmd *cobra.Command, stdinFree bool) (string, error) {
 	if cmd.Flags().Changed("body-file") {
 		return readBodyFile(b.file)
 	}
-	if !namesFile(b.body) {
-		return b.body, nil
-	}
-	word := app.ShellQuote(b.body)
-	msg := fmt.Sprintf("--body takes the markdown itself, and %q is an existing file — pass --body-file to read it", b.body)
-	candidates := []string{"--body-file " + word}
+	src := textSource{takes: "--body takes the markdown", noun: "body", file: "--body-file"}
 	if stdinFree {
-		msg += " (or pipe it to --body -); to store that one line as the body, pipe the line to --body -"
-		candidates = append(candidates, "--body - < "+word)
+		src.stdin = "--body -"
+	}
+	if err := src.refusePath(b.body); err != nil {
+		return "", err
+	}
+	return b.body, nil
+}
+
+// textSource is one argument that carries text itself, and the spellings beside
+// it that read the text from somewhere else.
+type textSource struct {
+	takes string // the argument and what it takes, opening the refusal
+	noun  string // what the text is stored as
+	file  string // the flag that reads a file; "" when the command has none
+	stdin string // the argument spelled to read stdin; "" when another reader owns stdin
+}
+
+// refusePath refuses a one-line text that names an existing file: the caller
+// meant the file's contents, and exit 0 with the path as the whole text is the
+// confident wrong answer (t-4x3c, t-72at — a recurring agent mistake). The
+// escape for a text that really is that one line is stdin, which is never
+// path-checked.
+func (src textSource) refusePath(text string) error {
+	if !namesFile(text) {
+		return nil
+	}
+	path := strings.TrimSpace(text) // the name that resolved: a padded one opens nothing
+	word := core.ShellQuote(path)
+	var reads, candidates []string
+	if src.file != "" {
+		reads = append(reads, fmt.Sprintf("`%s %s`", src.file, word))
+		candidates = append(candidates, src.file+" "+word)
+	}
+	if src.stdin != "" {
+		reads = append(reads, fmt.Sprintf("`%s` with the file on stdin", src.stdin))
+		candidates = append(candidates, src.stdin+" < "+word)
+	}
+	msg := fmt.Sprintf("%s itself, and %q is an existing file — to read it, pass %s", src.takes, path, strings.Join(reads, " or "))
+	if src.stdin != "" {
+		msg += fmt.Sprintf("; to store that one line as the %s, pass `%s` with the line on stdin", src.noun, src.stdin)
 	}
 	e := core.Validationf("", "%s", msg)
 	e.Candidates = candidates
-	return "", e
+	return e
 }
 
 // readBodyFile reads the file --body-file names. A file with no text is exit 2
@@ -103,9 +131,6 @@ func readBodyFile(path string) (string, error) {
 // internal failure (t-xypx). Whether an empty file is an answer is the
 // caller's rule.
 func readFileArg(flag, path string) (string, error) {
-	if strings.TrimSpace(path) == "" {
-		return "", core.Validationf("", "%s was given an empty value; pass a path, or drop the flag", flag)
-	}
 	data, err := os.ReadFile(path) // #nosec G304 -- the path is the caller's own file-flag argument, read once and never written
 	if err != nil {
 		return "", core.Validationf("", "%s: %v", flag, err)
@@ -120,7 +145,8 @@ func readFileArg(flag, path string) (string, error) {
 // to be a path) leaves s the literal markdown it was passed as.
 func namesFile(s string) bool {
 	s = strings.TrimSpace(s) // " notes.md " still names notes.md once the shell's padding is gone
-	if s == "" || strings.Contains(s, "\n") {
+	// "-" is stdin, even beside a file of that name.
+	if s == "" || s == "-" || strings.Contains(s, "\n") {
 		return false
 	}
 	fi, err := os.Stat(s)

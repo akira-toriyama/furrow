@@ -71,3 +71,35 @@ func (a *App) Backlinks(id string) ([]core.Task, error) {
 	}
 	return links, nil
 }
+
+// NextScope is the scope NextFocus explains, on its own.
+func (a *App) NextScope(o QueryOpts) (EpicScope, error) {
+	f, err := a.NextFocus(o)
+	return f.Scope, err
+}
+
+// The suggestions a move prints, each asked of a read of its own: a test asks
+// one at a time, between writes.
+func (a *App) SuccessorSuggest(id string) *ResolvedSuccessor {
+	return a.ReadEpics().SuccessorSuggest(id)
+}
+
+func (a *App) UncoveredRepos(s *ResolvedSuccessor, repos []string) []string {
+	return a.ReadEpics().UncoveredRepos(s, repos)
+}
+
+func (a *App) SuccessorSpans(s *ResolvedSuccessor, repos []string) bool {
+	return a.ReadEpics().SuccessorSpans(s, repos)
+}
+
+func (a *App) PreviousActiveSuggest(id string) (*PreviousActive, map[string][]string) {
+	return a.ReadEpics().PreviousActiveSuggest(id)
+}
+
+func (a *App) PreviousActiveAmong(id string, only []string) (*PreviousActive, map[string][]string) {
+	return a.ReadEpics().PreviousActiveAmong(id, only)
+}
+
+func (a *App) PreviousPassedAmong(id string, only []string) *PreviousPassed {
+	return a.ReadEpics().PreviousPassedAmong(id, only)
+}

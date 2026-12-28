@@ -1,8 +1,11 @@
 package cli
 
 import (
+	"cmp"
 	"fmt"
 	"io"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,21 +17,22 @@ import (
 // The stale-read guard (--expect-updated) is `edit`'s alone. The board lock
 // makes two writes take turns, but nothing spans a session's READ and its later
 // write, and one write can lose what another made in between: the replacement
-// of a whole body (`edit --body` / `--body-file`), whose text was built from
-// the read. Every other write is an increment — a note appends, set edits the
-// fields it names, a lane move moves — and leaves the other writer's change in
-// place however old the read behind it is, so no other command takes the flag.
+// of a body, or of one section of it (`edit --body` / `--body-file`), whose
+// text was built from the read. Every other write is an increment — a note
+// appends, `edit --replace` changes the strings it names, set the fields, a lane
+// move moves — and leaves the other writer's change in place however old the
+// read behind it is, so no other command takes the flag.
 // The caller declares "I replaced the body I read at updated=<ts>": pass the
 // stamp that read emitted, and when the entity was written since, the
 // replacement is refused (kind stale-read, exit 2) and nothing is written —
-// app.SetBody / app.EpicSetBody compare the stamp inside the write.
+// the app compares the stamp inside the write (app.SetBody and its twins).
 const expectUpdatedFlag = "expect-updated"
 
 // addExpectUpdatedFlag registers --expect-updated (on `edit`, the one command
 // whose write replaces what another writer made).
 func addExpectUpdatedFlag(cmd *cobra.Command) {
 	cmd.Flags().String(expectUpdatedFlag, "",
-		"the updated stamp from the read this body was written from (RFC3339); when the task or epic was written since, the replacement is refused (stale-read, exit 2) and nothing is written")
+		"refuse the replacement (stale-read) unless the task or epic still has this updated stamp, the one you read")
 }
 
 // expectUpdatedArg reads --expect-updated off cmd: nil when the caller didn't
@@ -43,7 +47,7 @@ func expectUpdatedArg(cmd *cobra.Command, subject string) (*time.Time, error) {
 	ts, err := time.Parse(time.RFC3339, raw)
 	if err != nil {
 		return nil, core.Validationf(subject,
-			"--expect-updated %q is not an RFC3339 timestamp (pass `updated` exactly as a read emitted it, e.g. 2026-08-09T12:00:00Z)", raw)
+			"--expect-updated %q is not an RFC3339 timestamp (pass the `updated` of `furrow show %s --json` as it is, e.g. 2026-08-09T12:00:00Z)", raw, core.ShellQuote(subject))
 	}
 	return &ts, nil
 }
@@ -123,7 +127,7 @@ func emitMutationVerb(a *app.App, verb func() string, id string, mutate func() (
 // authority and fails the whole batch before anything is printed. The optional
 // annotate: given a resulting task it returns extra top-level fields merged
 // into THAT task's envelope — the batch twin of emitMutationWith's annotate (done --note
-// surfaces `appended` on each, a single-id set its `clamped`/`renumbered`).
+// surfaces `appended` on each, a single-id set its `renumbered`).
 func emitMutationManyWith(a *app.App, verb string, ids []string, mutate func() ([]*core.Task, error), annotate func(after *core.Task) map[string]any) error {
 	return emitMutationManyTagged(a, verb, ids, nil, mutate, annotate, nil)
 }
@@ -144,6 +148,18 @@ func readBefores(a *app.App, ids []string) map[string]*core.Task {
 	return befores
 }
 
+// laneVerb is the word of a lane write's line: verb, or `noted` for a task that
+// was in the lane already and got the --note alone. The line said "moved" there
+// too, so two sessions that start one task with a note both read it.
+func laneVerb(a *app.App, verb string) func(*core.Task) string {
+	return func(t *core.Task) string {
+		if a.OnlyNoted(t) {
+			return "noted"
+		}
+		return verb
+	}
+}
+
 // emitMutationManyTagged is emitMutationManyWith with a per-task row tag on the
 // HUMAN line: what the write just made of a field the reader asked to change,
 // so a `set --due`/`--due-shift` echoes the instant it bound (in the board's
@@ -154,6 +170,12 @@ func readBefores(a *app.App, ids []string) map[string]*core.Task {
 // already made (readBefores) for its own use; nil reads one here when the
 // envelope needs it.
 func emitMutationManyTagged(a *app.App, verb string, ids []string, befores map[string]*core.Task, mutate func() ([]*core.Task, error), annotate func(after *core.Task) map[string]any, tag func(*core.Task) string) error {
+	return emitMutationMany(a, func(*core.Task) string { return verb }, ids, befores, mutate, annotate, tag)
+}
+
+// emitMutationMany is the one implementation of the batch report. verb words the
+// human line of a task the write changed.
+func emitMutationMany(a *app.App, verb func(*core.Task) string, ids []string, befores map[string]*core.Task, mutate func() ([]*core.Task, error), annotate func(after *core.Task) map[string]any, tag func(*core.Task) string) error {
 	if befores == nil {
 		befores = map[string]*core.Task{}
 		if jsonMode() {
@@ -165,10 +187,10 @@ func emitMutationManyTagged(a *app.App, verb string, ids []string, befores map[s
 		return err
 	}
 	printNotes(a)
-	// annotate runs for every task in EVERY mode: its stderr side — the clamp
-	// and respace notes — is the human reader's only disclosure, and gating it
-	// on jsonMode was how `set --value 9` came to round silently while `value 9`
-	// (through emitMutationWith, which always annotates) said so (t-hs4a).
+	// annotate runs for every task in EVERY mode: its stderr side — the respace
+	// note — is the human reader's only disclosure, and gating it on jsonMode
+	// was how a human `set --before` came to respace a lane without a word
+	// (t-hs4a).
 	extras := make([]map[string]any, len(after))
 	if annotate != nil {
 		for i, t := range after {
@@ -190,7 +212,13 @@ func emitMutationManyTagged(a *app.App, verb string, ids []string, befores map[s
 		return nil
 	}
 	for _, t := range after {
-		line := fmt.Sprintf("%s %s  %s", verb, t.ID, t.Title)
+		did := verb(t)
+		if a.Unchanged(t) {
+			// JSON says it with an empty `changed`. The line has to as well: two
+			// sessions that start one task both read "moved" (t-x193).
+			did = "unchanged"
+		}
+		line := fmt.Sprintf("%s %s  %s", did, t.ID, t.Title)
 		if tag != nil {
 			line = withTags(line, tag(t))
 		}
@@ -208,29 +236,44 @@ func readTextArg(cmd *cobra.Command, s string) (string, error) {
 	if s != "-" {
 		return s, nil
 	}
+	data, err := readStdin(cmd)
+	return string(data), err
+}
+
+// readStdin is the command's stdin, and the only way a command reads it: the
+// text is remembered (stdinRead), so a failure that comes after the read can
+// keep it. It reads to the end even for a caller that takes stdin line by line
+// and may refuse the first one: a text cut short there could not be kept whole.
+func readStdin(cmd *cobra.Command) ([]byte, error) {
 	data, err := io.ReadAll(cmd.InOrStdin())
 	if err != nil {
-		return "", core.Internalf("", "read stdin: %v", err)
+		return nil, core.Internalf("", "read stdin: %v", err)
 	}
-	return string(data), nil
+	stdinRead = data
+	return data, nil
 }
 
 // addNoteFlag registers --note: the word a transition carries into the body
-// it moves (a close, a lane move, an epic's switch). ONE name for it — `epic
-// activate` called it --reason (t-dv7h) — and one input rule, noteFlagText's.
+// it moves (a close, a lane move, an epic's switch). ONE name for it — the
+// epic switch once called it --reason (t-dv7h) — and one input rule,
+// noteFlagText's.
 // usage says what the note records on this command.
 func addNoteFlag(cmd *cobra.Command, p *string, usage string) {
-	cmd.Flags().StringVar(p, "note", "", usage+" ('-' reads stdin)")
+	cmd.Flags().StringVar(p, "note", "", usage+" ('-' reads stdin; for a file, --note - < <path>: a path as the text is exit 2)")
 }
 
 // readNoteFlag is the note a command was given, nil when --note was not
 // passed: `-` reads stdin (readTextArg), and an empty note is exit 2 — the
 // caller asked for a note, and a plain transition would drop it in silence.
+// So is a note that names an existing file (textSource.refusePath).
 // Refused here, before any row is read, so the answer does not depend on
 // what a selection matched (an empty note over an empty selection was exit 0).
 func readNoteFlag(cmd *cobra.Command, raw string) (*string, error) {
 	if !cmd.Flags().Changed("note") {
 		return nil, nil
+	}
+	if err := (textSource{takes: "--note takes the text", noun: "note", stdin: "--note -"}).refusePath(raw); err != nil {
+		return nil, err
 	}
 	text, err := readTextArg(cmd, raw)
 	if err != nil {
@@ -251,118 +294,85 @@ func noteFlagText(cmd *cobra.Command, raw string) (string, error) {
 	return *p, nil
 }
 
+// emitLanePreview is emitSelectionPreview for a write to lane. When the write
+// carries a note, the count line says which of the tasks get that alone: the ones
+// --yes reports as `noted` (laneVerb).
+func emitLanePreview(a *app.App, action, lane string, tasks []core.Task, w app.Write, note bool) error {
+	there := 0
+	for i := range tasks {
+		if tasks[i].Lane == lane {
+			there++
+		}
+	}
+	if !note || there == 0 {
+		return emitSelectionPreview(a, action, tasks, w)
+	}
+	pv, err := a.PreviewWrite(w, taskIDs(tasks))
+	if err != nil {
+		return err
+	}
+	switch {
+	case len(pv.Refusals) > 0: // nothing is written, a note included
+	case there == len(tasks):
+		action = "note"
+	default:
+		action += fmt.Sprintf(", and only note the %d in %s already:", there, lane)
+	}
+	emitWritePreview(a, action, tasks, pv)
+	return nil
+}
+
 func newDoneCmd() *cobra.Command {
 	var note string
 	var sel writeSelector
 	cmd := &cobra.Command{
 		Use:   "done [<id>...]",
 		Short: "Move tasks into the done lane (stamps closed)",
-		Long: "Close one or more tasks: move them into the done lane, which stamps `closed`.\n" +
-			"It takes ids or a -q selection:\n" +
-			"\n" +
-			"  furrow done <id>\n" +
-			"  furrow done <id> <id> --note \"<why>\"   # one write, the note on each\n" +
-			"  furrow done -q '<query>'               # a selection: previews until --yes\n" +
-			"\n" +
-			"The close is a single index write, all-or-nothing: a batch with an unknown id\n" +
-			"closes NOTHING and exits 1 with every miss in details.missing. Entering the\n" +
-			"done lane stamps `closed`; leaving it (a reopen) clears it, and\n" +
-			"`furrow move <id> <lane>` is the command that reopens a closed task.\n" +
-			"\n" +
-			"The note: --note \"<text>\" records the closing word in the same command: the\n" +
-			"text is appended to EVERY closed task's body as a new paragraph (the note\n" +
-			"command's contract — updated advances, nothing is deduped) and the envelope\n" +
-			"gains the same `appended` key. Pass `-` to read the note from stdin; an empty\n" +
-			"note is exit 2, never a silent plain close.\n" +
-			"\n" +
-			"What a close asserts: a close settles the TASK, not its checklist: unticked\n" +
-			"items neither block nor warn (the checklist is the task's own breakdown, and\n" +
-			"what a close asserts is the body's completion condition), so read\n" +
-			"`furrow show <id>` — its `checklist: N/M` line is the tally — before deciding\n" +
-			"a task is done. That condition can be MET or GONE: a task whose premise died\n" +
-			"closes the same way and stamps the same `closed` — furrow has no cancelled\n" +
-			"close and no close-reason field (docs/non-goals.md). Say which in --note; park\n" +
-			"it in the icebox instead only when it may still come back.\n" +
-			"\n" +
-			"JSON: --json is ALWAYS an array of {before,after,changed} envelopes, one per\n" +
-			"id (a single id is a one-element array; the preview of a -q selection is one\n" +
-			"{dry_run, tasks} object instead); --ndjson streams one envelope per line.\n" +
-			"\n" +
-			"A selection: instead of enumerating ids, SELECT the targets with -q, the\n" +
-			"ls/next typed query (same grammar: `-q 'label:bug lane:inbox'`). It reads\n" +
-			"under the board scope exactly as in ls, and --all-repos lifts that scope\n" +
-			"(another repo's tasks: `--all-repos -q 'repo:<repo>'`). -q is the one\n" +
-			"selecting flag on done, move and set — there is no -l or -r here. A selection\n" +
-			"has no open-only default, so `furrow ls --all -q '<query>'` lists precisely\n" +
-			"what `furrow done -q '<query>'` matches. A selection and an id list refuse to\n" +
-			"combine (exit 2), and so does --all-repos with no -q. A selection only\n" +
-			"PREVIEWS the matched tasks until --yes (the archive/tidy destructive-op guard;\n" +
-			"the next paragraph), the close itself is the same single all-or-nothing write\n" +
-			"as the id form — no jq, no xargs, no ARG_MAX split — and a selection matching\n" +
-			"nothing is exit 0, like every empty read (the preview says\n" +
-			"`would close 0 task(s)`, --yes a stderr note). When the board scope left out\n" +
-			"tasks of other repos the query matches, a stderr note counts them\n" +
-			"(`N task(s) outside <repo> not selected`): a zero the scope made is not \"no\n" +
-			"such task\". A label holding a space is quoted (`-q 'label:\"needs review\"'`),\n" +
-			"and a `*` in a label value is a wildcard.\n" +
-			"\n" +
-			"The preview of a selection — here, and on `set` and `move` — runs the write\n" +
-			"itself where nothing lands, so it refuses what --yes would. Every row --yes\n" +
-			"would refuse is tagged `refused`, one `refused <ids>: <the write's own\n" +
-			"message>` line follows per refusal, and the count line reads `would <verb> 0\n" +
-			"of N task(s): K refused, and the write is all-or-nothing`. JSON is {dry_run:\n" +
-			"true, tasks}, plus on a refusal `refused` [ids] and `refusals` [{ids, kind,\n" +
-			"message}] and then no `moves` and no `series`; otherwise `moves` [{id, from,\n" +
-			"to}] holds every dated row whose due the write would move, and `series` is the\n" +
-			"last paragraph's. A refusal that names no row — a bad option, an empty --note,\n" +
-			"a board that needs `furrow upgrade` — ends the preview with the write's own\n" +
-			"error envelope and exit code when the write raises it first; raised once the\n" +
-			"refused rows are set aside, it is one more line,\n" +
-			"`refused (the whole write): <message>`, at exit 0. The verdict is as of the\n" +
-			"preview — whether a bounded rule repeats or completes can change before --yes\n" +
-			"— and an I/O failure while the real write lands (exit 3) is not previewed.\n" +
-			"\n" +
-			"A repeating task: closing a REPEATING task is what advances its series: the\n" +
-			"next occurrence is written in the same all-or-nothing write and the rule\n" +
-			"handed on to it, so exactly one live task carries a series and re-closing (or\n" +
-			"reopen then close) mints nothing; `furrow show <closed-id>` names the\n" +
-			"occurrence it was handed on to. The occurrence is born in the default lane\n" +
-			"with the body and checklist copied (items unticked, the body as it stood\n" +
-			"before this close's --note) under a `previous: [[id]]` line, inheriting\n" +
-			"everything but what the close settled (closed), what the rule computes (due),\n" +
-			"this run's deps and its position — the epic included, whatever state that epic\n" +
-			"is in. Its due is the first occurrence after what the close SETTLES: for a\n" +
-			"bare-date series the whole board-calendar day of the later of now and the due,\n" +
-			"for a timed one the later of the two as instants — so an on-time or early\n" +
-			"close advances one step, a snoozed one never hands the same day back, and a\n" +
-			"late one jumps the lapsed cycles and says so: `<closed-id> repeat: next due\n" +
-			"<when> (<new-id>) — N occurrence(s) skipped`, or `repeat: series complete`\n" +
-			"when the rule is spent. A bare-date close on a later day than its due's\n" +
-			"settles that day too, so an occurrence on it is neither created nor counted,\n" +
-			"and the line then ends `— settled through <day>`. A close just past midnight\n" +
-			"settles the NEW day. --json carries `repeat_report` {occurrence, due, lapsed,\n" +
-			"completed, settled} on the envelope — `occurrence` the id it created, `lapsed`\n" +
-			"the count it skipped: `settled` is set ONLY when a bare-date series settled a\n" +
-			"day later than the due's day, as that day's 23:59:59 in RFC 3339 UTC, and is\n" +
-			"null otherwise. The calendar is the board's [due].timezone — undeclared, the\n" +
-			"zone of the machine that closes, which `furrow lint` errors on, whatever the\n" +
-			"board's mode (repeat-no-timezone).\n" +
-			"\n" +
-			"A repeating task in a selection: the preview says which of the two a close\n" +
-			"would be, before anything is written: the row is tagged\n" +
-			"`would also create the next occurrence` or `would complete the series` (the\n" +
-			"answer apply --dry-run gives as will_repeat / will_complete), and the JSON\n" +
-			"preview carries `series` — one {id, will_repeat: true} or {id, will_complete:\n" +
-			"true} per such row, in selection order, the key absent when no row has one.\n" +
-			"Only a real close counts: a row already in the done lane says nothing. With\n" +
-			"any refusal no row carries either tag and `series` is absent — a write that\n" +
-			"will not happen makes nothing. The `move` and `set` previews answer the same\n" +
-			"way when their lane is the done lane.",
-		Example: "  furrow done t-k3m9p\n" +
+		Long: "Close tasks: move them into the done lane, which stamps `closed`.\n\n" +
+			"  furrow done t-k3m9p\n" +
 			"  furrow done t-k3m9p --note \"→ continued in t-x7q2m\"\n" +
-			"  furrow done t-k3m9p t-x7q2m t-9d4nk   # triage sweep, one write\n" +
-			"  furrow done -q 'label:spike lane:waiting'        # preview the selection\n" +
-			"  furrow done -q 'label:spike lane:waiting' --yes  # close it, one write",
+			"  furrow done t-k3m9p --note - < result.md         # the note from a file\n" +
+			"  furrow done t-k3m9p t-x7q2m t-9d4nk              # one write\n" +
+			"  furrow done -q 'label:spike lane:waiting'        # a preview\n" +
+			"  furrow done -q 'label:spike lane:waiting' --yes  # closes them\n\n" +
+			"The write is all-or-nothing: an unknown id closes nothing (exit 1,\n" +
+			"details.missing). A task that was closed already reads `unchanged <id>`, or\n" +
+			"`noted <id>` with --note. `furrow move <id> <lane>` reopens a task, which clears\n" +
+			"`closed`.\n\n" +
+			"furrow does not judge whether the work is done: an unticked checklist item\n" +
+			"neither blocks nor warns. Read the completion condition in the body first\n" +
+			"(`furrow show <id>`). Work that was called off closes the same way, so say so\n" +
+			"in --note. Or park the task: in the icebox when it may come back, in a lane of\n" +
+			"[epic].dropped_task_lanes (bin) to take it out of its epic's N/M.\n\n" +
+			"The tasks that this leaves with no open dep are listed under `unblocked: <n>`,\n" +
+			"with the `furrow move` that queues the ones `furrow next` does not read yet.\n" +
+			"furrow moves none of them itself. A task in a terminal lane is not listed: one\n" +
+			"in `waiting` is in `furrow revisit`, as dep-done.\n\n" +
+			"--json is an array of {before, after, changed}, one per task, also for one id.\n" +
+			"Beside those keys, each only when there is one: `appended` (the note),\n" +
+			"`unblocked` [{id, title, lane}] and `repeat_report`.\n\n" +
+			selectionHelp + "\n\n" +
+			"A refused preview adds `refused` [id] and `refusals` [{ids, kind, message}].\n" +
+			"Any other may have `moves` [{id, title, lane, start_move, due_move}], the\n" +
+			"dates the write would change as {from, to} or null, but none that it sets anew\n" +
+			"or clears. It may also have `series`, one {id, will_repeat: true} or\n" +
+			"{id, will_complete: true} for each repeating task it would close, as the tag on\n" +
+			"its row says.\n\n" +
+			"A repeating task: its close writes the next occurrence in the same write and\n" +
+			"hands the rule on to it, so closing the old task again creates nothing. The\n" +
+			"occurrence starts in the default lane with a copy of the body, the checklist\n" +
+			"(unticked) and every field but the deps and the priority. Its date is the\n" +
+			"first one the rule gives after what the close settles:\n" +
+			"- bare dates: the whole day of the close, or of the task's date when that is\n" +
+			"  later, in the board's [due].timezone. A close just past midnight settles the\n" +
+			"  new day.\n" +
+			"- timed dates: the instant of the close, or the task's date when that is later.\n\n" +
+			"So an early close advances one step, and a late one skips the dates that went\n" +
+			"by and says how many. With both a start and a due, the rule dates the due, and\n" +
+			"the start moves by as many days. `repeat_report` is {occurrence, start, due,\n" +
+			"lapsed, completed, settled}: `occurrence` is the new id, null when the rule is\n" +
+			"spent, `lapsed` counts the skipped dates, and `settled` is the end of the day\n" +
+			"settled when that is later than the task's own, else null.",
 		Args: sel.args,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, lock, err := openAppLockLater()
@@ -372,7 +382,7 @@ func newDoneCmd() *cobra.Command {
 			if err := sel.guard(cmd, args); err != nil {
 				return err
 			}
-			rs, after := newSeriesReports(), []*core.Task(nil)
+			rs, after := newWriteReports(), []*core.Task(nil)
 			var notePtr *string
 			annotate := rs.annotate
 			// Read before the preview, so the note the write would carry — an
@@ -398,7 +408,7 @@ func newDoneCmd() *cobra.Command {
 					return err
 				}
 				if !sel.yes {
-					return emitSelectionPreview(a, "close", tasks, app.DoneWrite(notePtr))
+					return emitLanePreview(a, "close", a.Cfg.DoneLane, tasks, app.DoneWrite(notePtr), notePtr != nil)
 				}
 				if len(tasks) == 0 {
 					emitEmptySelection()
@@ -406,12 +416,12 @@ func newDoneCmd() *cobra.Command {
 				}
 				args = taskIDs(tasks)
 			}
-			if err := emitMutationManyWith(a, "done", args, func() ([]*core.Task, error) {
+			if err := emitMutationMany(a, laneVerb(a, "done"), args, nil, func() ([]*core.Task, error) {
 				res, err := a.Do(app.DoneWrite(notePtr), args)
-				rs.collect(res.Tasks, res.Reports)
+				rs.collect(res)
 				after = res.Tasks
 				return res.Tasks, err
-			}, annotate); err != nil {
+			}, annotate, nil); err != nil {
 				return err
 			}
 			rs.print(a, after)
@@ -429,42 +439,26 @@ func newMoveCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "move [<id>...] <lane>",
 		Short: "Move tasks to a lane",
-		Long: "Move one or more tasks to <lane> (the LAST argument) in a single index\n" +
-			"write, all-or-nothing: a batch with an unknown id moves NOTHING and exits 1\n" +
-			"with every miss in details.missing; an unknown lane is exit 2 with the\n" +
-			"configured lanes in candidates. --json is ALWAYS an array of\n" +
-			"{before,after,changed} envelopes, one per id (a single id is a one-element\n" +
-			"array; the preview of a -q selection is one {dry_run, tasks} object\n" +
-			"instead); --ndjson streams one envelope per line. Entering the done lane\n" +
-			"stamps `closed`; leaving it (a reopen) clears it.\n\n" +
-			"A close settles the TASK, not its checklist: unticked items neither block\n" +
-			"nor warn (the checklist is the task's own breakdown, and what a close asserts\n" +
-			"is the body's completion condition), so read `furrow show <id>` — its\n" +
-			"`checklist: N/M` line is the tally — before deciding a task is done.\n\n" +
-			"A task keeps its priority across lanes (parked and brought back, it keeps\n" +
-			"its place), but priority only orders WITHIN a lane and each lane respaces on\n" +
-			"its own, so the destination may already hold that value: the mover then\n" +
-			"lands at the destination's tail instead of on the tie, disclosed in a stderr\n" +
-			"note (`furrow set <id> --before <ref>` positions it). Set --lane does the same.\n\n" +
-			"--note \"<text>\" says why, in the same write: the text is appended to\n" +
-			"EVERY moved task's body as a new paragraph and the envelope gains\n" +
-			"`appended` — `furrow done --note`'s contract, for any lane (a park in\n" +
-			"waiting or icebox keeps its reason beside the move). `-` reads the note\n" +
-			"from stdin; an empty note is exit 2, never a silent plain move.\n\n" +
-			"Instead of enumerating ids, SELECT the targets with -q, the read side's\n" +
-			"typed query, under the board scope exactly as in ls (then `move -q\n" +
-			"'<query>' <lane>` takes just the lane; --all-repos lifts the scope). The\n" +
-			"selection previews until --yes by running the write where nothing lands\n" +
-			"(`furrow done --help`'s preview contract: `refused` rows and `refusals`,\n" +
-			"and, when <lane> is the done lane, the row tag and `series` of each\n" +
-			"close), applies as the same single all-or-nothing write, matches-nothing\n" +
-			"is exit 0 with a stderr note, and it refuses to combine with ids (exit\n" +
-			"2) — the full contract is spelled out in `furrow done --help`.",
-		Example: "  furrow move t-k3m9p in-progress\n" +
+		Long: "Move tasks to <lane>, the last argument.\n\n" +
+			"  furrow move t-k3m9p in-progress\n" +
 			"  furrow move t-k3m9p waiting --note \"waits for the vendor's reply (2026-12-20)\"\n" +
-			"  furrow move t-k3m9p t-x7q2m backlog     # triage sweep, one write\n" +
-			"  furrow move -q 'lane:inbox no:value' icebox        # preview\n" +
-			"  furrow move -q 'lane:inbox no:value' icebox --yes  # one write",
+			"  furrow move t-k3m9p t-x7q2m backlog                # one write\n" +
+			"  furrow move -q 'lane:inbox no:value' icebox        # a preview\n" +
+			"  furrow move -q 'lane:inbox no:value' icebox --yes  # moves them\n\n" +
+			"The write is all-or-nothing: an unknown id moves nothing (exit 1,\n" +
+			"details.missing), and an unknown lane is exit 2, the lanes in candidates. A\n" +
+			"task that is in <lane> already reads `unchanged <id>`, or `noted <id>` with\n" +
+			"--note: when you meant to start it, another session may have.\n\n" +
+			"Into the done lane a move is a close: `furrow done --help` says what that\n" +
+			"does. Out of it, a reopen, it clears `closed`.\n\n" +
+			"A task that waits on an open dep does not go to a lane `furrow next` reads\n" +
+			"(ready and in-progress by default): exit 2, kind ready-blocked, the tasks in\n" +
+			"details.blocked. Nor does a dep leave the done lane while a task in such a\n" +
+			"lane waits on it. A board turns this off with [lint.severity] or\n" +
+			"[lint].ignore_codes.\n\n" +
+			"--json is an array of {before, after, changed}, one per task, also for one id.\n\n" +
+			selectionHelp + "\n\n" +
+			"`furrow done --help` has the other keys of a preview.",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if sel.named(cmd) {
 				return cobra.MinimumNArgs(1)(cmd, args) // <lane> only; extra ids get guard's message
@@ -485,7 +479,7 @@ func newMoveCmd() *cobra.Command {
 			if err := sel.guard(cmd, ids); err != nil {
 				return err
 			}
-			rs, after := newSeriesReports(), []*core.Task(nil)
+			rs, after := newWriteReports(), []*core.Task(nil)
 			var notePtr *string
 			annotate := rs.annotate
 			// `done --note`'s reading, for any lane: read before the preview, so
@@ -516,7 +510,7 @@ func newMoveCmd() *cobra.Command {
 					return err
 				}
 				if !sel.yes {
-					return emitSelectionPreview(a, "move to "+lane, tasks, app.MoveWrite(lane, notePtr))
+					return emitLanePreview(a, "move to "+lane, lane, tasks, app.MoveWrite(lane, notePtr), notePtr != nil)
 				}
 				if len(tasks) == 0 {
 					emitEmptySelection()
@@ -524,12 +518,12 @@ func newMoveCmd() *cobra.Command {
 				}
 				ids = taskIDs(tasks)
 			}
-			if err := emitMutationManyWith(a, "moved", ids, func() ([]*core.Task, error) {
+			if err := emitMutationMany(a, laneVerb(a, "moved"), ids, nil, func() ([]*core.Task, error) {
 				res, err := a.Do(app.MoveWrite(lane, notePtr), ids)
-				rs.collect(res.Tasks, res.Reports)
+				rs.collect(res)
 				after = res.Tasks
 				return res.Tasks, err
-			}, annotate); err != nil {
+			}, annotate, nil); err != nil {
 				return err
 			}
 			rs.print(a, after)
@@ -544,42 +538,36 @@ func newMoveCmd() *cobra.Command {
 func newNoteCmd() *cobra.Command {
 	var prepend bool
 	var file string
+	var section sectionWrite
 	cmd := &cobra.Command{
 		Use:   "note <id> [<text>]",
-		Short: "Append (or --prepend) a paragraph to a task's or epic's body and advance its updated time",
-		Long: "Append <text> as a new paragraph to bodies/<id>.md AND stamp the entity's\n" +
-			"`updated` time, in one command — the in-band way to record progress, stop-points,\n" +
-			"and next steps across sessions. Unlike hand-editing the file (what `furrow\n" +
-			"edit` hands an agent), it keeps `updated` honest, so `furrow lint`'s\n" +
-			"reconcile-gap check does not misfire on a task whose progress lives only in\n" +
-			"its body. The note comes one of three ways: <text> itself, `-` as <text>\n" +
-			"to read stdin, or --file <path> to read a file (then <text> is left out;\n" +
-			"the two together are exit 2, and `--file -` is stdin too, as on every file\n" +
-			"flag). An empty note is exit 2 whichever way it came.\n\n" +
-			"The text lands as it was given: one line or many, with its headings, lists\n" +
-			"and code fences, as one block set off from the rest of the body by a blank\n" +
-			"line. Only the newlines at its end are trimmed, and furrow adds no date and\n" +
-			"no heading of its own. A --note on `done`, `move` or `set --lane` lands the\n" +
-			"same way.\n\n" +
-			"--prepend places the paragraph FIRST instead: right after the body's `# title`\n" +
-			"line when it has one (an occurrence's `previous: [[id]]` back-link stays above\n" +
-			"it), else at the very top — for the \"latest decision at the top\" habit on a\n" +
-			"long record, without replacing the whole body through `edit --body`. The\n" +
-			"rest of the body is kept byte-for-byte; `--json` then carries `prepended`\n" +
-			"instead of `appended`.\n\n" +
-			"<id> may name a TASK or an EPIC — the two share the bodies/ directory, so an\n" +
-			"epic's progress record is the same operation on the same file, and only the\n" +
-			"shard that stamps `updated` differs. MEMBERSHIP routes it, not the id's\n" +
-			"prefix: a ref naming a real task is always the task, else a ref that resolves\n" +
-			"as every epic reference does (`furrow epic --help`) is that epic. One that\n" +
-			"resolves to neither fails on the side its prefix suggests: an unknown `e-` id\n" +
-			"is exit 2 with candidates, an unknown task id exit 1, also when an epic's\n" +
-			"title quotes it.",
-		Example: "  furrow note t-k3m9p \"検証完了。次: アダプタ選定。\"\n" +
-			"  furrow note e-k3m9p \"方針: v7 の pinned に寄せる。\"\n" +
+		Short: "Append a paragraph to the body of a task or an epic",
+		Long: "Append a paragraph to the body of a task or an epic, and advance `updated`.\n\n" +
+			"  furrow note t-k3m9p \"検証完了。次: アダプタ選定。\"\n" +
+			"  furrow note e-k3m9p \"方針: v7 の standing に寄せる。\"\n" +
 			"  git log -1 --format=%B | furrow note t-k3m9p -\n" +
 			"  furrow note t-k3m9p --file notes.md\n" +
-			"  furrow note t-k3m9p --prepend \"2026-10-13 判断: B 案で進める（詳細は末尾）\"",
+			"  furrow note t-k3m9p --section Findings --file findings.md\n" +
+			"  furrow note t-k3m9p --prepend \"2026-10-13 判断: B 案で進める\"\n\n" +
+			"Record progress here, not by a hand edit of the body: a hand edit leaves\n" +
+			"`updated` as it was, and lint's reconcile-gap reads it.\n\n" +
+			"The text lands as it was given, with its headings, lists and code fences, as\n" +
+			"one block set off by a blank line. Only the newlines at its end are trimmed,\n" +
+			"and furrow adds no date and no heading. A --note on `done`, `move` or\n" +
+			"`set --lane` lands the same way.\n\n" +
+			"--section <heading> puts it at the end of that section, below its subsections.\n" +
+			"Name the heading as `furrow show --section` takes it: its text, or `## text`\n" +
+			"for that level alone. The start of a heading will do, so read which one it\n" +
+			"reached: `noted <id> in ## <heading>`, or `section` in JSON. A heading that the\n" +
+			"body does not have (kind section-not-found) or has twice (section-ambiguous) is\n" +
+			"exit 2, with the headings in candidates. --section never makes a section: start\n" +
+			"the note with the heading for that.\n\n" +
+			"--prepend puts it first, below the body's `# title` line.\n\n" +
+			"A code fence or an HTML comment that nothing closes takes in what follows it. A\n" +
+			"note that leaves one open ahead of later text, or adds a heading after one, is\n" +
+			"exit 2, and the error says how to close it.\n\n" +
+			"--json is {before, after, changed} with the text in `appended`, or in\n" +
+			"`prepended` for --prepend.",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if !cmd.Flags().Changed("file") {
 				if len(args) == 1 {
@@ -603,6 +591,12 @@ func newNoteCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			in := section.heading
+			if prepend && in != "" {
+				// Where in a section is not a choice yet: "first" there could
+				// be under the heading or above it.
+				return core.Validationf(args[0], "--prepend and --section each say where the paragraph goes — pass one. In a section it goes last")
+			}
 			var text string
 			var terr error
 			switch {
@@ -612,7 +606,10 @@ func newNoteCmd() *cobra.Command {
 			case cmd.Flags().Changed("file"):
 				text, terr = readFileArg("--file", file)
 			default:
-				text, terr = readTextArg(cmd, args[1])
+				src := textSource{takes: "`note` takes the text", noun: "note", file: "--file", stdin: "-"}
+				if terr = src.refusePath(args[1]); terr == nil {
+					text, terr = readTextArg(cmd, args[1])
+				}
 			}
 			if terr != nil {
 				return terr
@@ -624,39 +621,54 @@ func newNoteCmd() *cobra.Command {
 			// would show changed:[] — surface the effect instead. Both entities
 			// carry the same key, so a caller reads one shape either way; the
 			// key names the placement, so a reader of the envelope knows where
-			// the paragraph went.
+			// the paragraph went, and a note to a section adds which one.
 			key := "appended"
 			if prepend {
 				key = "prepended"
 			}
-			effect := map[string]any{key: strings.TrimRight(text, "\n")}
+			var sec core.Section
+			effect := func() map[string]any {
+				return sectionEffect(map[string]any{key: strings.TrimRight(text, "\n")}, sec)
+			}
 			epic, rerr := a.RefTargetsEpic(args[0])
 			if rerr != nil {
 				return rerr
 			}
 			if epic {
-				write := a.EpicNote
-				if prepend {
-					write = a.EpicPrependNote
+				var before, after *core.Epic
+				var nerr error
+				switch {
+				case in != "":
+					before, after, sec, nerr = a.EpicNoteToSection(args[0], in, text)
+				case prepend:
+					before, after, nerr = a.EpicPrependNote(args[0], text)
+				default:
+					before, after, nerr = a.EpicNote(args[0], text)
 				}
-				before, after, nerr := write(args[0], text)
 				if nerr != nil {
 					return nerr
 				}
-				printEpicMutation(a, "noted", before, after, effect)
+				printEpicMutation(a, "noted", before, after, effect())
 				return nil
 			}
-			write := a.AddNote
-			if prepend {
-				write = a.PrependNote
-			}
 			return emitMutationWith(a, "noted", args[0],
-				func() (*core.Task, error) { return write(args[0], text) },
-				func(after *core.Task) map[string]any { return effect })
+				func() (after *core.Task, err error) {
+					switch {
+					case in != "":
+						after, sec, err = a.AddNoteToSection(args[0], in, text)
+					case prepend:
+						after, err = a.PrependNote(args[0], text)
+					default:
+						after, err = a.AddNote(args[0], text)
+					}
+					return after, err
+				},
+				func(*core.Task) map[string]any { return effect() })
 		},
 	}
 	cmd.Flags().BoolVar(&prepend, "prepend", false, "put the paragraph first (right after the # title line, else at the top) instead of last")
 	cmd.Flags().StringVar(&file, "file", "", "read the note from this file instead of <text> ('-' reads stdin)")
+	section.register(cmd, "put the paragraph at the end of the section under this heading, or the one that begins so (none or several = exit 2 + candidates, nothing written)")
 	hintDashText(cmd, 1, "a text starting with '-' needs a `--` separator, or stdin: furrow note <id> -- \"<text>\", or pipe the text to furrow note <id> -")
 	return cmd
 }
@@ -668,7 +680,7 @@ func respaceExtra(changes []core.PriorityChange, lane string) map[string]any {
 	if len(changes) == 0 {
 		return nil
 	}
-	fmt.Fprintf(errOut, "note: gap exhausted — respaced %d other task(s) in lane %q\n", len(changes), lane)
+	fmt.Fprintf(errOut, "note: no priority was free there — respaced %d other task(s) in lane %q\n", len(changes), lane)
 	return map[string]any{"renumbered": changes}
 }
 
@@ -682,44 +694,23 @@ func newCheckCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "check <id> [item-index]",
 		Short: "Check, uncheck, add, remove, or reword a checklist item",
-		Long: "Edit a task's checklist. With no mode flag, mark the item at the given\n" +
-			"zero-based index done — an idempotent set, not a toggle (--off unchecks).\n" +
-			"The index is the number `show` prints beside each row, and check prints the\n" +
-			"item it touched back the same way, under its result line — read it: a\n" +
-			"one-based index on a longer list is in range and lands on the next item. An\n" +
-			"index is a position in the CURRENT list, so after --rm every item below it\n" +
-			"moves up by one — remove from the highest index down. --add appends one or\n" +
-			"more items (repeatable, text verbatim). --rm deletes the item at the index.\n" +
-			"--reword replaces the text of the item at the index (keeping its done\n" +
-			"state). The mode flags are mutually exclusive; an out-of-range index is\n" +
-			"exit 2.",
-		Example: "  furrow check t-k3m9p 0            # mark item 0 done\n" +
-			"  furrow check t-k3m9p 0 --off     # uncheck item 0\n" +
+		Long: "Edit a task's checklist. With no flag, tick the item at the index.\n\n" +
+			"  furrow check t-k3m9p 0            # tick item 0\n" +
+			"  furrow check t-k3m9p 0 --off      # untick it\n" +
 			"  furrow check t-k3m9p --add \"write tests\" --add \"update docs\"\n" +
-			"  furrow check t-k3m9p 1 --rm      # delete item 1\n" +
-			"  furrow check t-k3m9p 1 --reword \"revised step\"",
-		Args: cobra.RangeArgs(1, 2),
+			"  furrow check t-k3m9p 1 --reword \"revised step\"\n" +
+			"  furrow check t-k3m9p 1 --rm\n\n" +
+			"The index counts from 0, as `furrow show` prints it. Read the item that check\n" +
+			"prints back: an index counted from 1 is in range on most lists, and lands on\n" +
+			"the next item. --rm moves every item below up by one, so remove from the\n" +
+			"highest index down. A second tick changes nothing: it is not a toggle. --reword\n" +
+			"keeps the tick. An index out of range is exit 2.",
+		Args: checkArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
 			if err != nil {
 				return err
 			}
-			// An explicitly-passed empty value is a validation error, NEVER a silent
-			// mode switch: dropping a blank --add (the old behavior) let
-			// `check <id> <idx> --add ""` fall through to the toggle path and mark
-			// item <idx> done at exit 0 — a value silently switching the command's
-			// mode. Same rule as `done --note ""` (exit 2, never a silent plain close).
-			if cmd.Flags().Changed("add") {
-				for _, s := range adds {
-					if strings.TrimSpace(s) == "" {
-						return core.Validationf(args[0], "--add needs non-empty text (an empty value is exit 2, never a mode switch)")
-					}
-				}
-			}
-			if cmd.Flags().Changed("reword") && strings.TrimSpace(reword) == "" {
-				return core.Validationf(args[0], "--reword needs non-empty text")
-			}
-
 			// index parses the required zero-based item index for the modes that
 			// target an existing item (toggle / --off / --rm / --reword).
 			index := func() (int, error) {
@@ -815,6 +806,50 @@ func newCheckCmd() *cobra.Command {
 	return cmd
 }
 
+// checkModes are the flags of `check` that say what to do to the checklist.
+var checkModes = []string{"add", "rm", "reword", "off"}
+
+// checkArgs answers the two ways `check` is typed without those flags: the mode
+// as a word (`check <id> add <text>`, `check <id> 2 rm`), and the text of a new
+// item where the index goes.
+func checkArgs(cmd *cobra.Command, args []string) error {
+	if slices.ContainsFunc(checkModes, cmd.Flags().Changed) || len(args) < 2 || strings.TrimSpace(args[1]) == "" {
+		return cobra.RangeArgs(1, 2)(cmd, args)
+	}
+	refuse := func(why string, rest ...string) error {
+		line := append([]string{"check", args[0]}, rest...)
+		for _, name := range []string{"json", "ndjson"} {
+			if cmd.Flags().Changed(name) {
+				line = append(line, "--"+name)
+			}
+		}
+		said := core.Validationf(args[0], "%s: `%s`", why, furrowLine(line))
+		said.Candidates = []string{furrowLine(line)}
+		return said
+	}
+	words := args[1:]
+	at := slices.IndexFunc(words[:min(2, len(words))], func(w string) bool { return slices.Contains(checkModes, w) })
+	if at < 0 {
+		if _, err := strconv.Atoi(words[0]); err == nil {
+			return cobra.RangeArgs(1, 2)(cmd, args)
+		}
+		return refuse(fmt.Sprintf("item-index must be an integer, got %q; the text of a new item goes with --add", words[0]), "--add", strings.Join(words, " "))
+	}
+	mode := words[at]
+	why := "--" + mode + " is a flag of `check`"
+	if mode == "add" {
+		return refuse(why, "--add", cmp.Or(strings.Join(words[at+1:], " "), "<text>"))
+	}
+	words = slices.Concat(words[:at], words[at+1:])
+	if len(words) == 0 {
+		words = []string{"<item-index>"}
+	}
+	if mode == "reword" {
+		return refuse(why, words[0], "--reword", cmp.Or(strings.Join(words[1:], " "), "<text>"))
+	}
+	return refuse(why, words[0], "--"+mode)
+}
+
 // checkRow is one checklist item as `check` echoes it: its index, the item as
 // the write left it, and a tail for the one mode whose item no longer exists.
 type checkRow struct {
@@ -842,74 +877,30 @@ func printCheckRows(rows []checkRow) {
 	}
 }
 
-// emptyFlagErr names a flag that WAS passed but carried nothing pflag kept — a
-// bare `--add ""` on a StringSlice, or `--before ""`. Without it the command
-// falls through to its "provide at least one …" guard and tells the caller to
-// pass a flag they just passed, which reads as a bug in furrow rather than in
-// the invocation. The exit code was already 2; this only stops the message
-// from being wrong. (A NON-empty blank like `--add " "` is caught deeper, in
-// the app's requireNonBlank, which is where the whole rule lives.)
-func emptyFlagErr(cmd *cobra.Command, id string, names ...string) error {
-	remedies := make([]flagRemedy, 0, len(names))
-	for _, name := range names {
-		remedies = append(remedies, flagRemedy{name, "pass a real one or drop the flag"})
-	}
-	return emptyFlagRemedyErr(cmd, id, remedies...)
+// writeReports carries what a write did beyond the tasks it was given — the
+// series reports a close made, the notes the write owes about a series it
+// touched, and the tasks a close unblocked — from the mutate closure out to
+// where they render: each task's JSON envelope (annotate), the human summary
+// (print) and the stderr notes (noteWarned).
+type writeReports struct {
+	byID      map[string]*app.RepeatReport
+	warns     map[string][]string
+	unblocked map[string][]app.TaskRef
 }
 
-// flagRemedy pairs a flag with what an empty value should have been instead —
-// the half of the refusal that differs per flag (`--clear-due` is the clear,
-// `+7d` is an offset), where emptyFlagErr's generic remedy would misdirect.
-type flagRemedy struct {
-	name, remedy string
-}
-
-// emptyFlagRemedyErr is emptyFlagErr with a remedy per flag, checked in the
-// order given so the first offending flag is the one named. Empty is "passed
-// with nothing in it": no members for a slice flag, only whitespace otherwise.
-func emptyFlagRemedyErr(cmd *cobra.Command, id string, remedies ...flagRemedy) error {
-	for _, r := range remedies {
-		f := cmd.Flags().Lookup(r.name)
-		if f == nil || !f.Changed {
-			continue
-		}
-		empty := false
-		switch v := f.Value.(type) {
-		case interface{ GetSlice() []string }:
-			empty = len(v.GetSlice()) == 0
-		default:
-			empty = strings.TrimSpace(f.Value.String()) == ""
-		}
-		if empty {
-			return core.Validationf(id, "--%s was given an empty value; %s", r.name, r.remedy)
-		}
-	}
-	return nil
-}
-
-// seriesReports carries the per-task repeat facts a write produced — the
-// reports a close made, and the notes the write owes about a series it touched
-// — from the mutate closure out to where they render: each task's JSON
-// envelope (annotate), the human summary (print) and the stderr notes
-// (noteWarned).
-type seriesReports struct {
-	byID  map[string]*app.RepeatReport
-	warns map[string][]string
-}
-
-func newSeriesReports() *seriesReports {
-	return &seriesReports{byID: map[string]*app.RepeatReport{}, warns: map[string][]string{}}
+func newWriteReports() *writeReports {
+	return &writeReports{byID: map[string]*app.RepeatReport{}, warns: map[string][]string{}}
 }
 
 // warn records what this write did to a series that was almost certainly not
 // asked for — a rule it bound that skips a month or stands off its own anchor,
-// a due it moved to where the series never lands or past occurrences that are
-// then never created — keyed by the RETURNED task's id, as befores (the tasks
-// as they stood before the write; nil when not read) is. Call it after
-// collect. WHICH writes owe a note is the app's to say
+// a date it moved to where the series never lands or past occurrences that are
+// then never created, a start or a due it moved apart from the other — keyed by
+// the RETURNED task's id, as befores (the tasks as they stood before the write;
+// nil when not read) is. Call it after collect. WHICH writes owe a note is the app's to say
 // (SetRepeatWarnings reads the edit): re-printing one on every unrelated edit
 // of a repeating task taught the reader to ignore it.
-func (s *seriesReports) warn(a *app.App, tasks []*core.Task, o app.SetOpts, befores map[string]*core.Task) {
+func (s *writeReports) warn(a *app.App, tasks []*core.Task, o app.SetOpts, befores map[string]*core.Task) {
 	for _, t := range tasks {
 		subject := t
 		// A write that BINDS a rule and CLOSES in one go hands the rule straight
@@ -927,18 +918,14 @@ func (s *seriesReports) warn(a *app.App, tasks []*core.Task, o app.SetOpts, befo
 				}
 			}
 		}
-		var was *time.Time
-		if b := befores[t.ID]; b != nil {
-			was = b.Due
-		}
-		if ws := a.SetRepeatWarnings(subject, o, was); len(ws) > 0 {
+		if ws := a.SetRepeatWarnings(subject, o, befores[t.ID]); len(ws) > 0 {
 			s.warns[t.ID] = ws
 		}
 	}
 }
 
 // noteWarned says each task's series notes on stderr, once per distinct note.
-func (s *seriesReports) noteWarned(tasks []*core.Task) {
+func (s *writeReports) noteWarned(tasks []*core.Task) {
 	lists := make([][]string, 0, len(tasks))
 	for _, t := range tasks {
 		lists = append(lists, s.warns[t.ID])
@@ -946,21 +933,22 @@ func (s *seriesReports) noteWarned(tasks []*core.Task) {
 	noteOnce(lists...)
 }
 
-// collect zips the reports onto the tasks the write returned. app returns them
+// collect takes over what the write returned. The series reports come
 // positionally, so a length mismatch means a contract change, not a data
 // condition — it is simply ignored rather than guessed at.
-func (s *seriesReports) collect(tasks []*core.Task, reps []*app.RepeatReport) {
-	if len(tasks) != len(reps) {
+func (s *writeReports) collect(res app.WriteResult) {
+	s.unblocked = res.Unblocked
+	if len(res.Tasks) != len(res.Reports) {
 		return
 	}
-	for i, t := range tasks {
-		if reps[i] != nil {
-			s.byID[t.ID] = reps[i]
+	for i, t := range res.Tasks {
+		if res.Reports[i] != nil {
+			s.byID[t.ID] = res.Reports[i]
 		}
 	}
 }
 
-func (s *seriesReports) annotate(t *core.Task) map[string]any {
+func (s *writeReports) annotate(t *core.Task) map[string]any {
 	var m map[string]any
 	if r := s.byID[t.ID]; r != nil {
 		m = mergeExtra(m, map[string]any{"repeat_report": r})
@@ -968,18 +956,26 @@ func (s *seriesReports) annotate(t *core.Task) map[string]any {
 	if ws := s.warns[t.ID]; len(ws) > 0 {
 		m = mergeExtra(m, map[string]any{"repeat_warnings": ws})
 	}
+	if freed := s.unblocked[t.ID]; len(freed) > 0 {
+		rows := make([]mentionRef, len(freed))
+		for i, b := range freed {
+			rows[i] = mentionRef{ID: b.ID, Title: b.Title, Lane: b.Lane}
+		}
+		m = mergeExtra(m, map[string]any{"unblocked": rows})
+	}
 	return m
 }
 
-// print writes one line per advanced series, after the mutation summary. Each
-// line is prefixed with the CLOSED task's id, in apply's `%s  %s` shape: a
+// print writes, after the mutation summary, one line per advanced series and
+// then the tasks the write unblocked (printUnblocked). Each series line
+// is prefixed with the CLOSED task's id, in apply's `%s  %s` shape: a
 // batch prints one verb line per task but only as many receipts as there were
 // series, so position maps a receipt to the wrong task in any mixed batch, and
 // two spent series render byte-identical lines. The prefix is unconditional —
 // the same rule the batch envelopes follow, that the runtime argv length must
 // not fork the output shape. The JSON path already carries the same facts on
 // each envelope.
-func (s *seriesReports) print(a *app.App, tasks []*core.Task) {
+func (s *writeReports) print(a *app.App, tasks []*core.Task) {
 	if jsonMode() {
 		return
 	}
@@ -990,11 +986,43 @@ func (s *seriesReports) print(a *app.App, tasks []*core.Task) {
 		}
 		fmt.Fprintf(out, "%s  %s\n", t.ID, seriesLine(a, r))
 	}
+	s.printUnblocked(a, tasks)
+}
+
+// printUnblocked names the tasks that the write left with no open dep, in the
+// row `show` prints them in, under the command that queues the ones `next` does
+// not read yet. Nothing else tells the closer: they wait in a lane like
+// backlog, since furrow refuses a task with an open dep in the queue
+// (ready-blocked).
+func (s *writeReports) printUnblocked(a *app.App, closed []*core.Task) {
+	var rows []app.TaskRef
+	var queue []string
+	for _, t := range closed {
+		for _, b := range s.unblocked[t.ID] {
+			if slices.ContainsFunc(rows, func(r app.TaskRef) bool { return r.ID == b.ID }) {
+				continue // it waited on two of the closed tasks
+			}
+			rows = append(rows, b)
+			if !a.Cfg.IsNextLane(b.Lane) {
+				queue = append(queue, b.ID)
+			}
+		}
+	}
+	if len(rows) == 0 {
+		return
+	}
+	line := fmt.Sprintf("unblocked: %d", len(rows))
+	if lane := a.QueueLane(); len(queue) > 0 && lane != "" {
+		line += fmt.Sprintf(" — `furrow move %s %s`", strings.Join(queue, " "), core.ShellQuote(lane))
+	}
+	fmt.Fprintln(out, line)
+	printTaskRefs(rows)
 }
 
 // seriesLine is the one human line a close's series report renders — shared
 // with `apply`, so the two closes that mint an occurrence say the same thing.
-// A spent series still names what lapsed: a late close is exactly what runs a
+// The occurrence is named by the dates it carries, in the order they come. A
+// spent series still names what lapsed: a late close is exactly what runs a
 // bounded one out. The settled day closes the line exactly when the report
 // carries one (RepeatReport.Settled has the rule), as a date in the board's
 // calendar: the day it stands for, where the instant read in the viewer's zone
@@ -1002,7 +1030,14 @@ func (s *seriesReports) print(a *app.App, tasks []*core.Task) {
 func seriesLine(a *app.App, r *app.RepeatReport) string {
 	line := "repeat: series complete — no further occurrences"
 	if !r.Completed {
-		line = fmt.Sprintf("repeat: next due %s (%s)", calendarTime(a, *r.Due), *r.Created)
+		var dates []string
+		if r.Start != nil {
+			dates = append(dates, "start "+calendarTime(a, *r.Start))
+		}
+		if r.Due != nil {
+			dates = append(dates, "due "+calendarTime(a, *r.Due))
+		}
+		line = fmt.Sprintf("repeat: next %s (%s)", strings.Join(dates, ", "), *r.Created)
 	}
 	if r.Skipped > 0 {
 		line += fmt.Sprintf(" — %d occurrence(s) skipped", r.Skipped)

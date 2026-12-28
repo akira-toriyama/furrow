@@ -12,7 +12,10 @@ import "time"
 // Store persists the tasks (one metadata shard per id) and the per-task body
 // files. Implementations own all path construction (callers never assemble
 // ".furrow/tasks/<id>.json" by hand) and all atomicity guarantees (Save must
-// never leave a half-written shard).
+// never leave a half-written shard). A store on disk reads and writes only
+// inside its directory: a file or a directory of it that is a symbolic link
+// out of the board is refused by the call that meets it, a read as well as a
+// write (KindSymlinkEscape; fsstore's root.go has why).
 type Store interface {
 	// Load folds every task shard into one Index. A fresh store returns an
 	// empty, well-formed Index (Tasks == [], nothing Seen) rather than an error,
@@ -24,8 +27,9 @@ type Store interface {
 	// ForUpgrade returns this store with the older-board read refusal off, for
 	// `furrow upgrade` alone: its loads (tasks, epics) answer on a board
 	// below this binary's layout, in that layout's shape, which only the
-	// upgrade's conversion may read. A newer board is still refused, and writes
-	// are gated as ever.
+	// upgrade's conversion may read. A newer board is still refused. Its
+	// writes take a board the upgrade converts from, which writes the shards
+	// before it raises the version.
 	ForUpgrade() Store
 	// Save writes each task as its own shard (via core.MarshalTask) and deletes
 	// the shards this index loaded and no longer holds — all atomically and
@@ -160,16 +164,21 @@ type Store interface {
 	// when its bytes changed — the epics/ twin of a task Save, and like it gated
 	// on the board's layout version: an outdated board takes no write of any
 	// shard kind, or a stale board could still be mutated through its epics.
+	// It refuses what Save refuses of an id (CheckSaveEpics), and on a store
+	// that holds an epic shard not named for the id in it, it is a write of
+	// every epic, as a task Save is of every task: it refuses those ids across
+	// the store, and files each such shard under its id.
 	SaveEpic(e *Epic) error
-	// DeleteEpic removes one epic shard (epics/<id>.json). Absent is not an
-	// error (mirrors DeleteBody), so a re-run after a partial `furrow epic rm`
-	// is idempotent. Gated like every write. It deletes the SHARD only: the
-	// epic's body and any member's `epic` field are the app's to settle first —
-	// a store cannot know what still points at the epic.
+	// DeleteEpic removes the epic's shard. Absent is not an error (mirrors
+	// DeleteBody), so a re-run after a partial `furrow epic rm` is idempotent.
+	// Gated like every write, and SaveEpic's write with the epic left out: it
+	// refuses what SaveEpic refuses, and files a misnamed epic shard under its
+	// id. It deletes the SHARD only: the epic's body
+	// and any member's `epic` field are the app's to settle first — a store
+	// cannot know what still points at the epic.
 	DeleteEpic(id string) error
 	// ListEpicIDs returns the filename stems of epics/<id>.json — the epics/
-	// twin of ListTaskIDs. No lint compares them with the ids the shards carry
-	// (shard-misnamed is the task shards' check only).
+	// twin of ListTaskIDs.
 	ListEpicIDs() ([]string, error)
 	// StaleEpicShards names the epics (by id) whose stored shard is not the
 	// bytes MarshalEpic writes for the record it decodes to: an older layout's
@@ -178,20 +187,9 @@ type Store interface {
 	// by a write to that very epic, so `furrow upgrade` asks here — once for
 	// its preview's count, once for the set its apply re-saves. Read-only and
 	// sorted. A shard whose filename and content disagree about its id is left
-	// out: re-saving it would write a second file, and no lint names that
-	// state for an epic shard, so it stays as found. A store that keeps
-	// records rather than bytes has none.
+	// out: the first write of an epic to the store files it under its id
+	// (SaveEpic). A store that keeps records rather than bytes has none.
 	StaleEpicShards() ([]string, error)
-	// RetiredShards names the files of a shard kind this layout no longer has
-	// — today repos/*.json, the per-repo review records v13 dropped — by
-	// store-relative path, sorted, and RemoveRetiredShards deletes them and
-	// reports how many went. Only `furrow upgrade` calls either: the preview
-	// counts with the first, the apply runs the second. Nothing decodes the
-	// files, so one that no longer parses is removed like the rest. A store
-	// that never held such a file has none. The removal is a write, gated
-	// like every other.
-	RetiredShards() ([]string, error)
-	RemoveRetiredShards() (int, error)
 	// NextEpicID returns a fresh, random, collision-resistant epic id (e.g.
 	// "e-k3m9"): the epic prefix plus the same random Crockford-base32 suffix
 	// NextID uses. Separate from NextID because the PREFIX is what tells an id's

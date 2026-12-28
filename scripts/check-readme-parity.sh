@@ -19,9 +19,9 @@
 #      leave it alone.
 #   2. every {"schema_version": N} literal in README.md, CLAUDE.md and docs/*.md
 #      must equal const SchemaVersion in internal/core/task.go, in the JSON
-#      literal AND in "board layout vN" prose (both forms drifted to v3 against a
-#      v4 board once) — "board layout vN" always means the CURRENT layout; a
-#      historic one is written "layout vN".
+#      literal AND in "schema vN" prose (both forms drifted to v3 against a
+#      v4 board once) — "schema vN" always means the CURRENT schema; a
+#      historic one is written "vN of the schema".
 #   3. every Go path the docs teach (`go install …/cmd/furrow@latest`, the
 #      module path) must carry go.mod's major: without it `go install @latest`
 #      resolves the v1 module and installs v1.0.0 (757cfbe, #460).
@@ -64,10 +64,10 @@ fi
 
 echo "ok — README pin matches the release pin ($readme)"
 
-# The board's layout version: the README prints it as {"schema_version": N}, and
+# The board's schema version: the README prints it as {"schema_version": N}, and
 # it must equal the const the binary writes. This used to be claimed and NOT
-# enforced, which is exactly how the README drifted to "board layout v3" against
-# a v4 board. Pure text extraction — no binary, no network.
+# enforced, which is exactly how the README drifted to v3 against a v4 board.
+# Pure text extraction — no binary, no network.
 schema_lit() {
   sed -n 's/.*"schema_version"[: ]*\([0-9][0-9]*\).*/\1/p' "$1" | head -1
 }
@@ -82,33 +82,35 @@ if [ -z "$code" ] || [ -z "$en_s" ]; then
 fi
 
 if [ "$en_s" != "$code" ]; then
-  echo "✖ the documented board layout version does not match the code:" >&2
+  echo "✖ the documented schema version does not match the code:" >&2
   echo "  internal/core/task.go: $code" >&2
   echo "  README.md:             $en_s" >&2
   echo >&2
   echo "Bumping core.SchemaVersion is a FLAG DAY — every board still on the old" >&2
-  echo "layout goes read-only, including any CI pinned to an older release. Say so" >&2
+  echo "schema goes read-only, including any CI pinned to an older release. Say so" >&2
   echo "in the README in the same change." >&2
   exit 1
 fi
 
-# The JSON literal is not the only place the version is written down: the README
-# also says "board layout vN" in prose, and that is what actually rotted (it
+# The JSON literal is not the only place the version is written down: a doc
+# also says "schema vN" in prose, and that is what actually rotted (the README
 # claimed v3 against a v4 board long after the bump). Assert every prose
-# occurrence too — a version stated in two forms drifts in exactly one.
-prose="$(grep -nE 'board layout v[0-9]+' README.md CLAUDE.md docs/*.md \
-  | grep -vE "board layout v$code([^0-9]|$)" || true)"
+# occurrence too — a version stated in two forms drifts in exactly one. -o puts
+# each occurrence on a line of its own, so a right one hides no wrong one beside
+# it.
+prose="$(grep -noE '[Ss]chema v[0-9]+' README.md CLAUDE.md docs/*.md \
+  | grep -vE "chema v$code\$" || true)"
 if [ -n "$prose" ]; then
-  echo "✖ a doc says a board layout version other than core.SchemaVersion ($code):" >&2
+  echo "✖ a doc says a schema version other than core.SchemaVersion ($code):" >&2
   echo "$prose" >&2
   echo >&2
-  echo "The layout version is written down in prose as well as in the" >&2
+  echo "The schema version is written down in prose as well as in the" >&2
   echo "{\"schema_version\": N} literal. Both must track the const; a historic" >&2
-  echo "layout is written \"layout vN\", never \"board layout vN\"." >&2
+  echo "one is written \"vN of the schema\"." >&2
   exit 1
 fi
 
-echo "ok — README board layout matches core.SchemaVersion ($code), literal and prose"
+echo "ok — the docs' schema version matches core.SchemaVersion ($code), literal and prose"
 
 # The docs/ tier writes the same literal (glossary's meta definition, non-goals'
 # storage model, architecture's store diagram) but had no guard — which is
@@ -134,7 +136,7 @@ if [ -n "$bad" ]; then
   echo "✖ a doc writes a {\"schema_version\": N} literal other than core.SchemaVersion ($code):$bad" >&2
   echo >&2
   echo "Update the doc with the bump (or reword a historic mention as prose —" >&2
-  echo "\"v4\" — instead of the JSON literal, which always means the CURRENT layout)." >&2
+  echo "\"v4\" — instead of the JSON literal, which always means the CURRENT schema)." >&2
   exit 1
 fi
 

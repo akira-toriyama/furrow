@@ -97,7 +97,7 @@ func renameFixture(t *testing.T, boardRoot string, settle func()) (box, body str
 	if os.Geteuid() == 0 {
 		t.Skip("root writes into a read-only directory, so the epic save cannot be made to fail")
 	}
-	box = addEpic(t, "epic a", "-r", "o/r")
+	box = addEpic(t, "epic a")
 	if settle != nil {
 		settle()
 	}

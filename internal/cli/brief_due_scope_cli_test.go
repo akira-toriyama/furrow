@@ -19,9 +19,9 @@ func TestCLIBriefDueBandNamesItsScopeOnABoardWithBoxes(t *testing.T) {
 		t.Fatalf("no epics: the plain header (exit %d):\n%s", code, out)
 	}
 
-	focus := addEpic(t, "focus", "--repo", "o/r")
-	other := addEpic(t, "elsewhere", "--repo", "o/r")
-	mustRun(t, "epic", "activate", focus)
+	focus := addEpic(t, "focus")
+	other := addEpic(t, "elsewhere")
+	mustRun(t, "epic", "move", focus, "active")
 	outside := addTask(t, "due today, outside the focus", "--lane", "ready", "-e", other, "--due", today)
 	out, code = run(t, "brief")
 	if code != 0 {
@@ -39,20 +39,17 @@ func TestCLIBriefDueBandNamesItsScopeOnABoardWithBoxes(t *testing.T) {
 // t-b8dg: the header alone did not settle it — a later drill still took a
 // due-band pick, found it missing from next, and re-ran `next -n 0` to learn
 // why. A due row next cannot hand out now names the epic that keeps it out;
-// rows next can hand out (the focus, a pinned epic, the unfiled pile while an epic
-// is active) stay unmarked, and with nothing active every non-pinned row is out.
+// rows next can hand out (the focus, the unfiled pile while an epic is active)
+// stay unmarked, and with nothing active every row is out.
 func TestCLIBriefDueRowNamesTheBoxNextLeavesOut(t *testing.T) {
 	freezeClock(t)
 	initStore(t)
-	focus := addEpic(t, "focus", "--repo", "o/r")
-	other := addEpic(t, "elsewhere", "--repo", "o/r")
-	channel := addEpic(t, "channel", "--repo", "o/r")
-	mustRun(t, "epic", "activate", focus)
-	mustRun(t, "epic", "set", channel, "--pinned")
+	focus := addEpic(t, "focus")
+	other := addEpic(t, "elsewhere")
+	mustRun(t, "epic", "move", focus, "active")
 	late := dayOffset(t, -2)
 	inFocus := addTask(t, "in the focus", "--lane", "ready", "-r", "o/r", "-e", focus, "--due", late)
 	outside := addTask(t, "in another epic", "--lane", "ready", "-r", "o/r", "-e", other, "--due", late)
-	pinned := addTask(t, "in the pinned epic", "--lane", "ready", "-r", "o/r", "-e", channel, "--due", late)
 	unfiled := addTask(t, "unfiled", "--lane", "ready", "-r", "o/r", "--unfiled", "--due", late)
 
 	row := dueRow(t)
@@ -60,22 +57,19 @@ func TestCLIBriefDueRowNamesTheBoxNextLeavesOut(t *testing.T) {
 	if r := row(out, outside); !strings.HasSuffix(r, "outside next: epic "+other) {
 		t.Errorf("a row in an epic next leaves out must name it:\n%s", r)
 	}
-	for _, id := range []string{inFocus, pinned, unfiled} {
+	for _, id := range []string{inFocus, unfiled} {
 		if r := row(out, id); strings.Contains(r, "outside next") {
 			t.Errorf("a row next can hand out must stay unmarked:\n%s", r)
 		}
 	}
 
-	mustRun(t, "epic", "deactivate", focus)
+	mustRun(t, "epic", "move", focus, "someday")
 	out = mustRun(t, "brief")
 	if r := row(out, inFocus); !strings.HasSuffix(r, "outside next: epic "+focus) {
 		t.Errorf("with nothing active, a filed row is outside next:\n%s", r)
 	}
 	if r := row(out, unfiled); !strings.HasSuffix(r, "outside next: unfiled") {
 		t.Errorf("with nothing active, the unfiled pile is outside next too:\n%s", r)
-	}
-	if r := row(out, pinned); strings.Contains(r, "outside next") {
-		t.Errorf("a pinned epic passes through even with nothing active:\n%s", r)
 	}
 }
 
@@ -97,16 +91,17 @@ func dueRow(t *testing.T) func(out, id string) string {
 // it: a row from another repo, or a draft, is out of next whatever its epic —
 // so the row names the repo first, and naming its epic (even an active one)
 // would send the reader to an epic that does not bring it in. The epic is
-// judged by the scope next applies for THIS repo: an epic active only for
-// another repo still keeps a task of this repo out. Today rows carry the mark
-// as overdue rows do.
+// judged by the scope next applies for THIS repo, and an epic's repos are its
+// tasks': an active epic that holds a task of this repo is using this repo,
+// whatever else it works on, so that task is in next and stays unmarked.
+// Today rows carry the mark as overdue rows do.
 func TestCLIBriefDueRowNamesTheRepoBeforeTheBox(t *testing.T) {
 	freezeClock(t)
 	initStore(t)
-	boxA := addEpic(t, "a's focus", "--repo", "o/a")
-	boxB := addEpic(t, "b's focus", "--repo", "o/b")
-	mustRun(t, "epic", "activate", boxA)
-	mustRun(t, "epic", "activate", boxB)
+	boxA := addEpic(t, "a's focus")
+	boxB := addEpic(t, "b's focus")
+	mustRun(t, "epic", "move", boxA, "active")
+	mustRun(t, "epic", "move", boxB, "active")
 	late, today := dayOffset(t, -2), dayOffset(t, 0)
 	mine := addTask(t, "mine", "--lane", "ready", "-r", "o/a", "-e", boxA, "--due", late)
 	theirs := addTask(t, "theirs, in b's ACTIVE epic", "--lane", "ready", "-r", "o/b", "-e", boxB, "--due", late)
@@ -127,7 +122,7 @@ func TestCLIBriefDueRowNamesTheRepoBeforeTheBox(t *testing.T) {
 	if r := row(out, draft); !strings.HasSuffix(r, "outside next: draft") {
 		t.Errorf("a draft is outside a repo-scoped next:\n%s", r)
 	}
-	if r := row(out, crossed); !strings.HasSuffix(r, "outside next: epic "+boxB) {
-		t.Errorf("an epic active only for another repo keeps this repo's task out:\n%s", r)
+	if r := row(out, crossed); strings.Contains(r, "outside next") {
+		t.Errorf("a task of this repo makes its active epic one of this repo's:\n%s", r)
 	}
 }

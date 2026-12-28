@@ -385,13 +385,13 @@ func TestSearchRunEpicsAgreeWithALoneRead(t *testing.T) {
 		case i%11 == 0:
 			o.Goal = "keep the otter fed"
 		}
-		if i%2 == 0 {
-			o.Repos = []string{"me/x"}
-		}
 		if i%3 == 0 {
 			o.Labels = []string{"river"}
 		}
-		mustEpic(t, a, fmt.Sprintf("epic %d", i), o)
+		id := mustEpic(t, a, fmt.Sprintf("epic %d", i), o)
+		if i%2 == 0 {
+			mustMember(t, a, id, "backlog", "me/x")
+		}
 	}
 	run, err := a.NewSearchRun("otter", false)
 	if err != nil {

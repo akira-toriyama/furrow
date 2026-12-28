@@ -320,14 +320,17 @@ func TestSyncRebaseBusyIsRetryableNotValidation(t *testing.T) {
 	}
 }
 
-// foreignRebaseClone builds a clone whose fetch transport starts a rebase
-// another writer owns: remote.origin.uploadpack is a script that runs start
-// (shell, with $G the git binary and $W the checkout; "" rebases main onto
-// the conflicting branch side, stopping on c.txt), dirties the
-// tracked outside.txt as that writer's work in progress — on its first call
-// only, which sets $first — and then runs tail.
-// Sync's pre-flight has already passed when the rebase begins, so whatever
-// sync does to it, it does to a rebase it did not start (t-z704).
+// foreignRebaseClone builds a clone in which another writer starts a rebase
+// while sync holds the board lock, after its pre-flight and before its pull:
+// a post-commit hook runs start (shell, with $G the git binary and $W the
+// checkout; "" rebases main onto the conflicting branch side, stopping on
+// c.txt) and dirties the tracked outside.txt as that writer's work in
+// progress — on its first call only, which is sync's auto-commit of the board
+// write the clone is left with. remote.origin.uploadpack runs tail, the fetch's
+// own part, with $first set on its first call. The fetch runs before the board
+// lock, so the transport is too early for the rebase: the pre-flight would
+// wait it out. Whatever sync does to it, it does to a rebase it did not start
+// (t-z704).
 func foreignRebaseClone(t *testing.T, start string, tail func(git string) string) (git, cloneA string) {
 	t.Helper()
 	git, cloneA, _ = setupClones(t)
@@ -348,24 +351,31 @@ func foreignRebaseClone(t *testing.T, start string, tail func(git string) string
 	gittest.RunGit(t, git, cloneA, "add", "-A")
 	gittest.RunGit(t, git, cloneA, "commit", "-qm", "main change")
 
-	// git exports the repository-local variables to the transport; left set,
-	// they would point the foreign rebase at origin instead of the checkout.
+	// git exports the repository-local variables to the hook and the
+	// transport; left set, they would point the foreign rebase at the commit's
+	// index, or at origin, instead of the checkout.
 	dir := t.TempDir()
-	script := filepath.Join(dir, "upload-pack")
-	counter := strconv.Quote(filepath.Join(dir, "called"))
 	if start == "" {
 		start = `"$G" -C "$W" rebase side`
 	}
-	body := "#!/bin/sh\nunset " + strings.Join(gittest.GitLocalEnvVars, " ") + "\n" +
-		"G=" + strconv.Quote(git) + "\nW=" + strconv.Quote(cloneA) + "\n" +
-		"first=\nif [ ! -f " + counter + " ]; then\n  first=1\n  : > " + counter + "\n" +
-		"  { " + start + "; } >/dev/null 2>&1\n" +
-		"  echo wip >> " + strconv.Quote(filepath.Join(cloneA, "outside.txt")) + "\nfi\n" +
-		tail(git)
-	if err := os.WriteFile(script, []byte(body), 0o755); err != nil { //nolint:gosec // the transport script must be executable
+	script := func(path, counter, body string) {
+		text := "#!/bin/sh\nunset " + strings.Join(gittest.GitLocalEnvVars, " ") + "\n" +
+			"G=" + strconv.Quote(git) + "\nW=" + strconv.Quote(cloneA) + "\n" +
+			"first=\nif [ ! -f " + strconv.Quote(filepath.Join(dir, counter)) + " ]; then\n  first=1\n  : > " +
+			strconv.Quote(filepath.Join(dir, counter)) + "\nfi\n" + body
+		if err := os.WriteFile(path, []byte(text), 0o755); err != nil { //nolint:gosec // a hook and a transport must be executable
+			t.Fatal(err)
+		}
+	}
+	script(filepath.Join(cloneA, ".git", "hooks", "post-commit"), "committed",
+		"if [ -n \"$first\" ]; then\n  { "+start+"; } >/dev/null 2>&1\n"+
+			"  echo wip >> "+strconv.Quote(filepath.Join(cloneA, "outside.txt"))+"\nfi\n")
+	transport := filepath.Join(dir, "upload-pack")
+	script(transport, "fetched", tail(git))
+	gittest.RunGit(t, git, cloneA, "config", "remote.origin.uploadpack", transport)
+	if _, err := openBoard(t, cloneA).Add("a write for the auto-commit", AddOpts{}); err != nil {
 		t.Fatal(err)
 	}
-	gittest.RunGit(t, git, cloneA, "config", "remote.origin.uploadpack", script)
 	return git, cloneA
 }
 
@@ -388,11 +398,11 @@ func assertForeignRebaseIntact(t *testing.T, git, cloneA string) {
 	}
 }
 
-// A fetch that fails while another writer's rebase is midway reports the
-// fetch's failure and leaves that rebase alone. Sync used to probe
-// RebaseInProgress after the failed fetch, take the rebase for its own and
-// abort it as sync-conflict, discarding the other writer's half-resolved
-// conflict.
+// A fetch that failed, with another writer's rebase midway when the turn
+// comes to it, reports the fetch's failure and leaves that rebase alone. Sync
+// used to probe RebaseInProgress after the failed fetch, take the rebase for
+// its own and abort it as sync-conflict, discarding the other writer's
+// half-resolved conflict.
 func TestSyncFailedFetchLeavesAForeignRebaseAlone(t *testing.T) {
 	t.Parallel()
 	git, cloneA := foreignRebaseClone(t, "", func(string) string { return "exit 1\n" })
@@ -419,9 +429,9 @@ func assertRebaseBusy(t *testing.T, p *SyncProgress, err error) {
 	}
 }
 
-// The fetch succeeds, but another writer's rebase began inside it, so it is
-// midway when sync's own rebase is due: sync answers sync-busy and leaves the
-// rebase as it stopped. It used to take git's refusal to start for a stop of
+// The fetch succeeds, but another writer's rebase began after the pre-flight,
+// so it is midway when sync's own rebase is due: sync answers sync-busy and
+// leaves the rebase as it stopped. It used to take git's refusal to start for a stop of
 // its own rebase and abort the other writer's as sync-conflict.
 func TestSyncRebaseMeetingAForeignRebaseIsBusy(t *testing.T) {
 	t.Parallel()
@@ -455,9 +465,9 @@ func TestSyncProbeCatchesAForeignRebaseGitPrefacesItsRefusal(t *testing.T) {
 	assertForeignRebaseIntact(t, git, cloneA)
 }
 
-// The first fetch loses a lock race (ErrTransientRace) after the foreign
-// rebase began; the retry's fetch succeeds and its rebase meets that rebase:
-// the same sync-busy, the same rebase left alone.
+// The first fetch loses a lock race (ErrTransientRace); the retry's fetch
+// succeeds, a foreign rebase begins after the pre-flight, and sync's rebase
+// meets it: the same sync-busy, the same rebase left alone.
 func TestSyncTransientFetchThenForeignRebaseIsBusy(t *testing.T) {
 	t.Parallel()
 	git, cloneA := foreignRebaseClone(t, "", func(git string) string {
@@ -475,8 +485,8 @@ func TestSyncTransientFetchThenForeignRebaseIsBusy(t *testing.T) {
 	assertForeignRebaseIntact(t, git, cloneA)
 }
 
-// A git am that stops, begun inside the fetch, gets the same sync-busy as a
-// rebase. Sync used to run its rebase, which git refused ("It looks like 'git
+// A git am that stops, begun after the pre-flight, gets the same sync-busy as
+// a rebase. Sync used to run its rebase, which git refused ("It looks like 'git
 // am' is in progress", exit 128), then ran an abort git refused too, and
 // reported "hit conflicts AND the automatic abort failed" (the only abort
 // path, resolveRebaseStop, reports sync-conflict, so the kind shows it was
@@ -508,11 +518,11 @@ func TestSyncRebaseMeetingAForeignAmIsBusy(t *testing.T) {
 // Sync's OWN rebase dying with exit 128 after it took the autostash is not a
 // refusal to start, even when git prints a path that forges the refusal on a
 // later stderr line: a tracked file whose name holds a newline, removed from
-// the index with `git rm --cached`, makes the rebase's reset --hard fail. The
-// first-line rule took it for sync-busy and walked away; the outcome pinned is
-// origin/main's from before t-z704 — git-failed naming the failed automatic
-// abort (git's own abort cannot read the half-written state), with the
-// staged removal still in the index and no stash entry.
+// the index with `git rm --cached`, makes the rebase's reset --hard fail. A
+// match on any line took it for sync-busy and walked away, and until t-z0q8
+// sync tried an abort that git refuses in this state, and left the state for
+// every later sync to stop at. The answer is git's own failure, on every run,
+// with the staged removal still in the index and no stash entry.
 func TestSyncOwnDieQuotingTheRefusalOnALaterLineIsNotBusy(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("a file name cannot hold a newline on Windows")
@@ -539,13 +549,20 @@ func TestSyncOwnDieQuotingTheRefusalOnALaterLineIsNotBusy(t *testing.T) {
 	gittest.RunGit(t, git, cloneA, "commit", "-qm", "local")
 	gittest.RunGit(t, git, cloneA, "rm", "-q", "--cached", "--", name)
 
-	p, err := openBoard(t, cloneA).Sync(context.Background(), SyncOpts{})
-	fe := core.AsError(err)
-	if fe == nil || fe.Kind != core.KindGitFailed || fe.Retryable || !strings.Contains(fe.Msg, "the automatic abort failed") {
-		t.Errorf("want origin/main's git-failed naming the failed automatic abort, got %+v", err)
-	}
-	if p.Conflict || p.Pulled || p.Pushed {
-		t.Errorf("progress = %+v; want no conflict, nothing pulled or pushed", p)
+	for _, run := range []string{"first", "second"} {
+		a := openBoard(t, cloneA)
+		a.sleep = func(time.Duration) {}
+		p, err := a.Sync(context.Background(), SyncOpts{})
+		fe := core.AsError(err)
+		if fe == nil || fe.Kind != core.KindGitFailed || fe.Retryable || !strings.Contains(fe.Msg, "git rebase:") || strings.Contains(fe.Msg, "abort") {
+			t.Errorf("%s run: want git-failed in git's own words, got %+v", run, err)
+		}
+		if p.Conflict || p.Pulled || p.Pushed {
+			t.Errorf("%s run: progress = %+v; want no conflict, nothing pulled or pushed", run, p)
+		}
+		if _, serr := os.Stat(filepath.Join(cloneA, ".git", "rebase-merge")); serr == nil {
+			t.Errorf("%s run: the dead rebase's directory is still there", run)
+		}
 	}
 	if got := gittest.RunGit(t, git, cloneA, "diff", "--cached", "--name-only", "-z", "--diff-filter=D"); got != name+"\x00" {
 		t.Errorf("staged removals = %q; want the operator's removal of %q still in the index", got, name)
@@ -715,7 +732,7 @@ func TestSyncMessageOverride(t *testing.T) {
 // A context cancelled before/mid-sync (a Ctrl-C / SIGTERM) surfaces as one clean
 // "sync-interrupted" error — NOT the misleading "not a git repository" that a
 // cancelled rev-parse in Open would otherwise be classified as, nor a raw
-// "git fetch: (no output)" from a killed subprocess. The progress object still
+// "git fetch: signal: killed" from a killed subprocess. The progress object still
 // reports how far the sync got.
 func TestSyncInterruptedByCancelledContext(t *testing.T) {
 	t.Parallel()
@@ -743,8 +760,9 @@ func TestSyncInterruptedByCancelledContext(t *testing.T) {
 // The pre-allowlist partition rule was "everything that is not a body is
 // machine-written", which happily published an editor's swap file, a backup ~,
 // and a crashed atomicWrite's .tmp-* — and a commit cannot be un-published.
-// The allowlist leaves them in the working tree and disclosures ride in
-// foreign_files + the summary line (t-4dgc pinned all three shapes).
+// The allowlist leaves the first two in the working tree and disclosures ride
+// in foreign_files + the summary line (t-4dgc). The .tmp-* is furrow's own,
+// which sync removes (TestSyncRemovesAStagingFileAKilledWriterLeft).
 func TestSyncSkipsForeignFilesInStore(t *testing.T) {
 	t.Parallel()
 	git, cloneA, _ := setupClones(t)
@@ -760,7 +778,6 @@ func TestSyncSkipsForeignFilesInStore(t *testing.T) {
 	junk := []string{
 		".furrow/bodies/." + t1.ID + ".md.swp",
 		".furrow/bodies/" + t1.ID + ".md~",
-		".furrow/tasks/.tmp-999999",
 	}
 	for _, f := range junk {
 		if err := os.WriteFile(filepath.Join(cloneA, f), []byte("junk"), 0o644); err != nil {
@@ -806,7 +823,7 @@ func TestSyncSkipsForeignFilesInStore(t *testing.T) {
 	if !p.Complete {
 		t.Errorf("Complete must stay true — foreign files are not board content: %+v", p)
 	}
-	if !strings.Contains(p.SyncSummary(), "foreign_files=3") {
+	if !strings.Contains(p.SyncSummary(), "foreign_files=2") {
 		t.Errorf("summary must name the skip, got %q", p.SyncSummary())
 	}
 }

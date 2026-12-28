@@ -11,17 +11,17 @@ import (
 
 // listItemView is one row of `ls`'s --json: the whole task (embedded, so it stays
 // a superset of the bare-task shape older readers expect) plus the DERIVED facts
-// the flat list exposes beside the stored ones. Same discipline as treeView:
-// core.Task is EMBEDDED, so it must never grow a MarshalJSON or these sibling
-// fields would silently vanish.
+// the flat list exposes beside the stored ones. The row is EMBEDDED, and
+// core.Task in it, so neither may grow a MarshalJSON or these sibling fields
+// would silently vanish.
 type listItemView struct {
-	core.Task
+	taskRow
 	Actionable bool     `json:"actionable"`
 	BlockedBy  []string `json:"blocked_by"`
 }
 
 func toListItemView(it app.ListItem) listItemView {
-	return listItemView{Task: it.Task, Actionable: it.Actionable, BlockedBy: it.BlockedBy}
+	return listItemView{taskRow: newTaskRow(it.Task), Actionable: it.Actionable, BlockedBy: it.BlockedBy}
 }
 
 // emitListItems renders the flat `ls`: --json an array (empty -> [], never null),

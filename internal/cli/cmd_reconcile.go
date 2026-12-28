@@ -13,43 +13,22 @@ func newReconcileCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "reconcile <id>...",
 		Short: "Record that a task was re-read after a dep closed and is unchanged",
-		Long: "Answer `furrow lint`'s reconcile-gap when the re-read changed nothing. A\n" +
-			"dep closing is the event a task waited for, so lint warns until someone\n" +
-			"writes to the task. Read the task against what the dep delivered; if it\n" +
-			"stands as written, this records that in one command:\n" +
-			"\n" +
-			"  furrow reconcile <id>\n" +
-			"  furrow reconcile <id> <id>     # one write, all-or-nothing\n" +
-			"\n" +
-			"It appends one paragraph to the body and advances `updated`, which clears\n" +
-			"the warning:\n" +
-			"\n" +
-			"  2026-12-18 reconcile: [[t-k3m9p]] closed 2026-12-15 — this task is unchanged.\n" +
-			"\n" +
-			"with one `[[id]] closed <day>` per dep that closed since the task's last\n" +
-			"write, comma-separated, the days in the board's calendar. It is `furrow\n" +
-			"note` with the sentence written for you: no field records the re-read, and\n" +
-			"the body is the one record of it.\n" +
-			"\n" +
-			"When the dep DID change the task — it is unblocked, narrower, or no longer\n" +
-			"needed — say so in your own words with `furrow note <id> <text>`, or close\n" +
-			"it with `furrow done <id>`; either clears the warning too.\n" +
-			"\n" +
-			"It writes only against a gap, the one lint reports: a task with no dep\n" +
-			"closed after its last update is refused (exit 2, the ids in details.no_gap)\n" +
-			"and an unknown id is exit 1 (details.missing) — either way nothing is\n" +
-			"written, on any task. So a second run on the same task is the refusal, never\n" +
-			"a second paragraph. Tasks only: an epic's deps closing is revisit's\n" +
-			"epic-dep-done, answered by `furrow epic activate`. revisit's dep-done on the\n" +
-			"task is not cleared — it stays until the task leaves the lane or the edge is\n" +
-			"pruned (`furrow tidy --done-deps`).\n" +
-			"\n" +
-			"JSON: --json is ALWAYS an array of {before,after,changed} envelopes, one per\n" +
-			"id, each with `appended` (the paragraph) and `reconciled` [{id, closed}] (the\n" +
-			"deps it names, `closed` in RFC 3339 UTC); --ndjson streams one per line.",
-		Example: "  furrow lint --code reconcile-gap     # the tasks a closed dep left unread\n" +
+		Long: "Record that a task still stands as written after a dep closed.\n\n" +
+			"  furrow lint --code reconcile-gap     # the tasks a closed dep left unread\n" +
 			"  furrow reconcile t-k3m9p\n" +
-			"  furrow reconcile t-k3m9p t-x7q2m",
+			"  furrow reconcile t-k3m9p t-x7q2m     # several, all-or-nothing\n\n" +
+			"This answers `furrow lint`'s reconcile-gap. Read the task against what the dep\n" +
+			"delivered first. When the dep did change it, say so with `furrow note <id>\n" +
+			"<text>`, or close it with `furrow done <id>`: either clears the warning too.\n\n" +
+			"It appends one paragraph to the body, which advances `updated`:\n\n" +
+			"  2026-12-18 reconcile: [[t-k3m9p]] closed 2026-12-15 — this task is unchanged.\n\n" +
+			"It writes only against a gap: a task with no dep closed since its last update\n" +
+			"is exit 2 (the ids in details.no_gap), and nothing is written on any task. It\n" +
+			"takes no epic: revisit's epic-dep-done is answered by `furrow epic move`.\n" +
+			"revisit's dep-done on the task stays until the task leaves the lane or\n" +
+			"`furrow tidy --done-deps` prunes the edge.\n\n" +
+			"--json is an array of {before, after, changed}, one per id, each with\n" +
+			"`appended` (the paragraph) and `reconciled` [{id, closed}].",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()

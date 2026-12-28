@@ -20,7 +20,7 @@ import (
 // from either end.
 func TestCLIShowResolvesDepsAndEpicToLaneAndTitle(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "demo epic", "-r", "o/r")
+	box := addEpic(t, "demo epic")
 	upstream := addTask(t, "upstream A", "-r", "o/r", "--lane", "icebox")
 	settled := addTask(t, "settled B", "-r", "o/r")
 	subject := addTask(t, "downstream C", "-r", "o/r", "-e", box)
@@ -84,7 +84,7 @@ func TestCLIShowOmitsDepsAndEpicWhenThereAreNone(t *testing.T) {
 // supposed to have, so saying so on every read would be noise.
 func TestCLIShowAnnotatesOnlyAClosedEpic(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "retired epic", "-r", "o/r")
+	box := addEpic(t, "retired epic")
 	filed := addTask(t, "member", "-r", "o/r", "-e", box)
 
 	human, _ := run(t, "show", filed)
@@ -109,10 +109,7 @@ func TestCLIShowAnnotatesOnlyAClosedEpic(t *testing.T) {
 func TestCLIShowJSONCarriesTheDerivedFactsLsAlreadyHad(t *testing.T) {
 	initStore(t)
 	upstream := addTask(t, "upstream", "-r", "o/r", "--lane", "icebox")
-	subject := addTask(t, "downstream", "-r", "o/r", "--lane", "ready")
-	if out, code := run(t, "set", subject, "--add-dep", upstream); code != 0 {
-		t.Fatalf("dep exit %d:\n%s", code, out)
-	}
+	subject := addTask(t, "downstream", "-r", "o/r", "--lane", "ready", "--dep", upstream)
 
 	type facts struct {
 		ID         string   `json:"id"`
@@ -193,15 +190,11 @@ func TestCLIShowReportsADanglingDepRatherThanDroppingIt(t *testing.T) {
 	}
 }
 
-// `show --archived` answers from the ARCHIVE SNAPSHOT ALONE, so it agrees with
-// `ls --archived` about the same task. Resolving dep edges across both stores
-// was built first and measured: with an archived task whose only dep was done
-// and still hot, `ls --archived` said blocked_by [that dep] while
-// `show --archived` said [], and the human block printed `deps: 1/1 done`
-// where the archive alone says 0/1. Two reads disagreeing about one task is the
-// defect this change exists to close, so `[?]` is the accepted cost — the
-// honest answer for a snapshot read (it
-// will not resolve an archived id at all).
+// An archived task's dep that is still on the board is named from there, and is
+// done when it is done there. Answered from the archive alone it was `[?]` and
+// in blocked_by for ever, and a reader of the JSON took a finished task for a
+// stuck one (t-ayjw). Every archived read says the same: show, ls, its tree and
+// -q is:blocked.
 func TestCLIShowArchivedAgreesWithLsArchived(t *testing.T) {
 	initStore(t)
 	hotDep := addTask(t, "still hot", "-r", "o/r")
@@ -215,11 +208,20 @@ func TestCLIShowArchivedAgreesWithLsArchived(t *testing.T) {
 	if out, code := run(t, "archive", retired, "--yes"); code != 0 {
 		t.Fatalf("archive exit %d:\n%s", code, out)
 	}
-	// The dep stays hot AND becomes done — the shape that split the two reads.
+	// While the dep is open, it is what the task still waits on.
+	if got := mustRun(t, "ls", "--archived", "-q", "is:blocked", "--json"); !strings.Contains(got, retired) {
+		t.Errorf("a dep open on the board blocks the archived task:\n%s", got)
+	}
+	if got := mustRun(t, "show", retired, "--archived"); !strings.Contains(got, "deps:     0/1 done\n  "+hotDep+"  [inbox]  still hot\n") {
+		t.Errorf("the open dep is named with its lane on the board:\n%s", got)
+	}
+
 	if out, code := run(t, "set", hotDep, "--lane", "done"); code != 0 {
 		t.Fatalf("set dep done exit %d:\n%s", code, out)
 	}
-
+	if got := mustRun(t, "ls", "--archived", "-q", "is:blocked", "--json"); strings.Contains(got, retired) {
+		t.Errorf("a dep done on the board blocks nothing:\n%s", got)
+	}
 	type facts struct {
 		ID         string   `json:"id"`
 		Actionable bool     `json:"actionable"`
@@ -255,18 +257,37 @@ func TestCLIShowArchivedAgreesWithLsArchived(t *testing.T) {
 		t.Errorf("show --archived and ls --archived disagree about %s: show %+v vs ls %+v", retired, got, *want)
 	}
 
-	// And the human block's tally is the same answer, not a second one: the dep
-	// is outside this snapshot, so it is unresolved and unsatisfied.
-	human, _ := run(t, "show", retired, "--archived")
-	if !strings.Contains(human, "deps:     0/1 done\n") {
-		t.Errorf("the tally counts from the archive snapshot, like blocked_by:\n%s", human)
+	var tree []struct {
+		Tasks []facts `json:"tasks"`
 	}
-	if !strings.Contains(human, "  "+hotDep+"  [?]  \n") {
-		t.Errorf("a dep outside the snapshot reads [?]:\n%s", human)
+	treeOut := mustRun(t, "ls", "--archived", "--tree", "--json")
+	if err := json.Unmarshal([]byte(treeOut), &tree); err != nil {
+		t.Fatalf("parse ls --archived --tree: %v\n%s", err, treeOut)
+	}
+	if len(tree) != 1 || len(tree[0].Tasks) != 1 || !slices.Equal(tree[0].Tasks[0].BlockedBy, want.BlockedBy) {
+		t.Errorf("the tree's row and the flat one disagree about %s: %+v vs %+v", retired, tree, *want)
+	}
+	if len(got.BlockedBy) != 0 {
+		t.Errorf("blocked_by = %v, want [] once the dep is done on the board", got.BlockedBy)
+	}
+
+	// And the human block's tally is the same answer, not a second one.
+	human, _ := run(t, "show", retired, "--archived")
+	if !strings.Contains(human, "deps:     1/1 done\n  "+hotDep+"  [done]  still hot\n") {
+		t.Errorf("the dep is named and counted as the board has it:\n%s", human)
 	}
 	// A live id is still NOT findable through --archived.
 	if _, code := run(t, "show", hotDep, "--archived"); code == 0 {
 		t.Errorf("--archived must not hand back a live task")
+	}
+
+	// `[?]` is left for an id that neither store holds.
+	// `rm --force` would sever the edge, so the shard goes by hand.
+	if err := os.Remove(filepath.Join(os.Getenv(app.EnvDir), "tasks", hotDep+".json")); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustRun(t, "show", retired, "--archived"); !strings.Contains(got, "deps:     0/1 done\n  "+hotDep+"  [?]") {
+		t.Errorf("a dep no store holds reads [?]:\n%s", got)
 	}
 }
 
@@ -277,9 +298,9 @@ func TestCLIShowArchivedAgreesWithLsArchived(t *testing.T) {
 // `show` owns showTaskView; taskView stays the shared two-field shape.
 func TestCLIBriefNextRowsDidNotInheritShowsDerivedFacts(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "focus epic", "-r", "o/r")
-	if out, code := run(t, "epic", "activate", box); code != 0 {
-		t.Fatalf("epic activate exit %d:\n%s", code, out)
+	box := addEpic(t, "focus epic")
+	if out, code := run(t, "epic", "move", box, "active"); code != 0 {
+		t.Fatalf("epic move exit %d:\n%s", code, out)
 	}
 	addTask(t, "pick me", "-r", "o/r", "--lane", "ready", "-e", box)
 
@@ -312,7 +333,7 @@ func TestCLIBriefNextRowsDidNotInheritShowsDerivedFacts(t *testing.T) {
 // two-shapes-of-one-command split this change exists to remove.
 func TestCLIShowArchivedResolvesTheEpicTitle(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "shipped epic", "-r", "o/r")
+	box := addEpic(t, "shipped epic")
 	retired := addTask(t, "retired member", "-r", "o/r", "-e", box)
 	if out, code := run(t, "set", retired, "--lane", "done"); code != 0 {
 		t.Fatalf("set done exit %d:\n%s", code, out)
@@ -337,7 +358,7 @@ func TestCLIShowArchivedResolvesTheEpicTitle(t *testing.T) {
 // still fail: `epic ls`, and `show` given an epic ref.
 func TestCLIShowDegradesToABareEpicIdWhenTheBoxStoreIsUnreadable(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "readable epic", "-r", "o/r")
+	box := addEpic(t, "readable epic")
 	filed := addTask(t, "member", "-r", "o/r", "-e", box)
 
 	if human, _ := run(t, "show", filed); !strings.Contains(human, "epic:     "+box+"  readable epic\n") {
@@ -376,10 +397,10 @@ func TestCLIShowDepsTallyNamesTheBoardsDoneLane(t *testing.T) {
 	// the lane is renamed in the order that keeps every other key valid at each
 	// step: widen the order, move done, move terminal, then narrow the order.
 	for _, kv := range [][2]string{
-		{"lanes.order", "inbox,backlog,ready,in-progress,waiting,done,shipped,icebox"},
+		{"lanes.order", "inbox,backlog,ready,in-progress,waiting,done,shipped,icebox,bin"},
 		{"lanes.done", "shipped"},
-		{"lanes.terminal", "shipped,icebox,waiting"},
-		{"lanes.order", "inbox,backlog,ready,in-progress,waiting,shipped,icebox"},
+		{"lanes.terminal", "shipped,icebox,waiting,bin"},
+		{"lanes.order", "inbox,backlog,ready,in-progress,waiting,shipped,icebox,bin"},
 	} {
 		if out, code := run(t, "config", "set", kv[0], kv[1]); code != 0 {
 			t.Fatalf("config set %s exit %d:\n%s", kv[0], code, out)
@@ -415,10 +436,7 @@ func TestCLIShowDepsTallyNamesTheBoardsDoneLane(t *testing.T) {
 func TestCLIShowNoBodyJSONIsAnLsRowPlusBlocks(t *testing.T) {
 	initStore(t)
 	dep := addTask(t, "dep", "-r", "o/r")
-	subject := addTask(t, "subject", "-r", "o/r", "--lane", "ready")
-	if out, code := run(t, "set", subject, "--add-dep", dep); code != 0 {
-		t.Fatalf("dep exit %d:\n%s", code, out)
-	}
+	subject := addTask(t, "subject", "-r", "o/r", "--lane", "ready", "--dep", dep)
 
 	keysOf := func(r map[string]any) []string {
 		out := make([]string, 0, len(r))

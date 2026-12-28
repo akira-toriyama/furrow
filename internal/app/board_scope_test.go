@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -174,9 +175,9 @@ func TestBoardDefaultRepo_DoesNotOverrideAnUnscopedGlobalBoard(t *testing.T) {
 }
 
 // The sharper half of the same rule. A `repo = "auto"` that cannot derive has
-// already told the operator on stderr that there is NO scope and that new tasks
-// will be drafts. Filling it in from the board would leave furrow filtering
-// reads by a repo it just said did not exist.
+// answered that this directory has no repo, and an add here says it drafted.
+// Filling it in from the board would leave furrow filtering reads by a repo the
+// directory is not in.
 func TestBoardDefaultRepo_DoesNotContradictAFailedAuto(t *testing.T) {
 	scope, board := globalLayout(t, "auto")
 	writeBoardConfig(t, board, "default_repo = \"board/self\"\n")
@@ -188,11 +189,11 @@ func TestBoardDefaultRepo_DoesNotContradictAFailedAuto(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	if !warnMentions(a.ScopeWarnings, "no repo scope") {
-		t.Fatalf("ScopeWarnings = %v, want the failed-auto note (the premise of this test)", a.ScopeWarnings)
+	if a.DraftExits == "" {
+		t.Fatal("DraftExits is empty, want the failed auto's exits (the premise of this test)")
 	}
 	if a.DefaultRepo != "" {
-		t.Errorf("DefaultRepo = %q while stderr says there is no repo scope — the two must agree", a.DefaultRepo)
+		t.Errorf("DefaultRepo = %q while an add here is told that no git repo encloses it — the two must agree", a.DefaultRepo)
 	}
 }
 
@@ -254,6 +255,11 @@ func TestBoardDefaultRepo_RefusesBareName(t *testing.T) {
 	}
 	if !warnMentions(a.Warnings, "owner/repo-shaped") {
 		t.Errorf("warnings = %v, want the shape clamp", a.Warnings)
+	}
+	// On the key's line, as config.toml's own warnings are.
+	want := filepath.Join(a.Dir, "config.toml") + `:1: default_repo "app" is not owner/repo-shaped`
+	if !slices.ContainsFunc(a.Warnings, func(w string) bool { return strings.HasPrefix(w, want) }) {
+		t.Errorf("warnings = %q, want one opening %q", a.Warnings, want)
 	}
 }
 
@@ -389,7 +395,7 @@ func TestBoardDefaultRepo_DoctorRowOfAnUnlistedBoard(t *testing.T) {
 
 // A board a [[board]] entry names keeps the entry's repo in its row, even where
 // its own default_repo is the scope in effect: the row says what the user
-// config declares, as in `furrow boards`.
+// config declares.
 //
 // bite-exempt: it pins what the base already did, which the row of a board no
 // entry names must not change.

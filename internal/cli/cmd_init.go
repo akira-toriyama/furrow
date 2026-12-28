@@ -13,18 +13,22 @@ import (
 func newInitCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "init [dir]",
-		Short: "Create a .furrow store (at FURROW_DIR/FURROW_BOARD if set, else in dir or the current directory)",
-		Long: "Create a furrow store (config.toml + empty tasks/ + meta.json + bodies/).\n\n" +
-			"Where it lands follows the same precedence every other command reads by:\n" +
-			"FURROW_DIR (the store directory itself, created verbatim) wins, then\n" +
-			"FURROW_BOARD, then <dir>/.furrow for an explicit argument, then\n" +
-			"./.furrow. An argument that contradicts a set override is exit 2 —\n" +
-			"init never silently creates a board somewhere the next command will\n" +
-			"not look. An existing target is filled only when it is empty or holds only\n" +
-			"dot-entries such as .gitkeep; a git work tree's root (its store belongs in\n" +
-			"its .furrow), a store, or anything else is exit 2.\n\n" +
-			"[dir] is the directory that will hold the store, never the store: `furrow\n" +
-			"init .furrow` is exit 2 with `furrow init` in candidates.",
+		Short: "Create a board: a .furrow store in [dir] or the current directory",
+		Long: "Create a board: a .furrow store with config.toml, tasks/, bodies/ and meta.json.\n\n" +
+			"  furrow init          # ./.furrow\n" +
+			"  furrow init ~/notes  # ~/notes/.furrow\n\n" +
+			"The board works with config.toml as it is, and the comments in it say what each\n" +
+			"key does. init sets one key from this machine: [due].timezone, the calendar the\n" +
+			"board's dates are read in. A stderr note names the zone, or says that init\n" +
+			"could not tell it and left the key unset, which is still exit 0.\n" +
+			"`furrow config set due.timezone <IANA zone>` changes it.\n\n" +
+			"FURROW_DIR, or else FURROW_BOARD, names the store itself and decides where it\n" +
+			"goes. Then a [dir] that says otherwise is exit 2, because the next command would\n" +
+			"not find that board.\n\n" +
+			"The store's directory may exist when it is empty or holds only dot-entries, such\n" +
+			"as .gitkeep. Anything else in it is exit 2, and so is the root of a git work\n" +
+			"tree. [dir] is the directory that will hold the store, so `furrow init .furrow`\n" +
+			"is exit 2 too.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			argStore := ""
@@ -59,21 +63,24 @@ func newInitCmd() *cobra.Command {
 				store = abs
 				break // FURROW_DIR outranks FURROW_BOARD, as in discovery
 			}
-			var (
-				a   *app.App
-				err error
-			)
-			if store != "" {
-				a, err = app.InitAt(store)
-			} else {
-				cwd, werr := os.Getwd()
-				if werr != nil {
-					return core.Internalf("", "getwd: %v", werr)
+			if store == "" {
+				cwd, err := os.Getwd()
+				if err != nil {
+					return core.Internalf("", "getwd: %v", err)
 				}
-				a, err = app.Init(cwd)
+				store = filepath.Join(cwd, app.DirName)
 			}
+			zone := app.MachineZone()
+			a, err := app.InitAt(store, zone)
 			if err != nil {
 				return err
+			}
+			// "on this board": `init <dir>` leaves the cwd elsewhere, where the
+			// command would change another board.
+			if zone != "" {
+				stderrNote(fmt.Sprintf("[due].timezone is set to this machine's time zone, %s — `furrow config set due.timezone <IANA zone>`, run on this board, changes it", zone))
+			} else {
+				stderrNote("[due].timezone is unset, because init cannot tell the IANA name of this machine's time zone: until `furrow config set due.timezone <IANA zone>`, run on this board, sets it, a date is a day in the zone of whichever machine runs furrow, and a repeating task is a lint error")
 			}
 			if jsonMode() {
 				emitObject(map[string]string{"dir": a.Dir})
@@ -92,7 +99,7 @@ func newInitCmd() *cobra.Command {
 // command that was meant, in the form that runs from the cwd.
 func storeAsInitDirErr(arg, abs string) error {
 	holder := filepath.Dir(abs)
-	meant := "furrow init " + holder
+	meant := "furrow init " + core.ShellQuote(holder)
 	if cwd, err := os.Getwd(); err == nil && cwd == holder {
 		meant = "furrow init"
 	}

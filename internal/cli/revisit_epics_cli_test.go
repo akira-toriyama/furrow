@@ -22,12 +22,12 @@ type revisitBoxRow struct {
 // (ridge decodes it as one), so an epic never shows up there.
 func TestCLIRevisitBoxesListsFlaggedEpics(t *testing.T) {
 	initStore(t)
-	stuck := addEpic(t, "an epic with nothing actionable", "-r", "o/r")
+	stuck := addEpic(t, "an epic with nothing actionable")
 	held := addTask(t, "parked member", "--lane", "backlog", "-e", stuck, "-r", "o/r")
-	mustRun(t, "epic", "activate", stuck)
-	quiet := addEpic(t, "an epic that is fine", "-r", "o/q")
+	mustRun(t, "epic", "move", stuck, "active")
+	quiet := addEpic(t, "an epic that is fine")
 	addTask(t, "ready member", "--lane", "ready", "-e", quiet, "-r", "o/q")
-	mustRun(t, "epic", "activate", quiet)
+	mustRun(t, "epic", "move", quiet, "active")
 	parked := addEpic(t, "an epic waiting its turn")
 	addTask(t, "not started", "--lane", "backlog", "-e", parked)
 
@@ -99,7 +99,7 @@ func TestCLIRevisitBoxesRefusesTaskFilters(t *testing.T) {
 		{"revisit", "--epics", "-q", "label:cli"},
 		{"revisit", "--epics", "-l", "cli"},
 		{"revisit", "--epics", "-e", "e-none"},
-		{"revisit", "--epics", "-e", ""}, // presence refuses, not the value
+		{"revisit", "--epics", "--lane", "ready"},
 	} {
 		fe, _ := runErr(t, append([]string{"--json"}, args...)...)
 		if fe == nil || fe.Code != core.CodeValidation || fe.Kind != core.KindValidation || !strings.Contains(fe.Msg, "--epics") {

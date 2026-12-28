@@ -29,39 +29,67 @@ import (
 // park this task too. One code for both: the lane contradiction is the same
 // defect; only the way out differs, and the message is where remedies live.
 func ReadyBlockedProblems(idx *Index, nextLanes, terminal, doneIDs map[string]bool) []Problem {
+	var out []Problem
+	for _, b := range FindReadyBlocked(idx, nextLanes, terminal, doneIDs) {
+		var open, parked []string
+		for _, d := range b.Deps {
+			if d.Parked {
+				parked = append(parked, fmt.Sprintf("%s (parked in %s)", d.ID, d.Lane))
+				continue
+			}
+			open = append(open, d.ID)
+		}
+		msg := fmt.Sprintf(
+			"task is in actionable lane %q but dep(s) %s are not done — `furrow next` will never hand it out; move it back or drop the dep",
+			b.Lane, strings.Join(open, ", "))
+		if len(parked) > 0 {
+			msg = fmt.Sprintf(
+				"task is in actionable lane %q but dep(s) %s are not done — and a PARKED dep never completes on its own: unpark it, drop the edge (`furrow set %s --rm-dep <dep>`), or park this task too",
+				b.Lane, strings.Join(append(open, parked...), ", "), b.ID)
+		}
+		out = append(out, Problem{SevError, "ready-blocked", b.ID, msg})
+	}
+	sortProblems(out)
+	return out
+}
+
+// ReadyBlocked is a task in an actionable lane and its deps that are not done,
+// in the order the task lists them.
+type ReadyBlocked struct {
+	ID, Lane string
+	Deps     []OpenDep
+}
+
+// OpenDep is a dep that is not done. Lane is "" for an id that names no task on
+// the board, and Parked says that Lane is terminal.
+type OpenDep struct {
+	ID, Lane string
+	Parked   bool
+}
+
+// FindReadyBlocked is the state ReadyBlockedProblems reports, in the index's
+// order.
+func FindReadyBlocked(idx *Index, nextLanes, terminal, doneIDs map[string]bool) []ReadyBlocked {
 	laneOf := make(map[string]string, len(idx.Tasks))
 	for i := range idx.Tasks {
 		laneOf[idx.Tasks[i].ID] = idx.Tasks[i].Lane
 	}
-	var out []Problem
+	var out []ReadyBlocked
 	for i := range idx.Tasks {
 		t := &idx.Tasks[i]
 		if !nextLanes[t.Lane] {
 			continue
 		}
-		var open, parked []string
+		b := ReadyBlocked{ID: t.ID, Lane: t.Lane}
 		for _, dep := range t.Deps {
-			if doneIDs[dep] {
-				continue
+			if !doneIDs[dep] {
+				lane := laneOf[dep]
+				b.Deps = append(b.Deps, OpenDep{ID: dep, Lane: lane, Parked: terminal[lane]})
 			}
-			if lane, ok := laneOf[dep]; ok && terminal[lane] {
-				parked = append(parked, fmt.Sprintf("%s (parked in %s)", dep, lane))
-				continue
-			}
-			open = append(open, dep)
 		}
-		switch {
-		case len(parked) > 0:
-			all := append(append([]string(nil), open...), parked...)
-			out = append(out, Problem{SevError, "ready-blocked", t.ID, fmt.Sprintf(
-				"task is in actionable lane %q but dep(s) %s are not done — and a PARKED dep never completes on its own: unpark it, drop the edge (`furrow set %s --rm-dep <dep>`), or park this task too",
-				t.Lane, strings.Join(all, ", "), t.ID)})
-		case len(open) > 0:
-			out = append(out, Problem{SevError, "ready-blocked", t.ID, fmt.Sprintf(
-				"task is in actionable lane %q but dep(s) %s are not done — `furrow next` will never hand it out; move it back or drop the dep",
-				t.Lane, strings.Join(open, ", "))})
+		if len(b.Deps) > 0 {
+			out = append(out, b)
 		}
 	}
-	sortProblems(out)
 	return out
 }

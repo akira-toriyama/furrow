@@ -66,9 +66,9 @@ func worktreeCopyOf(store string) (board string, ok bool) {
 	return board, board != ""
 }
 
-// applyWorktreeCopy marks a store the walk found as a worktree copy and queues
-// the read warning. Only the local arm is judged: every other arm was pointed
-// at its store by configuration.
+// applyWorktreeCopy marks a store the walk found as a worktree copy. Only the
+// local arm is judged: every other arm was pointed at its store by
+// configuration.
 func applyWorktreeCopy(res *resolution) {
 	if res.Source != SourceLocal {
 		return
@@ -78,9 +78,18 @@ func applyWorktreeCopy(res *resolution) {
 		return
 	}
 	res.CopyOf = board
-	res.ScopeWarn = append(res.ScopeWarn, fmt.Sprintf(
+}
+
+// CopyWarning is what a read says of a worktree copy, "" outside one. It is
+// not among ScopeWarnings, which every command prints as it opens the board: a
+// refused write says the same thing in its error, and said it twice.
+func (a *App) CopyWarning() string {
+	if a.CopyOf == "" {
+		return ""
+	}
+	return fmt.Sprintf(
 		"%s is a git worktree's copy of the board %s: reads here show the copy as of this branch, and writes and sync are refused — set FURROW_DIR=%s to reach the board",
-		res.Dir, board, board))
+		a.Dir, a.CopyOf, a.CopyOf)
 }
 
 // worktreeCopyErr is the refusal a write, a sync or a config edit gets in a
@@ -97,8 +106,9 @@ func worktreeCopyErr(action, store, board string) *core.Error {
 	}
 }
 
-// refuseInCopy is the gate for the writes that do not go through the store
-// (sync's git ritual, config.toml): nil outside a worktree copy.
+// refuseInCopy is the gate for what reaches no store write that would refuse:
+// the writes outside the store (sync's git ritual, config.toml) and the previews
+// (refuseUnwritable). nil outside a worktree copy.
 func (a *App) refuseInCopy(action string) error {
 	if a.CopyOf == "" {
 		return nil

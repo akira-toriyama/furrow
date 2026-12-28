@@ -25,13 +25,13 @@ func epicSearchIDs(t *testing.T, a *App, o EpicSearchOpts, term string, regex bo
 // Each field is reached and reported, a closed epic included (an epic is never
 // archived). TestSearchesWindowABodyHitOnly pins the snippet shapes.
 func TestEpicSearchFields(t *testing.T) {
-	a := newApp()
+	a, _ := newAppWith(metaKeys("origin"))
 	title := mustEpic(t, a, "ship the otter", EpicAddOpts{})
 	goal := mustEpic(t, a, "epic b", EpicAddOpts{Goal: "every otter is home"})
 	meta := mustEpic(t, a, "epic c", EpicAddOpts{Meta: map[string]string{"origin": "otter-triage"}})
 	body := mustEpic(t, a, "epic d", EpicAddOpts{Body: "# epic d\n\nthe river otter returns\n"})
 	closed := mustEpic(t, a, "the otter was shipped", EpicAddOpts{})
-	if _, _, err := a.EpicDone(closed, ""); err != nil {
+	if _, _, err := epicDone(a, closed, ""); err != nil {
 		t.Fatal(err)
 	}
 	mustEpic(t, a, "unrelated", EpicAddOpts{Body: "# unrelated\n\nbeaver\n"})
@@ -61,15 +61,15 @@ func TestEpicSearchFields(t *testing.T) {
 	}
 }
 
-// The order is `epic ls --all`'s: active, pinned, open, closed, each by id —
+// The order is `epic ls --all`'s: active, open, closed, each by id —
 // the row data the JSON view is built from.
 func TestEpicSearchOrderIsEpicLsAll(t *testing.T) {
 	a := newApp()
 	var ids []string
 	for _, title := range []string{"otter one", "otter two", "otter three"} {
-		ids = append(ids, mustEpic(t, a, title, EpicAddOpts{Repos: []string{"me/a"}}))
+		ids = append(ids, mustEpic(t, a, title, EpicAddOpts{}))
 	}
-	if _, _, err := a.EpicDone(ids[0], ""); err != nil {
+	if _, _, err := epicDone(a, ids[0], ""); err != nil {
 		t.Fatal(err)
 	}
 	mustActivate(t, a, ids[2])
@@ -95,8 +95,9 @@ func TestEpicSearchOrderIsEpicLsAll(t *testing.T) {
 // searched.
 func TestEpicSearchLabelAndRepoFilter(t *testing.T) {
 	a := newApp()
-	tagged := mustEpic(t, a, "otter tagged", EpicAddOpts{Labels: []string{"river"}, Repos: []string{"me/a"}})
-	mustEpic(t, a, "otter plain", EpicAddOpts{Repos: []string{"me/b"}})
+	tagged := mustEpic(t, a, "otter tagged", EpicAddOpts{Labels: []string{"river"}})
+	mustMember(t, a, tagged, "backlog", "me/a")
+	mustEpicIn(t, a, "otter plain", "me/b")
 
 	if got := epicSearchIDs(t, a, EpicSearchOpts{Label: "river"}, "otter", false); !slices.Equal(got, []string{tagged}) {
 		t.Errorf("-l river = %v, want [%s]", got, tagged)
@@ -207,7 +208,7 @@ func TestSearchesWindowABodyHitOnly(t *testing.T) {
 // AllMatches on epics: each field in FindAllEpicText's order, each meta line on
 // its own; the scope re-read and -n count epics, not matches.
 func TestEpicSearchAllMatches(t *testing.T) {
-	a := newApp()
+	a, _ := newAppWith(metaKeys("origin", "kind"))
 	id := mustEpic(t, a, "otter epic", EpicAddOpts{
 		Goal: "every otter is home",
 		Meta: map[string]string{"origin": "otter-triage", "kind": "otter"},

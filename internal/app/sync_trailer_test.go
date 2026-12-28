@@ -2,7 +2,10 @@ package app
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"os"
+	"os/exec"
 	"runtime"
 	"strconv"
 	"strings"
@@ -37,6 +40,23 @@ func TestSyncTrailerShape(t *testing.T) {
 	}
 }
 
+// The sync commit says who synced, when the process has a name. A name is one
+// word: whitespace or a control character in it would split the line's fields,
+// so a name that holds one is left out.
+func TestSyncTrailerCarriesTheWriterName(t *testing.T) {
+	ctx := context.Background()
+	for _, name := range []string{"tommy", "thread-7", "0f3c9a1e-5b2d-4c7e-9a41-2f6d8e0b1c3a", "畝", "a@b:c/d"} {
+		if tr := syncTrailer(ctx, name, "/tmp/some board"); !strings.Contains(tr, " as="+name+" dir=/tmp/some board") {
+			t.Errorf("trailer %q must carry as=%s just before dir", tr, name)
+		}
+	}
+	for _, name := range []string{"", "two words", " a", "a\tb", "line\nbreak", "a\u00a0b", "a\x07"} {
+		if tr := syncTrailer(ctx, name, "/tmp/b"); strings.Contains(tr, "as=") || strings.Contains(tr, "\n") {
+			t.Errorf("trailer for the name %q = %q: a name that is not one word must be left out", name, tr)
+		}
+	}
+}
+
 func TestNormalizeComm(t *testing.T) {
 	for in, want := range map[string]string{
 		"zsh":              "zsh",
@@ -59,6 +79,13 @@ func TestParentChainWalks(t *testing.T) {
 	// environment.
 	if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
 		if len(chain) == 0 {
+			// Claude Code's Bash sandbox refuses to start ps. That refusal is
+			// the one thing that excuses an empty chain: a ps that starts,
+			// whatever it answers, leaves the walk to blame.
+			err := exec.Command("ps", "-p", strconv.Itoa(os.Getppid())).Run()
+			if errors.Is(err, fs.ErrPermission) {
+				t.Skipf("this environment refuses to start ps: %v", err)
+			}
 			t.Fatal("empty ancestry on a platform where /proc or ps works")
 		}
 	}

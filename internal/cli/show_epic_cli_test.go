@@ -18,7 +18,7 @@ import (
 // to know which command to reach for.
 func TestCLIShowEpicMatchesEpicShow(t *testing.T) {
 	initStore(t)
-	epic := addEpic(t, "an epic", "--goal", "curry is served", "-r", "o/r")
+	epic := addEpic(t, "an epic", "--goal", "curry is served")
 	task := addTask(t, "a member", "-e", epic)
 
 	viaShow, code := run(t, "show", epic)
@@ -55,9 +55,9 @@ func TestCLIShowEpicMatchesEpicShow(t *testing.T) {
 		Progress struct {
 			Total int `json:"total"`
 		} `json:"progress"`
-		Tasks  []map[string]any `json:"tasks"`
-		Body   string           `json:"body"`
-		Status string           `json:"lane"` // an epic has no lane
+		Tasks []map[string]any `json:"tasks"`
+		Body  string           `json:"body"`
+		Lane  string           `json:"lane"` // the epic's own, one of [epic.lanes]
 	}
 	if err := json.Unmarshal([]byte(out), &box); err != nil {
 		t.Fatalf("parse show --json: %v\n%s", err, out)
@@ -65,8 +65,8 @@ func TestCLIShowEpicMatchesEpicShow(t *testing.T) {
 	if box.ID != epic || box.Goal != "curry is served" || box.Progress.Total != 1 || len(box.Tasks) != 1 {
 		t.Errorf("not the epic view: %+v\n%s", box, out)
 	}
-	if box.Status != "" {
-		t.Errorf("an epic has no lane, got lane %q", box.Status)
+	if box.Lane != "someday" {
+		t.Errorf("lane = %q, want the lane new epics enter, not its member's", box.Lane)
 	}
 
 	// --no-body OMITS the key, exactly as it does for a task — an empty string
@@ -100,8 +100,8 @@ func TestCLIShowEpicMatchesEpicShow(t *testing.T) {
 // them.
 func TestCLIShowSurfacesCorruptEpicShard(t *testing.T) {
 	initStore(t)
-	healthy := addEpic(t, "healthy epic", "-r", "o/r")
-	sick := addEpic(t, "sick epic", "-r", "o/r")
+	healthy := addEpic(t, "healthy epic")
+	sick := addEpic(t, "sick epic")
 	shard := filepath.Join(os.Getenv("FURROW_DIR"), "epics", sick+".json")
 	if err := os.WriteFile(shard, []byte("<<<<<<< HEAD\n{}\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -159,7 +159,7 @@ func TestCLICorruptShardNamesItsFile(t *testing.T) {
 		mustRun(t, "done", sick)
 		mustRun(t, "archive", sick, "--yes")
 		corrupt(t, "archive/tasks/"+sick+".json")
-		for _, args := range [][]string{{"ls", "--archived"}, {"unarchive", sick}} {
+		for _, args := range [][]string{{"ls", "--archived"}, {"unarchive", sick}, {"upgrade"}} {
 			want(t, "archive/tasks/"+sick+".json", sick, "task", args...)
 		}
 	})
@@ -178,7 +178,7 @@ func TestCLICorruptShardNamesItsFile(t *testing.T) {
 // epic has none — and asking for it reads the epic as it is, without the key.
 func TestCLIShowEpicIgnoresBacklinks(t *testing.T) {
 	initStore(t)
-	epic := addEpic(t, "an epic", "-r", "o/r")
+	epic := addEpic(t, "an epic")
 
 	plain := mustRun(t, "--json", "show", epic)
 	if out := mustRun(t, "--json", "show", epic, "--backlinks"); out != plain || strings.Contains(out, "mentioned_by") {
@@ -188,7 +188,7 @@ func TestCLIShowEpicIgnoresBacklinks(t *testing.T) {
 
 func TestCLIShowEpicMisses(t *testing.T) {
 	initStore(t)
-	epic := addEpic(t, "an epic", "-r", "o/r")
+	epic := addEpic(t, "an epic")
 
 	// An epic-shaped miss says EPIC — "task not found" would send the reader to
 	// the wrong store — and it is `epic show`'s own answer, field for field:
@@ -207,7 +207,7 @@ func TestCLIShowEpicMisses(t *testing.T) {
 
 	// A title two epics match is the resolver's epic-ambiguous, candidates
 	// included, on both entrances.
-	other := addEpic(t, "an epic too", "-r", "o/r")
+	other := addEpic(t, "an epic too")
 	fe, _ = runErr(t, "show", "an epic")
 	peer, _ = runErr(t, "epic", "show", "an epic")
 	if fe == nil || fe.Kind != core.KindEpicAmbiguous || !reflect.DeepEqual(fe, peer) {
@@ -235,7 +235,7 @@ func TestCLIShowEpicMisses(t *testing.T) {
 // task path returns, created on demand.
 func TestCLIEditEpicBodyPath(t *testing.T) {
 	initStore(t)
-	epic := addEpic(t, "an epic", "-r", "o/r")
+	epic := addEpic(t, "an epic")
 
 	out, code := run(t, "edit", epic)
 	if code != 0 {

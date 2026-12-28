@@ -2,8 +2,11 @@ package app
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"time"
 
+	"github.com/akira-toriyama/furrow/v11/internal/config"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
 )
@@ -29,9 +32,9 @@ import (
 //
 // The scalars up front are the RESOLUTION — what this invocation's cwd
 // resolved to. The embedded BoardVocab and SchemaTriple are board-INTRINSIC and
-// shared with `furrow boards`' BoardEntry, so the two views agree on key names
-// structurally (the embed keeps the flat JSON shape byte-compatible with what
-// this command has always printed).
+// shared with BoardEntry (`furrow doctor`'s boards), so the two views agree on
+// key names structurally (the embed keeps the flat JSON shape byte-compatible
+// with what this command has always printed).
 type BoardInfo struct {
 	Store      string `json:"store"`       // absolute .furrow path (where writes land, unless CopyOf says they are refused)
 	CopyOf     string `json:"copy_of"`     // the configured board Store is a git worktree's copy of ("" = not a copy; see Board)
@@ -81,42 +84,76 @@ type BoardGit struct {
 
 // BoardVocab is the board-intrinsic vocabulary — everything a front-end needs
 // to render a board that does NOT depend on where furrow was invoked. Embedded
-// by both introspection views (`board`'s BoardInfo, `boards`' BoardEntry) so
+// by both introspection views (`board`'s BoardInfo, `doctor`'s BoardEntry) so
 // the key names are shared structurally and cannot drift.
 type BoardVocab struct {
-	Lanes                []string `json:"lanes"`          // the closed lane vocabulary, in order
-	NextLanes            []string `json:"next_lanes"`     // lanes `furrow next` considers
-	DefaultLane          string   `json:"default_lane"`   // lane `add` assigns
-	DoneLane             string   `json:"done_lane"`      // lane `done` moves into
-	Terminal             []string `json:"terminal"`       // lanes excluded from `next`, in lane order
-	EpicIDPrefix         string   `json:"epic_id_prefix"` // prefix a new epic id gets ([ids].epic_prefix)
-	StaleDays            int      `json:"stale_days"`     // revisit staleness window (0 disables)
+	Lanes       []string `json:"lanes"`        // the closed lane vocabulary, in order
+	NextLanes   []string `json:"next_lanes"`   // lanes `furrow next` considers
+	DefaultLane string   `json:"default_lane"` // lane `add` assigns
+	DoneLane    string   `json:"done_lane"`    // lane `done` moves into
+	Terminal    []string `json:"terminal"`     // lanes excluded from `next`, in lane order
+	// StartIgnoreLanes and DueIgnoreLanes are the lanes where that date says
+	// nothing, in lane order: the config key's, plus the done lane, which every
+	// read adds to it (startSkipLanes, dueSkipLanes). A front-end had to infer
+	// them from rows whose start was ahead and yet actionable, and guessed wrong
+	// in a lane with no such row (t-yp8r).
+	StartIgnoreLanes []string `json:"start_ignore_lanes"`
+	DueIgnoreLanes   []string `json:"due_ignore_lanes"`
+	EpicIDPrefix     string   `json:"epic_id_prefix"` // prefix a new epic id gets ([ids].epic_prefix)
+	// The epic lanes and their roles ([epic.lanes]). A reader tells an epic's
+	// state by these, never by a lane's name: the names are the board's own.
+	EpicLanes            []string `json:"epic_lanes"`               // every epic lane, in listing order
+	EpicDefaultLane      string   `json:"epic_default_lane"`        // lane a new epic goes to
+	EpicActiveLane       string   `json:"epic_active_lane"`         // lane of the epics being worked
+	EpicStandingLane     string   `json:"epic_standing_lane"`       // lane of the permanent epics ("" = the board has none)
+	EpicDoneLane         string   `json:"epic_done_lane"`           // lane a finished epic goes to
+	EpicClosedLanes      []string `json:"epic_closed_lanes"`        // the closed epic lanes, epic_done_lane included, in listing order
+	EpicMaxActivePerRepo int      `json:"epic_max_active_per_repo"` // how many active epics may use one repo (0 = no limit)
+	StaleDays            int      `json:"stale_days"`               // revisit staleness window (0 disables)
 	ArchiveOlderThanDays int      `json:"archive_older_than_days"`
 	// Timezone is the calendar a wall-clock date binds in ([due].timezone).
 	// Empty = undeclared, i.e. the zone of whatever process runs the command —
 	// which is the one thing an operator could not otherwise read anywhere.
 	Timezone string `json:"timezone"`
+	// MetaKeys is the keys a task's or an epic's meta may hold ([meta.<key>]),
+	// each with the JSON type of its value and what it holds: what a reader
+	// needs to write one, and to know what one it reads means. {} for none.
+	MetaKeys map[string]config.MetaKey `json:"meta_keys"`
 }
 
 // SchemaTriple is the write-gate answer: what the BOARD declares, what this
-// BINARY writes, and whether the two agree (only then are writes allowed). This
-// is the one shape an agent reads to ask "can I write here, and if not, which
-// side is stale?" WITHOUT provoking an error — `board` answers even on a board
-// no other command can open, which is what makes it usable as a CI pre-flight.
-// Embedded by BoardInfo and BoardEntry for the same no-drift reason as
-// BoardVocab.
+// BINARY writes, and whether a write is allowed. This is the one shape an agent
+// reads to ask "can I write here, and if not, which side is stale?" WITHOUT
+// provoking an error — `board` answers even on a board no other command can
+// open, which is what makes it usable as a CI pre-flight. Embedded by BoardInfo
+// and BoardEntry for the same no-drift reason as BoardVocab.
 //
 // Writable is the pre-flight's one key: false means a write to this store
 // from here is refused, whoever retries it. The layout is one reason
-// (SchemaState says which side is stale). A worktree copy is the other: in
+// (SchemaState says which side is stale). A symbolic link out of the store that
+// halts its writes is another (LinkErr, App.haltingLink). A worktree copy is the
+// third: in
 // one, `board` (BoardInfo.CopyOf) and `doctor`'s row for the store the walk
-// reached answer false on a current layout. `boards` cannot meet a copy — a
-// store it lists is the configured board itself.
+// reached answer false on a current layout. A configured entry cannot meet a
+// copy — the store it lists is the configured board itself.
+//
+// The version and the state are the whole board's, archive/ included; Writable
+// is the hot store's alone (schema_state.go says why). So true beside a state
+// that is not current means that archive/ alone is at fault.
 type SchemaTriple struct {
-	SchemaVersion       int    `json:"schema_version"`        // the board's declared layout (0 = absent or unreadable)
+	SchemaVersion       int    `json:"schema_version"`        // the declared layout of the store SchemaState is about (0 = absent or unreadable)
 	BinarySchemaVersion int    `json:"binary_schema_version"` // the layout this furrow writes
 	SchemaState         string `json:"schema_state"`          // current|outdated|too-new|unreadable
-	Writable            bool   `json:"writable"`              // schema_state == "current" and the store is not a worktree copy
+	Writable            bool   `json:"writable"`              // the board's own store is on this layout, no link out of it halts its writes, and it is not a worktree copy
+
+	// For the human lines, which must not word a refusal a second time: the
+	// error a command that loads the store at fault ends with (nil when
+	// current, or when nothing is on disk), and whether that store is archive/
+	// with the board's own in order. LinkErr is the refusal of the link
+	// that halts the writes of the board's own store.
+	SchemaErr   error `json:"-"`
+	ArchiveOnly bool  `json:"-"`
+	LinkErr     error `json:"-"`
 }
 
 // Board layouts — the LAYOUT axis. It is NOT a config key and must not become
@@ -156,7 +193,7 @@ const (
 	SchemaCurrent    = "current"    // board == binary; writes allowed
 	SchemaOutdated   = "outdated"   // board < binary; refused, reads and writes, until `furrow upgrade`
 	SchemaTooNew     = "too-new"    // board > binary; refused both ways — update furrow
-	SchemaUnreadable = "unreadable" // meta.json is corrupt; restore it from git
+	SchemaUnreadable = "unreadable" // meta.json or config.toml does not load; the error names it
 )
 
 // Board returns the active board's introspection snapshot. It reads the config
@@ -180,7 +217,7 @@ func (a *App) Board() BoardInfo {
 		AutoFilter:   a.AutoFilter,
 		AutoCommit:   a.AutoCommit,
 		BoardVocab:   a.boardVocab(),
-		SchemaTriple: schemaTriple(a.schemaState()),
+		SchemaTriple: a.schemaState(),
 		Git:          a.boardGit(),
 	}
 	// A worktree copy refuses every write on a layout that is perfectly
@@ -226,11 +263,7 @@ func (a *App) boardGit() BoardGit {
 	// path RELATIVE to the toplevel (sync's and autocommit's spelling) — a
 	// constant `.furrow` matched nothing for a nested `sub/.furrow` or a
 	// FURROW_DIR of any other name, so Dirty was false there forever (t-3t68).
-	spec, serr := repo.RelPath(a.Dir)
-	if serr != nil {
-		return BoardGit{State: GitUnavailable}
-	}
-	if changes, derr := repo.DirtyChanges(ctx, spec); derr != nil {
+	if changes, derr := repo.DirtyChanges(ctx, repo.DirSpec()); derr != nil {
 		g.State = GitUnavailable
 	} else {
 		g.Dirty = len(changes) > 0
@@ -253,50 +286,64 @@ func (a *App) boardGit() BoardGit {
 	return g
 }
 
-// schemaTriple builds the shared introspection triple from schemaState's folded
-// answer. It is the one INTROSPECTION site that names the binary's layout
-// version (this file is on check-schema-write-guard.sh's allowlist), so
-// `boards` can report the triple without widening that guard's allowlist —
-// reporting the version is fine, stamping a board with it is the 2026-07-13
-// outage.
-func schemaTriple(ver int, state string, writable bool) SchemaTriple {
+// schemaTriple builds the shared introspection triple, not writable. It is here
+// so `doctor` can report the triple of a board it could not open without naming
+// the binary's layout version itself, which would widen
+// check-schema-write-guard.sh's allowlist — reporting the version is fine,
+// stamping a board with it is the 2026-07-13 outage.
+func schemaTriple(ver int, state string, cause error) SchemaTriple {
 	return SchemaTriple{
 		SchemaVersion:       ver,
 		BinarySchemaVersion: core.SchemaVersion,
 		SchemaState:         state,
-		Writable:            writable,
+		SchemaErr:           cause,
 	}
-}
-
-// schemaVersions unpacks an introspection triple's (board, binary) layout
-// versions for callers that only render them — e.g. doctor's findings. It
-// lives HERE, in the one introspection site already on
-// check-schema-write-guard.sh's allowlist, so a renderer never has to name the
-// version fields itself (the guard's grep is deliberately textual and blunt).
-func schemaVersions(t SchemaTriple) (board, binary int) {
-	return t.SchemaVersion, t.BinarySchemaVersion
 }
 
 // boardVocab snapshots the resolved config's vocabulary. Every field is a copy,
 // so a caller can never mutate the live config through it.
 func (a *App) boardVocab() BoardVocab {
-	// Terminal lanes in canonical (lane-order) form, not the config membership
-	// map's random iteration order, so the output is deterministic.
-	terminal := []string{}
-	for _, l := range a.Cfg.Lanes {
-		if a.Cfg.IsTerminal(l) {
-			terminal = append(terminal, l)
-		}
-	}
+	epics := a.EpicLanes()
 	return BoardVocab{
 		Lanes:                append([]string(nil), a.Cfg.Lanes...),
 		NextLanes:            append([]string(nil), a.Cfg.NextLanes...),
 		DefaultLane:          a.Cfg.DefaultLane,
 		DoneLane:             a.Cfg.DoneLane,
-		Terminal:             terminal,
+		Terminal:             inLaneOrder(a.Cfg.Lanes, a.Cfg.Terminal),
+		StartIgnoreLanes:     inLaneOrder(a.Cfg.Lanes, a.startSkipLanes()),
+		DueIgnoreLanes:       inLaneOrder(a.Cfg.Lanes, a.dueSkipLanes()),
 		EpicIDPrefix:         a.Cfg.EpicIDPrefix,
+		EpicLanes:            slices.Clone(epics.Order),
+		EpicDefaultLane:      epics.Default,
+		EpicActiveLane:       epics.Active,
+		EpicStandingLane:     epics.Standing,
+		EpicDoneLane:         epics.Done,
+		EpicClosedLanes:      inLaneOrder(epics.Order, epics.Closed),
+		EpicMaxActivePerRepo: a.Cfg.EpicMaxActivePerRepo,
 		StaleDays:            a.Cfg.RevisitStaleDays,
 		ArchiveOlderThanDays: a.Cfg.ArchiveOlderThanDays,
 		Timezone:             a.Cfg.DueTimezoneName,
+		MetaKeys:             metaKeysView(a.Cfg.MetaKeys),
 	}
+}
+
+// metaKeysView is the board's meta keys as `board --json` prints them: {} for
+// none, never null.
+func metaKeysView(keys map[string]config.MetaKey) map[string]config.MetaKey {
+	if keys == nil {
+		return map[string]config.MetaKey{}
+	}
+	return maps.Clone(keys)
+}
+
+// inLaneOrder lists the lanes of a membership set in canonical (lane-order)
+// form, not the map's random iteration order, so the output is deterministic.
+func inLaneOrder(order []string, set map[string]bool) []string {
+	out := []string{}
+	for _, l := range order {
+		if set[l] {
+			out = append(out, l)
+		}
+	}
+	return out
 }

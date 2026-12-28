@@ -2,6 +2,8 @@ package cli
 
 import (
 	"encoding/json"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -24,13 +26,37 @@ func addEpic(t *testing.T, args ...string) string {
 	return e.ID
 }
 
+// addEpicIn adds an epic that belongs to repos and is using them. An epic's
+// repos are its tasks', so this files one backlog task that names them — under
+// a title no test searches for.
+func addEpicIn(t *testing.T, title string, repos ...string) string {
+	t.Helper()
+	id := addEpic(t, title)
+	mustRun(t, "add", "its work", "-e", id, "-r", strings.Join(repos, ","), "--lane", "backlog")
+	return id
+}
+
+// epicWork is the task addEpicIn filed under the epic: the one to edit when a
+// test changes which repos the epic uses.
+func epicWork(t *testing.T, epic string) string {
+	t.Helper()
+	out := mustRun(t, "--json", "ls", "--all", "--all-repos", "-e", epic)
+	var tasks []struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(out), &tasks); err != nil || len(tasks) != 1 {
+		t.Fatalf("epic %s should hold the one task addEpicIn filed (%v):\n%s", epic, err, out)
+	}
+	return tasks[0].ID
+}
+
 // The dep edit rides `epic set` and its envelope: changed names "deps", and
 // `epic show` reads both directions — `deps` with `deps_resolved`, and
 // `blocks`, the ids of the epics waiting on this one.
 func TestEpicSetDepsAndShowBothWays(t *testing.T) {
 	initStore(t)
-	moving := addEpic(t, "moving", "-r", "o/r")
-	furniture := addEpic(t, "buy furniture", "-r", "o/r")
+	moving := addEpic(t, "moving")
+	furniture := addEpic(t, "buy furniture")
 
 	out := mustRun(t, "--json", "epic", "set", furniture, "--add-dep", moving)
 	var env struct {
@@ -100,6 +126,39 @@ func TestEpicSetDepsAndShowBothWays(t *testing.T) {
 	}
 }
 
+// A comma list is several deps, as `set --add-dep` reads one: it was one
+// unknown epic. The write stays all-or-nothing, and an epic whose title holds a
+// comma is named by its id.
+func TestEpicSetDepsSplitOnAComma(t *testing.T) {
+	initStore(t)
+	waits, one, two, comma := addEpic(t, "waits"), addEpic(t, "alpha"), addEpic(t, "beta"), addEpic(t, "gamma, delta")
+	deps := func() []string {
+		t.Helper()
+		var e epicEdges
+		if err := json.Unmarshal([]byte(mustRun(t, "--json", "epic", "show", waits)), &e); err != nil {
+			t.Fatal(err)
+		}
+		slices.Sort(e.Deps)
+		return e.Deps
+	}
+	want := func(ids ...string) []string { slices.Sort(ids); return ids }
+
+	if fe, _ := runErr(t, "epic", "set", waits, "--add-dep", one+",nosuch"); fe == nil || fe.Kind != core.KindEpicNotFound || !strings.Contains(fe.Msg, `"nosuch"`) {
+		t.Errorf("want epic-not-found naming the one that missed, got %+v", fe)
+	}
+	if got := deps(); len(got) != 0 {
+		t.Errorf("a refused list wrote %v", got)
+	}
+	mustRun(t, "epic", "set", waits, "--add-dep", one+",beta", "--add-dep", comma)
+	if got := deps(); !slices.Equal(got, want(one, two, comma)) {
+		t.Errorf("--add-dep a,b --add-dep c = %v, want %v", got, want(one, two, comma))
+	}
+	mustRun(t, "epic", "set", waits, "--rm-dep", one+","+two)
+	if got := deps(); !slices.Equal(got, want(comma)) {
+		t.Errorf("--rm-dep a,b left %v, want %v", got, want(comma))
+	}
+}
+
 // epicEdges is the dep neighbourhood `epic show --json` carries.
 type epicEdges struct {
 	Deps         []string `json:"deps"`
@@ -117,8 +176,8 @@ type epicEdges struct {
 // coherent write.
 func TestEpicSetDepRefusals(t *testing.T) {
 	initStore(t)
-	a := addEpic(t, "epic a", "-r", "o/r")
-	b := addEpic(t, "epic b", "-r", "o/r")
+	a := addEpic(t, "epic a")
+	b := addEpic(t, "epic b")
 	mustRun(t, "epic", "set", b, "--add-dep", a)
 
 	for name, args := range map[string][]string{
@@ -135,8 +194,8 @@ func TestEpicSetDepRefusals(t *testing.T) {
 	}
 	// The successor this very write declares counts: with no edge between
 	// the two yet, only that declaration stands in the way.
-	c := addEpic(t, "epic c", "-r", "o/r")
-	d := addEpic(t, "epic d", "-r", "o/r")
+	c := addEpic(t, "epic c")
+	d := addEpic(t, "epic d")
 	if fe, _ := runErr(t, "epic", "set", c, "--successor", d, "--add-dep", d); fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "successor") {
 		t.Errorf("--successor X --add-dep X in one write want exit 2 about the successor, got %+v", fe)
 	}
@@ -146,7 +205,7 @@ func TestEpicSetDepRefusals(t *testing.T) {
 
 	// And it counts through the chain it starts: the epic that opens after
 	// the declared successor is just as far down the line.
-	far := addEpic(t, "epic far", "-r", "o/r")
+	far := addEpic(t, "epic far")
 	mustRun(t, "epic", "set", d, "--successor", far)
 	if fe, _ := runErr(t, "epic", "set", c, "--successor", d, "--add-dep", far); fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "successor") {
 		t.Errorf("--successor X --add-dep <the epic after X> in one write want exit 2 about the successor, got %+v", fe)
@@ -155,7 +214,7 @@ func TestEpicSetDepRefusals(t *testing.T) {
 
 	// A dep that itself waits on the successor is the same contradiction one
 	// step removed (lint's epic-successor-dep), in one write or two.
-	e := addEpic(t, "epic e", "-r", "o/r")
+	e := addEpic(t, "epic e")
 	mustRun(t, "epic", "set", e, "--add-dep", d) // e waits on d
 	for name, args := range map[string][]string{
 		"one write":  {"epic", "set", c, "--successor", d, "--add-dep", e},
@@ -183,8 +242,8 @@ func TestEpicSetDepRefusals(t *testing.T) {
 
 	// --splice hands this epic's successor to the epic going into the chain;
 	// a dep added in the same write is judged against the chain it leaves.
-	s := addEpic(t, "epic s", "-r", "o/r")
-	n := addEpic(t, "epic n", "-r", "o/r")
+	s := addEpic(t, "epic s")
+	n := addEpic(t, "epic n")
 	mustRun(t, "epic", "set", c, "--successor", s)
 	if fe, _ := runErr(t, "epic", "set", c, "--successor", n, "--splice", "--add-dep", s); fe == nil || fe.Code != core.CodeValidation {
 		t.Errorf("--splice with --add-dep on the handed-over epic want exit 2, got %+v", fe)
@@ -210,27 +269,25 @@ func TestEpicSetDepRefusals(t *testing.T) {
 // stderr, and carries open_deps in the envelope.
 func TestEpicActivateOpenDepsWarning(t *testing.T) {
 	initStore(t)
-	moving := addEpic(t, "moving", "-r", "o/r")
-	furniture := addEpic(t, "buy furniture", "-r", "o/f")
+	moving := addEpic(t, "moving")
+	furniture := addEpic(t, "buy furniture")
 	if _, code := run(t, "epic", "set", furniture, "--add-dep", moving); code != 0 {
 		t.Fatal("dep")
 	}
 
-	out, code := run(t, "--json", "epic", "activate", furniture)
+	out, code := run(t, "--json", "epic", "move", furniture, "active")
 	if code != 0 {
 		t.Fatalf("activate must proceed, exit=%d:\n%s", code, out)
 	}
 	var env struct {
 		OpenDeps []string `json:"open_deps"`
 		After    struct {
-			Active bool `json:"active"`
+			Lane string `json:"lane"`
 		} `json:"after"`
 	}
-	if err := json.Unmarshal([]byte(out), &env); err != nil {
-		t.Fatalf("parse envelope: %v\n%s", err, out)
-	}
-	if !env.After.Active {
-		t.Error("the epic must be active")
+	onlyMove(t, out, &env)
+	if env.After.Lane != "active" {
+		t.Errorf("the epic is in %q, want the active lane", env.After.Lane)
 	}
 	if len(env.OpenDeps) != 1 || env.OpenDeps[0] != moving {
 		t.Errorf("open_deps = %v, want [%s]", env.OpenDeps, moving)
@@ -239,7 +296,7 @@ func TestEpicActivateOpenDepsWarning(t *testing.T) {
 	if _, code := run(t, "epic", "done", moving); code != 0 {
 		t.Fatal("done")
 	}
-	out, code = run(t, "--json", "epic", "activate", furniture) // idempotent re-activate
+	out, code = run(t, "--json", "epic", "move", furniture, "active") // idempotent re-activate
 	if code != 0 {
 		t.Fatalf("re-activate exit=%d:\n%s", code, out)
 	}
@@ -252,8 +309,8 @@ func TestEpicActivateOpenDepsWarning(t *testing.T) {
 // line; lint reports the active×open-dep state as epic-dep-open.
 func TestEpicDepSurfacesInLsShowAndLint(t *testing.T) {
 	initStore(t)
-	moving := addEpic(t, "moving", "-r", "o/r")
-	furniture := addEpic(t, "buy furniture", "-r", "o/f")
+	moving := addEpic(t, "moving")
+	furniture := addEpic(t, "buy furniture")
 	if _, code := run(t, "epic", "set", furniture, "--add-dep", moving); code != 0 {
 		t.Fatal("dep")
 	}
@@ -272,11 +329,106 @@ func TestEpicDepSurfacesInLsShowAndLint(t *testing.T) {
 		t.Errorf("epic show must print the resolved deps line:\n%s", out)
 	}
 
-	if _, code := run(t, "epic", "activate", furniture); code != 0 {
-		t.Fatal("activate")
+	if _, code := run(t, "epic", "move", furniture, "active"); code != 0 {
+		t.Fatal("epic move")
 	}
 	out, _ = run(t, "--json", "lint")
 	if !strings.Contains(out, "epic-dep-open") {
 		t.Errorf("lint must warn epic-dep-open for the active waiting epic:\n%s", out)
+	}
+}
+
+// A dep that would leave ANOTHER epic waiting on its own successor is refused
+// before it lands, as the same contradiction written from that epic is: it
+// landed with a note, and lint's epic-successor-dep then stopped every push.
+func TestEpicSetRefusesADepThatContradictsAnotherEpic(t *testing.T) {
+	initStore(t)
+	a, s, c, m := addEpic(t, "alpha"), addEpic(t, "sigma"), addEpic(t, "gamma"), addEpic(t, "middle")
+	mustRun(t, "epic", "set", a, "--successor", s, "--add-dep", c) // s opens after a, and a waits on c
+	refused := func(args ...string) *core.Error {
+		t.Helper()
+		fe, _ := runErr(t, args...)
+		if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, a) || !strings.Contains(fe.Msg, "successor") {
+			t.Fatalf("%q = %+v; want exit 2 about the successor of %s", args, fe, a)
+		}
+		return fe
+	}
+	lintClean := func() {
+		t.Helper()
+		if out, _ := run(t, "lint"); strings.Contains(out, "epic-successor-dep") {
+			t.Errorf("a refused write reached the board:\n%s", out)
+		}
+	}
+
+	fe := refused("epic", "set", c, "--add-dep", s)
+	for _, want := range []string{"furrow epic set " + a + " --clear-successor", "furrow epic set " + a + " --rm-dep " + c} {
+		if !strings.Contains(fe.Msg, want) {
+			t.Errorf("the refusal must offer `%s`:\n%s", want, fe.Msg)
+		}
+	}
+	lintClean()
+
+	// Through a chain on either side of the new edge: a → c → m → s.
+	mustRun(t, "epic", "set", m, "--add-dep", s)
+	refused("epic", "set", c, "--add-dep", m)
+	mustRun(t, "epic", "set", m, "--rm-dep", s)
+	mustRun(t, "epic", "set", c, "--add-dep", m)
+	refused("epic", "set", m, "--add-dep", s)
+	lintClean()
+
+	// Each remedy the refusal names clears the way.
+	mustRun(t, "epic", "set", a, "--clear-successor")
+	mustRun(t, "epic", "set", m, "--add-dep", s)
+
+	// A board already in that state (a merge) takes every other write.
+	editShard(t, filepath.Join("epics", a+".json"), func(shard map[string]any) { shard["successor"] = s })
+	if out, _ := run(t, "lint"); !strings.Contains(out, "epic-successor-dep") {
+		t.Fatalf("fixture: want epic-successor-dep:\n%s", out)
+	}
+	other := addEpic(t, "other")
+	mustRun(t, "epic", "set", c, "--add-dep", other)
+	mustRun(t, "epic", "set", other, "--add-dep", s)
+}
+
+// A closed epic's declaration is history, and so contradicts nothing.
+func TestEpicSetDepIgnoresAClosedDeclarer(t *testing.T) {
+	initStore(t)
+	a, s, c := addEpic(t, "alpha"), addEpic(t, "sigma"), addEpic(t, "gamma")
+	mustRun(t, "epic", "set", a, "--successor", s, "--add-dep", c)
+	mustRun(t, "epic", "done", a)
+	mustRun(t, "epic", "set", c, "--add-dep", s)
+}
+
+// A goal is one line in every listing, so a newline in it is folded as a
+// title's is; and a meta key both removed and set ends with its new value.
+func TestEpicGoalStaysOneLineAndMetaSetWins(t *testing.T) {
+	initStore(t)
+	mustRun(t, "config", "set", "meta.k.type", "string")
+	added := addEpic(t, "added", "--goal", "first\nsecond\tthird")
+	set := addEpic(t, "set", "--meta", "k=old")
+	mustRun(t, "epic", "set", set, "--goal", "first\r\nsecond", "--rm-meta", "k", "--meta", "k=new")
+	type row struct {
+		Goal string            `json:"goal"`
+		Meta map[string]string `json:"meta"`
+	}
+	show := func(id string) (r row) {
+		t.Helper()
+		if err := json.Unmarshal([]byte(mustRun(t, "--json", "epic", "show", id)), &r); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	if got := show(added).Goal; got != "first second third" {
+		t.Errorf("epic add --goal = %q", got)
+	}
+	got := show(set)
+	if got.Goal != "first second" {
+		t.Errorf("epic set --goal = %q", got.Goal)
+	}
+	if got.Meta["k"] != "new" {
+		t.Errorf("--rm-meta k --meta k=new left %v", got.Meta)
+	}
+	if fe, _ := runErr(t, "epic", "set", set, "--goal", "\x01"); fe == nil || fe.Code != core.CodeValidation {
+		t.Errorf("a goal of control characters alone want exit 2, got %+v", fe)
 	}
 }

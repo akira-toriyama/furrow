@@ -37,8 +37,15 @@ func (l *Lock) Release() {
 	if l == nil || l.f == nil {
 		return
 	}
-	_ = l.f.Close() // closing the only descriptor of the open file drops the lock
+	letGo(l.f)
 	l.f = nil
+}
+
+// letGo gives up what f holds and closes it. The lock is free once it returns,
+// which the close alone does not promise (unlock).
+func letGo(f *os.File) {
+	unlock(f)
+	_ = f.Close()
 }
 
 // Acquire takes the lock on dir, polling for up to wait while another process
@@ -74,4 +81,23 @@ func Acquire(ctx context.Context, dir string, wait time.Duration) (*Lock, error)
 		case <-timer.C:
 		}
 	}
+}
+
+// Held reports whether another open of dir holds the lock right now, without
+// waiting and without keeping anything: the question of a reader, which takes
+// no turn at the board. An error is ErrUnsupported, or dir not opening.
+func Held(dir string) (bool, error) {
+	f, err := open(dir)
+	if err != nil {
+		return false, err
+	}
+	return heldElsewhere(f)
+}
+
+// heldElsewhere asks Held's question of f, an open of the directory, and lets
+// f go: the shared lock it asks with refuses an Acquire while it lasts.
+func heldElsewhere(f *os.File) (bool, error) {
+	defer letGo(f)
+	free, err := tryShared(f)
+	return err == nil && !free, err
 }

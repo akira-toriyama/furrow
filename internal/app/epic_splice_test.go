@@ -20,9 +20,9 @@ func successorOf(t *testing.T, a *App, id string) string {
 // new epic takes over the old declaration, and is reported beside the edit.
 func TestEpicSetSpliceHandsTheOldSuccessorToTheNewOne(t *testing.T) {
 	a := newApp()
-	ea := mustEpic(t, a, "first", EpicAddOpts{Repos: []string{"o/r"}})
-	eb := mustEpic(t, a, "between", EpicAddOpts{Repos: []string{"o/r"}})
-	es := mustEpic(t, a, "last", EpicAddOpts{Repos: []string{"o/r"}})
+	ea := mustEpic(t, a, "first", EpicAddOpts{})
+	eb := mustEpic(t, a, "between", EpicAddOpts{})
+	es := mustEpic(t, a, "last", EpicAddOpts{})
 	mustSetSuccessor(t, a, ea, es)
 
 	before, after, _, spliced, err := a.EpicSetSpliced(ea, EpicSetOpts{Successor: ptr(eb), Splice: true})
@@ -49,8 +49,8 @@ func TestEpicSetSpliceHandsTheOldSuccessorToTheNewOne(t *testing.T) {
 // An epic that declares nothing takes --splice as a plain --successor.
 func TestEpicSetSpliceOnABoxWithNoSuccessorIsAPlainDeclaration(t *testing.T) {
 	a := newApp()
-	ea := mustEpic(t, a, "first", EpicAddOpts{Repos: []string{"o/r"}})
-	eb := mustEpic(t, a, "next", EpicAddOpts{Repos: []string{"o/r"}})
+	ea := mustEpic(t, a, "first", EpicAddOpts{})
+	eb := mustEpic(t, a, "next", EpicAddOpts{})
 	_, after, _, spliced, err := a.EpicSetSpliced(ea, EpicSetOpts{Successor: ptr(eb), Splice: true})
 	if err != nil {
 		t.Fatal(err)
@@ -63,10 +63,10 @@ func TestEpicSetSpliceOnABoxWithNoSuccessorIsAPlainDeclaration(t *testing.T) {
 // What --splice refuses, and that a refusal writes neither epic.
 func TestEpicSetSpliceRefusals(t *testing.T) {
 	a := newApp()
-	ea := mustEpic(t, a, "first", EpicAddOpts{Repos: []string{"o/r"}})
-	eb := mustEpic(t, a, "between", EpicAddOpts{Repos: []string{"o/r"}})
-	es := mustEpic(t, a, "last", EpicAddOpts{Repos: []string{"o/r"}})
-	ex := mustEpic(t, a, "elsewhere", EpicAddOpts{Repos: []string{"o/r"}})
+	ea := mustEpic(t, a, "first", EpicAddOpts{})
+	eb := mustEpic(t, a, "between", EpicAddOpts{})
+	es := mustEpic(t, a, "last", EpicAddOpts{})
+	ex := mustEpic(t, a, "elsewhere", EpicAddOpts{})
 	mustSetSuccessor(t, a, ea, es)
 
 	wantSetRefused(t, a, ea, EpicSetOpts{Splice: true, Title: ptr("t")}, "pass --successor")
@@ -89,11 +89,9 @@ func TestEpicSetSpliceRefusals(t *testing.T) {
 	}
 
 	// A standing epic never closes, so it cannot take over a declaration.
-	if _, _, _, err := a.EpicSet(eb, EpicSetOpts{Standing: ptr(true)}); err != nil {
-		t.Fatal(err)
-	}
+	setStanding(t, a, eb)
 	wantSetRefused(t, a, ea, EpicSetOpts{Successor: ptr(eb), Splice: true}, "is standing")
-	if _, _, _, err := a.EpicSet(eb, EpicSetOpts{Standing: ptr(false)}); err != nil {
+	if _, _, err := epicPark(a, eb, ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -124,9 +122,9 @@ func (s refusingOneEpicSave) SaveEpic(e *core.Epic) error {
 // again finishes the splice.
 func TestEpicSetSpliceFailedSecondSaveKeepsTheChainAndReRuns(t *testing.T) {
 	a := newApp()
-	ea := mustEpic(t, a, "first", EpicAddOpts{Repos: []string{"o/r"}})
-	eb := mustEpic(t, a, "between", EpicAddOpts{Repos: []string{"o/r"}})
-	es := mustEpic(t, a, "last", EpicAddOpts{Repos: []string{"o/r"}})
+	ea := mustEpic(t, a, "first", EpicAddOpts{})
+	eb := mustEpic(t, a, "between", EpicAddOpts{})
+	es := mustEpic(t, a, "last", EpicAddOpts{})
 	mustSetSuccessor(t, a, ea, es)
 
 	inner := a.Store

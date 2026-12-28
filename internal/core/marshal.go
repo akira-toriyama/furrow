@@ -2,8 +2,11 @@ package core
 
 import (
 	"encoding/json"
+	"slices"
 	"sort"
+	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // MarshalTask is the ONE path that serializes a single task to its shard bytes
@@ -18,6 +21,7 @@ import (
 //   - SetEscapeHTML(false) so CJK and < > & survive verbatim
 //   - []  not null     (canonicalizeTask replaces nil slices with empty ones)
 //   - timestamps       = UTC, whole seconds (RFC3339 "...Z", no fractional)
+//   - valid UTF-8      (the canonicalizers mend every string first: validUTF8)
 //   - trailing newline
 //
 // The payoff: shard bytes written by `furrow` equal bytes a human or Claude
@@ -30,43 +34,56 @@ import (
 // board-wide version, keeping every shard free of a field that would otherwise
 // be a needless merge point. canonicalizeTask mutates t in place. t must be
 // non-nil — a nil task is a programmer error.
-func MarshalTask(t *Task) ([]byte, error) {
-	canonicalizeTask(t)
-	// A claim that was set aside (SettleClaim) is still the shard's `claim`:
-	// it goes back out as it came in, from a copy, so t keeps saying that
-	// nobody holds the task.
-	v := t
-	if t.Claim == nil && t.lapsed != nil {
-		stored := *t
-		stored.Claim = t.lapsed
-		v = &stored
-	}
-	// …WithExtras: any key this binary does not know came off disk in t.extras and
-	// goes back out, sorted, after the known ones. Dropping it would destroy a
-	// field a newer furrow wrote — see passthrough.go.
-	data, err := encodeCanonicalWithExtras(v, t.extras)
+func MarshalTask(t *Task) ([]byte, error) { return TaskShards.Marshal(t) }
+
+// Marshal is the one encoder of a shard, for both kinds: the record in the
+// form its shard holds it (canon mutates rec in place), then the byte recipe.
+// Any key this binary does not know came off disk in the record's extras and
+// goes back out, sorted, after the known ones. Dropping it would destroy a
+// field a newer furrow wrote — see passthrough.go.
+func (k Shards[T]) Marshal(rec *T) ([]byte, error) {
+	k.canon(rec)
+	data, err := encodeCanonicalWithExtras(rec, *k.extras(rec))
 	if err != nil {
-		return nil, Internalf(t.ID, "marshal task: %v", err)
+		return nil, Internalf(k.ID(rec), "marshal %s: %v", k.Noun, err)
+	}
+	if k.note != nil {
+		k.note(rec, false) // the shard holds the canonical form from here on
 	}
 	return data, nil
 }
 
-// UnmarshalTask parses one shard's bytes into a Task. A parse failure is a
-// validation error (malformed input), not an internal fault.
-func UnmarshalTask(data []byte) (*Task, error) {
-	var t Task
-	if err := json.Unmarshal(data, &t); err != nil {
-		return nil, Validationf("task", "task shard is not valid JSON: %v", err)
+// Unmarshal is the one decoder of a shard, for both kinds. A parse failure is
+// a validation error (malformed input), not an internal fault.
+//
+// It parks the keys this binary does not know instead of dropping them: this
+// is what makes a round-trip through an older binary lossless
+// (passthrough.go). And what it returns is canonical, for both kinds, so a
+// shard that lacks a key (a hand edit) reads as the bytes its next write puts
+// there: `labels` came out of every epic read as null, where the schema
+// promises an array (t-mh2d). What the shard held that the canonical form does
+// not show, and a reader must still see, the kind notes on the record first
+// (Shards.note): a task's estimate outside the scale, which lint warns of.
+func (k Shards[T]) Unmarshal(data []byte) (*T, error) {
+	var rec T
+	if err := json.Unmarshal(data, &rec); err != nil {
+		return nil, Validationf(k.Noun, "%s shard is not valid JSON: %v", k.Noun, err)
 	}
-	// Park the keys we do not know instead of dropping them: this is what makes a
-	// round-trip through an older binary lossless (passthrough.go).
-	extra, err := splitExtras(data, taskKnownKeys)
+	extra, err := splitExtras(data, k.known)
 	if err != nil {
-		return nil, Validationf("task", "task shard is not valid JSON: %v", err)
+		return nil, Validationf(k.Noun, "%s shard is not valid JSON: %v", k.Noun, err)
 	}
-	t.extras = extra
-	return &t, nil
+	*k.extras(&rec) = extra
+	if k.note != nil {
+		k.note(&rec, true)
+	}
+	k.canon(&rec)
+	return &rec, nil
 }
+
+// UnmarshalTask parses one shard's bytes into a Task (Shards.Unmarshal), in
+// canonical form.
+func UnmarshalTask(data []byte) (*Task, error) { return TaskShards.Unmarshal(data) }
 
 // MarshalEpic is the per-epic twin of MarshalTask: the ONE path that serializes
 // an Epic to its shard bytes (epics/<id>.json). It shares the byte recipe
@@ -74,39 +91,31 @@ func UnmarshalTask(data []byte) (*Task, error) {
 // epic shard written by furrow equals a hand-edit byte-for-byte, exactly as a
 // task shard does, and — like it — carries no schema_version. e must be
 // non-nil.
-func MarshalEpic(e *Epic) ([]byte, error) {
-	canonicalizeEpic(e)
-	data, err := encodeCanonicalWithExtras(e, e.extras)
-	if err != nil {
-		return nil, Internalf(e.ID, "marshal epic: %v", err)
-	}
-	return data, nil
-}
+func MarshalEpic(e *Epic) ([]byte, error) { return EpicShards.Marshal(e) }
 
 // canonicalizeEpic enforces the per-epic determinism invariants in place:
-// non-nil collections, sorted+deduped sets, whole-second UTC timestamps.
+// valid UTF-8 strings, non-nil collections, sorted+deduped sets, whole-second
+// UTC timestamps.
 //
 // Meta is emptied to {} rather than left nil for the same reason Labels becomes
 // []: the on-disk shape must not flip between null and an empty container
 // depending on how the value reached the marshaller. Its KEYS need no sorting —
-// encoding/json already emits a map's keys in sorted order, which is precisely
-// why Meta is a flat map[string]string and not an arbitrary nested value.
+// encoding/json already emits a map's keys in sorted order — and each value is
+// put in its canonical form (CanonicalMetaValue), so a hand edit's spacing or
+// key order is not a change.
 func canonicalizeEpic(e *Epic) {
+	for _, s := range []*string{&e.ID, &e.Title, &e.Goal, &e.Anchor, &e.Successor, &e.Lane} {
+		*s = validUTF8(*s)
+	}
 	if e.Labels == nil {
 		e.Labels = []string{}
 	}
-	if e.Repos == nil {
-		e.Repos = []string{}
-	}
-	if e.Meta == nil {
-		e.Meta = map[string]string{}
-	}
+	e.Meta = canonicalMeta(e.Meta)
 	if e.Deps == nil {
 		e.Deps = []string{}
 	}
-	e.Labels = sortDedup(e.Labels)
-	e.Repos = sortDedup(e.Repos)
-	e.Deps = sortDedup(e.Deps)
+	e.Labels = sortDedup(validUTF8s(e.Labels))
+	e.Deps = sortDedup(validUTF8s(e.Deps))
 
 	e.Created = normTime(e.Created)
 	e.Updated = normTime(e.Updated)
@@ -114,21 +123,9 @@ func canonicalizeEpic(e *Epic) {
 	e.Activated = normTimePtr(e.Activated)
 }
 
-// UnmarshalEpic parses one epic shard's bytes into an Epic, the per-epic twin of
-// UnmarshalTask. A parse failure is a validation error (malformed input), not an
-// internal fault.
-func UnmarshalEpic(data []byte) (*Epic, error) {
-	var e Epic
-	if err := json.Unmarshal(data, &e); err != nil {
-		return nil, Validationf("epic", "epic shard is not valid JSON: %v", err)
-	}
-	extra, err := splitExtras(data, epicKnownKeys)
-	if err != nil {
-		return nil, Validationf("epic", "epic shard is not valid JSON: %v", err)
-	}
-	e.extras = extra
-	return &e, nil
-}
+// UnmarshalEpic parses one epic shard's bytes into an Epic, the per-epic twin
+// of UnmarshalTask (Shards.Unmarshal). What it returns is canonical.
+func UnmarshalEpic(data []byte) (*Epic, error) { return EpicShards.Unmarshal(data) }
 
 // MarshalMeta serializes the board-wide Meta (schema version) to its meta.json
 // bytes. It shares encodeCanonicalWithExtras so meta.json obeys the same byte recipe as
@@ -186,11 +183,17 @@ func Canonicalize(idx *Index, laneOrder []string) {
 }
 
 // canonicalizeTask enforces the per-task determinism invariants in place:
-// non-nil slices, sorted+deduped sets, whole-second UTC timestamps, and clamped
-// estimates. It is the single per-task recipe — the index's Canonicalize loop
-// and MarshalTask both call it — so a shard and a task-inside-the-index
-// normalize identically and the rules never drift between the two paths.
+// valid UTF-8 strings, non-nil slices, sorted+deduped sets, whole-second UTC
+// timestamps, and clamped estimates. It is the single per-task recipe — the
+// index's Canonicalize loop and MarshalTask both call it — so a shard and a
+// task-inside-the-index normalize identically and the rules never drift
+// between the two paths.
 func canonicalizeTask(t *Task) {
+	for _, s := range []*string{&t.ID, &t.Title, &t.Lane, &t.Epic, &t.Repeat, &t.Follows, &t.AssigneeRepo} {
+		*s = validUTF8(*s)
+	}
+	t.Refs = validUTF8s(t.Refs)
+	t.Checklist = validChecklist(t.Checklist)
 	if t.Labels == nil {
 		t.Labels = []string{}
 	}
@@ -206,27 +209,112 @@ func canonicalizeTask(t *Task) {
 	if t.Checklist == nil {
 		t.Checklist = []ChecklistItem{}
 	}
+	t.Meta = canonicalMeta(t.Meta)
 	// Labels, repos, and deps are sets — sort AND dedupe them so reordering or
 	// repeating inputs (e.g. `add -l x -l x`) can't churn the diff and a
 	// furrow-written set equals a hand-written one byte-for-byte. Refs and
 	// checklist are user-ordered sequences, so leave them.
-	t.Labels = sortDedup(t.Labels)
-	t.Repos = sortDedup(t.Repos)
-	t.Deps = sortDedup(t.Deps)
+	t.Labels = sortDedup(validUTF8s(t.Labels))
+	t.Repos = sortDedup(validUTF8s(t.Repos))
+	t.Deps = sortDedup(validUTF8s(t.Deps))
 
 	t.Created = normTime(t.Created)
 	t.Updated = normTime(t.Updated)
 	t.Closed = normTimePtr(t.Closed)
 	t.Due = normTimePtr(t.Due)
+	t.Start = normTimePtr(t.Start)
 	t.RepeatAnchor = normTimePtr(t.RepeatAnchor)
-	t.Claim = normClaim(t.Claim)
-	t.lapsed = normClaim(t.lapsed)
 
 	// value/effort are clamp-don't-reject: an out-of-range estimate (from a
-	// hand-edit) is rounded into 1..5 so furrow never writes a stray. lint
-	// (EstimateProblems, run on the pre-clamp bytes) surfaces it first.
+	// hand-edit) is rounded into 1..5 so furrow never writes a stray. The
+	// decoder notes the stray first (noteTaskShard), and lint warns of it
+	// (EstimateProblems).
 	clampEstimate(t.Value)
 	clampEstimate(t.Effort)
+}
+
+// noteTaskShard is the task's Shards.note: on a read (read true), before the
+// task is put in canonical form, it keeps what the shard held that the form
+// does not show — an estimate outside the scale, which the form clamps and
+// lint warns of (EstimateProblems), and the absence of `meta`, which the form
+// fills with {} and `furrow upgrade` converts (Task.ShardLacksMeta). A write
+// forgets both: the shard then holds the canonical form.
+func noteTaskShard(t *Task, read bool) {
+	if !read {
+		t.asRead = taskAsRead{}
+		return
+	}
+	t.asRead = taskAsRead{value: strayEstimate(t.Value), effort: strayEstimate(t.Effort), noMeta: t.Meta == nil}
+}
+
+// strayEstimate is a copy of an estimate outside [EstimateMin, EstimateMax],
+// nil for one inside it or unset.
+func strayEstimate(p *int) *int {
+	if p == nil || (*p >= EstimateMin && *p <= EstimateMax) {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+// canonicalMeta is a record's meta as its shard holds it: {} for none, each
+// value in its canonical form (MetaValues.canonical).
+func canonicalMeta(m MetaValues) MetaValues {
+	if m == nil {
+		return MetaValues{}
+	}
+	m.canonical()
+	return m
+}
+
+// validUTF8 is s with each byte that is not valid UTF-8 replaced by U+FFFD.
+// encoding/json makes the same replacement, but how it writes the result
+// depends on the Go that built furrow: Go 1.26 escaped it (`\ufffd`), and Go
+// 1.27's encoder, json v2 underneath, writes it raw (`�`). A `--ref` with a
+// stray byte then filed different bytes from two builds, and the older
+// build's shard changed on the next unrelated write (t-s6qr). Mended before
+// the encoder sees it, the string encodes the same on either. One U+FFFD per
+// byte, not strings.ToValidUTF8's one per run: that is what both encoders
+// write and what NormalizeTitle's range over a title gives, so a Go 1.27
+// build writes the bytes it always did.
+func validUTF8(s string) string {
+	if utf8.ValidString(s) {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s) + 8)
+	for _, r := range s { // a range yields utf8.RuneError for each bad byte
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// validUTF8s is validUTF8 over a list. It copies the list before mending it,
+// so a caller's slice is never written through; one with nothing to mend
+// comes back as it is.
+func validUTF8s(ss []string) []string {
+	i := slices.IndexFunc(ss, func(s string) bool { return !utf8.ValidString(s) })
+	if i < 0 {
+		return ss
+	}
+	out := slices.Clone(ss)
+	for ; i < len(out); i++ {
+		out[i] = validUTF8(out[i])
+	}
+	return out
+}
+
+// validChecklist is validUTF8s for a checklist's texts.
+func validChecklist(items []ChecklistItem) []ChecklistItem {
+	i := slices.IndexFunc(items, func(c ChecklistItem) bool { return !utf8.ValidString(c.Text) })
+	if i < 0 {
+		return items
+	}
+	out := slices.Clone(items)
+	for ; i < len(out); i++ {
+		out[i].Text = validUTF8(out[i].Text)
+	}
+	return out
 }
 
 // normTime coerces a timestamp to the on-disk contract: UTC, whole seconds. A

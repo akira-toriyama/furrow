@@ -16,7 +16,7 @@ func TestShowBatchRoutesAcrossEntities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	epic := mustEpic(t, a, "an epic", EpicAddOpts{Repos: []string{"o/r"}})
+	epic := mustEpic(t, a, "an epic", EpicAddOpts{})
 
 	entries, missing, err := a.ShowBatch([]string{epic, "t-nope0", tk.ID, epic}, true)
 	if err != nil {
@@ -56,7 +56,7 @@ func TestShowBatchRoutesAcrossEntities(t *testing.T) {
 // once per spelling and inflate `show`'s "N of M ids not found" arithmetic.
 func TestShowBatchDedupesResolvedEntities(t *testing.T) {
 	a := newApp()
-	epic := mustEpic(t, a, "the alpha epic", EpicAddOpts{Repos: []string{"o/r"}})
+	epic := mustEpic(t, a, "the alpha epic", EpicAddOpts{})
 
 	entries, missing, err := a.ShowBatch([]string{epic, epic[:4], "alpha", "t-nope0", "t-nope0"}, false)
 	if err != nil {
@@ -82,7 +82,7 @@ func TestShowBatchNoBodyDropsBothProse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	epic := mustEpic(t, a, "an epic", EpicAddOpts{Repos: []string{"o/r"}})
+	epic := mustEpic(t, a, "an epic", EpicAddOpts{})
 	if _, _, err := a.EpicNote(epic, "epic progress"); err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestShowBatchNoBodyDropsBothProse(t *testing.T) {
 // the epic. An unknown epic keeps the epic resolver's exit 2 + candidates.
 func TestEditPathRoutesToTheBox(t *testing.T) {
 	a := newApp()
-	epic := mustEpic(t, a, "an epic", EpicAddOpts{Repos: []string{"o/r"}})
+	epic := mustEpic(t, a, "an epic", EpicAddOpts{})
 
 	_, err := a.EditPath(epic)
 	if fe := core.AsError(err); fe == nil || fe.Code != core.CodeInternal {

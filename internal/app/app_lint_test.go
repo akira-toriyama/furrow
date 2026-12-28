@@ -151,13 +151,11 @@ func TestLintFlagsShardFilenameMismatch(t *testing.T) {
 	}
 }
 
-// A stray estimate cannot be WRITTEN: canonicalizeTask clamps it on the way to a
-// shard, so a Set of value 9 stores 5 — what the CLI surfaces as `clamped`. The
-// only way a 9 exists on a board is a HAND-EDITED shard, which is precisely what
-// this warn is for (Lint deliberately reads the raw, pre-clamp index) and why the
-// test edits the file. Seeding it through Set alone used to "work" only
-// because memstore skipped the canonicalization fsstore performs — the assertion
-// held against a shape no real board can hold.
+// A stray estimate cannot be WRITTEN: a Set of value 9 is refused, and
+// canonicalizeTask would clamp one on the way to a shard. The only way a 9
+// exists on a board is a HAND-EDITED shard, which is precisely what this warn is
+// for (Lint deliberately reads the raw, pre-clamp index) and why the test edits
+// the file.
 func TestLintWarnsOutOfRangeEstimate(t *testing.T) {
 	dir := t.TempDir()
 	a, err := Init(dir)
@@ -168,12 +166,9 @@ func TestLintWarnsOutOfRangeEstimate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stored, err := edit(a, tk.ID, SetOpts{Value: ptr(9)})
+	_, err = edit(a, tk.ID, SetOpts{Value: ptr(5)})
 	if err != nil {
 		t.Fatal(err)
-	}
-	if stored.Value == nil || *stored.Value != core.EstimateMax {
-		t.Fatalf("a write must clamp 9 into 1..%d, got %v", core.EstimateMax, stored.Value)
 	}
 
 	shard := filepath.Join(dir, DirName, core.TaskPath(tk.ID))
@@ -183,7 +178,7 @@ func TestLintWarnsOutOfRangeEstimate(t *testing.T) {
 	}
 	edited := strings.Replace(string(b), `"value": 5`, `"value": 9`, 1)
 	if edited == string(b) {
-		t.Fatalf("shard carries no clamped value to hand-edit:\n%s", b)
+		t.Fatalf("shard carries no value to hand-edit:\n%s", b)
 	}
 	if err := os.WriteFile(shard, []byte(edited), 0o600); err != nil {
 		t.Fatal(err)

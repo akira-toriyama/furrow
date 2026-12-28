@@ -149,7 +149,7 @@ func TestGlobal_FurrowDirBeatsGlobal(t *testing.T) {
 	}
 }
 
-func TestGlobal_NoGitRepoNoScopePlusWarn(t *testing.T) {
+func TestGlobal_NoGitRepoNoScopeNoWarn(t *testing.T) {
 	scope, board := globalLayout(t, "auto")
 	plain := filepath.Join(scope, "plain") // under scope, but no .git anywhere
 	if err := os.MkdirAll(plain, 0o755); err != nil {
@@ -165,8 +165,8 @@ func TestGlobal_NoGitRepoNoScopePlusWarn(t *testing.T) {
 	if a.DefaultRepo != "" {
 		t.Errorf("DefaultRepo = %q, want empty", a.DefaultRepo)
 	}
-	if len(a.ScopeWarnings) == 0 {
-		t.Error("want a stderr-bound warning about the missing git repo, got none")
+	if len(a.ScopeWarnings) != 0 || !strings.Contains(a.DraftExits, "pass -r <owner/repo>") {
+		t.Errorf("warnings = %q, DraftExits = %q; want no warning, and the exits kept for an add that drafts", a.ScopeWarnings, a.DraftExits)
 	}
 }
 

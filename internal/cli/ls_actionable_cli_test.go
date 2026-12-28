@@ -37,10 +37,7 @@ func lsJSON(t *testing.T, args ...string) []lsItemView {
 func TestCLILsDerivedFactsJSON(t *testing.T) {
 	initStore(t)
 	gate := addTask(t, "gate", "--lane", "ready")
-	blocked := addTask(t, "waits on gate", "--lane", "ready")
-	if _, code := run(t, "set", blocked, "--add-dep", gate); code != 0 {
-		t.Fatalf("dep exit = %d", code)
-	}
+	blocked := addTask(t, "waits on gate", "--lane", "ready", "--dep", gate)
 
 	views := lsJSON(t)
 	byID := map[string]lsItemView{}
@@ -61,10 +58,7 @@ func TestCLILsDerivedFactsJSON(t *testing.T) {
 func TestCLILsActionableBlockedFilters(t *testing.T) {
 	initStore(t)
 	gate := addTask(t, "gate", "--lane", "ready")
-	blocked := addTask(t, "waits on gate", "--lane", "ready")
-	if _, code := run(t, "set", blocked, "--add-dep", gate); code != 0 {
-		t.Fatalf("dep exit = %d", code)
-	}
+	blocked := addTask(t, "waits on gate", "--lane", "ready", "--dep", gate)
 
 	act := lsJSON(t, "-q", "is:actionable")
 	if len(act) != 1 || act[0].ID != gate {
@@ -92,10 +86,7 @@ func TestCLILsActionableBlockedFilters(t *testing.T) {
 func TestCLILsGlyphColumn(t *testing.T) {
 	initStore(t)
 	gate := addTask(t, "gate", "--lane", "ready")
-	blocked := addTask(t, "waits on gate", "--lane", "ready")
-	if _, code := run(t, "set", blocked, "--add-dep", gate); code != 0 {
-		t.Fatalf("dep exit = %d", code)
-	}
+	blocked := addTask(t, "waits on gate", "--lane", "ready", "--dep", gate)
 
 	out, code := run(t, "ls")
 	if code != 0 {

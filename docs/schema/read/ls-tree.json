@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "furrow ls --tree --json",
+  "description": "What `furrow ls --tree --json` prints; --ndjson prints each element of the array on a line of its own. It describes this version of furrow, on the board it was printed for: the values of a lane are that board's lanes. Every key is always there but those whose description says when, and null means no value. What the keys hold: `furrow ls --help`, and `furrow schema task` and `furrow schema epic` for the stored ones.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["id","title","goal","labels","meta","created","updated","closed","deps","lane","anchor","successor","activated","repos","slot_repos","progress","stuck","open_deps","waiting","tasks"],
+    "properties": {
+      "id": { "type": ["string","null"] },
+      "title": { "type": ["string","null"] },
+      "goal": { "type": ["string","null"] },
+      "labels": { "type": "array", "items": { "type": "string" } },
+      "meta": { "type": ["object","null"], "additionalProperties": { "type": ["string","number","boolean","array","object"] } },
+      "created": { "type": ["string","null"], "format": "date-time" },
+      "updated": { "type": ["string","null"], "format": "date-time" },
+      "closed": { "type": ["string","null"], "format": "date-time" },
+      "deps": { "type": "array", "items": { "type": "string" } },
+      "lane": { "type": ["string","null"], "enum": ["active","shortlist","someday","standing","achieved","dropped",null] },
+      "anchor": { "type": ["string","null"], "format": "date" },
+      "successor": { "type": ["string","null"] },
+      "activated": { "type": ["string","null"], "format": "date-time" },
+      "repos": { "type": "array", "description": "the repos the epic belongs to: those of all its tasks, whatever their lane", "items": { "type": "string" } },
+      "slot_repos": { "type": "array", "description": "the repos the epic takes a slot in, which [epic].max_active_per_repo limits: those of its tasks that are not done, shelved or dropped. Only an epic in the active lane is counted; for any other, these are the slots it would take there", "items": { "type": "string" } },
+      "progress": {
+        "type": ["object","null"],
+        "additionalProperties": false,
+        "required": ["finished","total"],
+        "properties": {
+          "finished": { "type": "integer" },
+          "total": { "type": "integer" }
+        }
+      },
+      "stuck": { "type": ["boolean","null"] },
+      "open_deps": { "type": "array", "items": { "type": "string" } },
+      "waiting": {
+        "type": ["object","null"],
+        "additionalProperties": false,
+        "required": ["until","task"],
+        "properties": {
+          "until": { "type": "string", "format": "date-time" },
+          "task": { "type": "string" }
+        }
+      },
+      "tasks": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id","title","lane","priority","labels","repos","deps","refs","checklist","created","updated","closed","meta","value","effort","epic","due","repeat","repeat_anchor","follows","assignee_repo","start","actionable","blocked_by"],
+          "properties": {
+            "id": { "type": "string" },
+            "title": { "type": "string" },
+            "lane": { "type": "string", "enum": ["inbox","backlog","ready","in-progress","waiting","done","icebox","bin"] },
+            "priority": { "type": "integer" },
+            "labels": { "type": "array", "items": { "type": "string" } },
+            "repos": { "type": "array", "items": { "type": "string" } },
+            "deps": { "type": "array", "items": { "type": "string" } },
+            "refs": { "type": "array", "items": { "type": "string" } },
+            "checklist": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["text","done"],
+                "properties": {
+                  "text": { "type": "string" },
+                  "done": { "type": "boolean" }
+                }
+              }
+            },
+            "created": { "type": "string", "format": "date-time" },
+            "updated": { "type": "string", "format": "date-time" },
+            "closed": { "type": ["string","null"], "format": "date-time" },
+            "meta": { "type": "object", "additionalProperties": { "type": ["string","number","boolean","array","object"] } },
+            "value": { "type": ["integer","null"] },
+            "effort": { "type": ["integer","null"] },
+            "epic": { "type": ["string","null"] },
+            "due": { "type": ["string","null"], "format": "date-time" },
+            "repeat": { "type": ["string","null"] },
+            "repeat_anchor": { "type": ["string","null"], "format": "date-time" },
+            "follows": { "type": ["string","null"] },
+            "assignee_repo": { "type": ["string","null"] },
+            "start": { "type": ["string","null"], "format": "date-time" },
+            "actionable": { "type": "boolean" },
+            "blocked_by": { "type": "array", "items": { "type": "string" } }
+          }
+        }
+      }
+    }
+  }
+}

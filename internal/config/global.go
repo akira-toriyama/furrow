@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/pelletier/go-toml/v2"
 )
@@ -16,6 +17,7 @@ import (
 // The config is read from ${XDG_CONFIG_HOME:-~/.config}/furrow/config.toml (the
 // path is the app layer's job to compute, like Load and LoadPointer take a path).
 type GlobalBoard struct {
+	Entry  int      // the entry's place in the file, from 1 — what a message calls "[[board]] #N"
 	Path   string   // path to the central .furrow (~, relative to the config file, or absolute)
 	Scopes []string // activate only when cwd is under one of these dirs (at least one, post-clamp)
 	// Repo is the board's scope repo: "auto" (derive owner/repo from the
@@ -34,10 +36,18 @@ type GlobalBoard struct {
 	AutoCommit bool
 }
 
+// boardTable is the user config's one table, and the only array of tables in
+// any of furrow's files.
+const boardTable = "board"
+
 // Global is the user-level config as read: the [[board]] entries, clamped,
 // never rejected — the file is ambient to every repo on the machine.
 type Global struct {
 	Boards []GlobalBoard
+	// Entries are the same entries before the clamp drops any, for a check this
+	// package cannot make (repo's shape): a mistake in an entry that is dropped
+	// for another one must not surface only once that other one is fixed.
+	Entries []UserBoardEntry
 }
 
 type rawGlobal struct {
@@ -57,6 +67,23 @@ type rawBoard struct {
 	AutoCommit bool `toml:"autocommit"`
 }
 
+// fileBoard is a decoded entry with its place in the file, from 1. The number
+// travels with the entry because entries are dropped on the way: counted again
+// from what is left, "[[board]] #1" named two different tables (t-mh2d).
+type fileBoard struct {
+	rawBoard
+	entry int
+}
+
+// inFileOrder numbers entries nothing has been dropped from.
+func inFileOrder(boards []rawBoard) []fileBoard {
+	out := make([]fileBoard, 0, len(boards))
+	for i, b := range boards {
+		out = append(out, fileBoard{rawBoard: b, entry: i + 1})
+	}
+	return out
+}
+
 // LoadGlobal parses the user-level furrow config at path: its [[board]]
 // entries (nil when there is no usable default board).
 //
@@ -65,8 +92,8 @@ type rawBoard struct {
 // Load: it is ambient and affects every repo, so a half-written file must never
 // break furrow in an unrelated directory. Specifically:
 //   - a missing/empty file (no [[board]]) yields no board, with no warning.
-//   - TOML that does not PARSE (a syntax error) is an error — nothing can be
-//     salvaged from a file with no readable structure.
+//   - TOML that does not PARSE (a syntax error) is an error naming the file and
+//     the line — nothing can be salvaged from a file with no readable structure.
 //   - an unknown key is ignored with a warning naming the file, line, and key
 //     (strict decode, same as Load).
 //   - a TYPE error is NOT a file-wide error: the file is re-read leniently and
@@ -78,12 +105,6 @@ type rawBoard struct {
 //   - each surviving [[board]] is clamped on its own: an entry with no path, or
 //     no scopes once blank strings are pruned, is dropped with a warning.
 //   - if every entry is dropped the result is no board, with the warnings.
-//
-// A legacy single [board] table decodes (via go-toml/v2) into a one-element
-// slice; its old `scope` key now WARNS as unknown, and with no `scopes` the
-// entry clamps away here — the accepted rollout-window degradation (a v2 binary
-// on a v1 config simply runs without a central board until the config is
-// migrated).
 //
 // Resolving each board path, selecting the most specific scope, and checking
 // that the chosen board exists are the caller's job (only the app layer knows
@@ -107,18 +128,21 @@ func LoadGlobalBytes(data []byte, path string) (*Global, []string, error) {
 	var r rawGlobal
 	unknown, err := decodeStrict(data, &r, path)
 	if err != nil {
+		if err := wellFormed(data, path); err != nil {
+			return nil, nil, err
+		}
 		// A type error somewhere in the file. Salvage what still reads: the
-		// lenient pass below drops only the broken entries and keys. A syntax
-		// error falls through it unchanged (nothing decodes at all).
+		// lenient pass below drops only the broken entries and keys.
 		entries, warn, salvageErr := salvageGlobal(data, path)
 		if salvageErr != nil {
-			return nil, nil, fmt.Errorf("furrow config.toml: %w", err)
+			return nil, nil, atLine(path, salvageErr)
 		}
 		boards, clampWarn := clampGlobalBoards(entries, path)
-		return &Global{Boards: boards}, append(warn, clampWarn...), nil
+		return &Global{Boards: boards, Entries: userEntries(entries, data)}, append(warn, clampWarn...), nil
 	}
-	boards, warn := clampGlobalBoards(r.Boards, path)
-	return &Global{Boards: boards}, append(unknown, warn...), nil
+	entries := inFileOrder(r.Boards)
+	boards, warn := clampGlobalBoards(entries, path)
+	return &Global{Boards: boards, Entries: userEntries(entries, data)}, append(unknown, warn...), nil
 }
 
 // salvageGlobal is the lenient second pass behind LoadGlobal: it re-reads the
@@ -129,7 +153,7 @@ func LoadGlobalBytes(data []byte, path string) (*Global, []string, error) {
 // Positions are gone on this path — go-toml reports them only while decoding
 // into the typed struct, which is what just failed — so the warnings name the
 // entry by index instead of by line.
-func salvageGlobal(data []byte, path string) ([]rawBoard, []string, error) {
+func salvageGlobal(data []byte, path string) ([]fileBoard, []string, error) {
 	var doc map[string]any
 	if err := toml.Unmarshal(data, &doc); err != nil {
 		return nil, nil, err
@@ -145,7 +169,7 @@ func salvageGlobal(data []byte, path string) ([]rawBoard, []string, error) {
 }
 
 // salvageBoards coerces the untyped `board` value of a salvaged document.
-func salvageBoards(v any, path string) ([]rawBoard, []string) {
+func salvageBoards(v any, path string) ([]fileBoard, []string) {
 	var items []any
 	switch v := v.(type) {
 	case nil:
@@ -156,12 +180,10 @@ func salvageBoards(v any, path string) ([]rawBoard, []string) {
 		for _, m := range v {
 			items = append(items, m)
 		}
-	case map[string]any: // legacy single [board] table
-		items = []any{v}
 	default:
 		return nil, []string{fmt.Sprintf("%s: `board` is not a [[board]] table; ignoring it", path)}
 	}
-	var entries []rawBoard
+	var entries []fileBoard
 	var warn []string
 	for i, item := range items {
 		m, ok := item.(map[string]any)
@@ -172,7 +194,7 @@ func salvageBoards(v any, path string) ([]rawBoard, []string) {
 		b, w := coerceBoard(m, path, i+1)
 		warn = append(warn, w...)
 		if b != nil {
-			entries = append(entries, *b)
+			entries = append(entries, fileBoard{rawBoard: *b, entry: i + 1})
 		}
 	}
 	return entries, warn
@@ -237,12 +259,12 @@ func coerceBoard(m map[string]any, path string, n int) (*rawBoard, []string) {
 // clampGlobalBoards applies the per-entry clamp rules shared by the strict and
 // salvage decode paths: no path or no scopes drops the entry with a warning,
 // and an omitted auto_filter defaults to true.
-func clampGlobalBoards(entries []rawBoard, path string) ([]GlobalBoard, []string) {
+func clampGlobalBoards(entries []fileBoard, path string) ([]GlobalBoard, []string) {
 	var boards []GlobalBoard
 	var warn []string
-	for i, b := range entries {
+	for _, b := range entries {
 		if b.Path == "" {
-			warn = append(warn, fmt.Sprintf("%s: [[board]] #%d has no path; ignoring it", path, i+1))
+			warn = append(warn, fmt.Sprintf("%s: [[board]] #%d has no path; ignoring it", path, b.entry))
 			continue
 		}
 		scopes := nonBlank(b.Scopes)
@@ -251,7 +273,7 @@ func clampGlobalBoards(entries []rawBoard, path string) ([]GlobalBoard, []string
 			continue
 		}
 		autoFilter := b.AutoFilter == nil || *b.AutoFilter
-		boards = append(boards, GlobalBoard{Path: b.Path, Scopes: scopes, Repo: b.Repo, AutoFilter: autoFilter, AutoCommit: b.AutoCommit})
+		boards = append(boards, GlobalBoard{Entry: b.entry, Path: b.Path, Scopes: scopes, Repo: b.Repo, AutoFilter: autoFilter, AutoCommit: b.AutoCommit})
 	}
 	return boards, warn
 }
@@ -278,6 +300,10 @@ func nonBlank(ss []string) []string {
 type UserBoardEntry struct {
 	Path   string
 	Scopes []string
+	Repo   string
+	// RepoLine is the line the entry's repo key is on, from 1: 0 where the
+	// entry has none, or holds it in an inline table.
+	RepoLine int
 }
 
 // UserBoardEntries parses the user config's [[board]] entries for the writer:
@@ -285,12 +311,24 @@ type UserBoardEntry struct {
 // edit is the caller's message to give.
 func UserBoardEntries(data []byte, path string) ([]UserBoardEntry, error) {
 	var r rawGlobal
-	if _, err := decodeStrict(data, &r, path); err != nil {
-		return nil, fmt.Errorf("furrow config.toml: %w", err)
+	if _, err := decodeWhole(data, &r, path); err != nil {
+		return nil, err
 	}
-	out := make([]UserBoardEntry, 0, len(r.Boards))
-	for _, b := range r.Boards {
-		out = append(out, UserBoardEntry{Path: b.Path, Scopes: b.Scopes})
+	return userEntries(inFileOrder(r.Boards), data), nil
+}
+
+// userEntries projects the decoded entries of data.
+func userEntries(boards []fileBoard, data []byte) []UserBoardEntry {
+	lines := strings.Split(string(data), "\n")
+	out := make([]UserBoardEntry, 0, len(boards))
+	for _, b := range boards {
+		e := UserBoardEntry{Path: b.Path, Scopes: b.Scopes, Repo: b.Repo}
+		if start, end, ok := arrayTableSpan(lines, boardTable, b.entry-1); ok {
+			if n, ok := findKeyLine(lines, start, end, "repo"); ok {
+				e.RepoLine = n + 1
+			}
+		}
+		out = append(out, e)
 	}
-	return out, nil
+	return out
 }

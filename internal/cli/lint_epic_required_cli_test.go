@@ -12,7 +12,7 @@ import (
 // error it was on every board until v11.
 func TestCLILintEpicRequiredIsOptIn(t *testing.T) {
 	initStore(t)
-	mustRun(t, "epic", "add", "the epic", "-r", "o/r")
+	mustRun(t, "epic", "add", "the epic")
 	unfiled := addTask(t, "unfiled", "--lane", "ready", "-r", "o/r", "--unfiled")
 
 	if ps, code := lintProblems(t); code != 0 || hasCode(ps, "epic-required") {

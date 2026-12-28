@@ -128,7 +128,7 @@ func (c *closeBoards) checkout(ids ...string) string {
 func (c *closeBoards) showUpstream(id string) string {
 	c.t.Helper()
 	top := strings.TrimSpace(gittest.RunGit(c.t, c.git, c.b, "rev-parse", "--show-toplevel"))
-	return "`git -C " + app.ShellQuote(top) + " show @{u}:" + closedShard(id) + "`"
+	return "`git -C " + core.ShellQuote(top) + " show @{u}:" + closedShard(id) + "`"
 }
 
 // bothSides renders id's disputed fields as the stop prints them: each with
@@ -268,7 +268,7 @@ func TestSyncClosedConflictPrintsTheStepsThatSettleIt(t *testing.T) {
 			"on the occurrences both sides still hold, and publishes nothing. In this order: (1) ",
 		"along with anything edited or noted on them and any change this checkout made to the repeat rule before " +
 			"closing (the carrier upstream keeps its own rule: set it there if the change was meant) — work sync cannot see",
-		"redo the work on " + theirs + ", the live task that carries " + id + "'s series upstream",
+		"redo the work on " + theirs + ", the open task that carries " + id + "'s series upstream",
 	} {
 		if !strings.Contains(fe.Msg, want) {
 			t.Errorf("message lacks %q:\n%s", want, fe.Msg)
@@ -304,7 +304,7 @@ func TestSyncClosedConflictRemovesTheWholeLocalLineage(t *testing.T) {
 	mine2 := mintedBy(t, "done", mine1)[0]
 
 	fe := c.conflict(id)
-	if want := "redo the work on " + theirs2 + ", the live task"; !strings.Contains(fe.Msg, want) {
+	if want := "redo the work on " + theirs2 + ", the open task"; !strings.Contains(fe.Msg, want) {
 		t.Errorf("message lacks %q:\n%s", want, fe.Msg)
 	}
 	got := occurrences(t, fe)
@@ -316,10 +316,9 @@ func TestSyncClosedConflictRemovesTheWholeLocalLineage(t *testing.T) {
 	c.wantSettled([]string{theirs2}, mine1, mine2)
 }
 
-// bite-exempt: pins the rebase stop's unchanged message, on a double close
-// that forks nothing (both closes ran a bounded series out) now that a forked
-// one stops earlier. The same stop also disputes a title on another task and
-// on the closed one. The field-wise instruction still stands for the other
+// The rebase stop's message on a double close that forks nothing (both closes
+// ran a bounded series out). The same stop also disputes a title on another
+// task and on the closed one. The field-wise instruction still stands for the other
 // task and is said first; the closed task's own title rides with upstream's
 // shard, and the message says so instead of asking for both.
 func TestSyncClosedConflictBesideOtherDisputedFields(t *testing.T) {
@@ -344,7 +343,7 @@ func TestSyncClosedConflictBesideOtherDisputedFields(t *testing.T) {
 
 	fe := c.conflict(id)
 	for _, want := range []string{
-		"Decide " + closedShard(other) + ": title first: to take the other side's value, set it with a furrow command",
+		"Decide " + closedShard(other) + ": title first (upstream's shard: " + c.showUpstream(other) + "). To take upstream's value, set it with a furrow command",
 		"the whole shard, so title of " + id + ", changed on this checkout, go back to upstream's values and have to be set again after the sync",
 	} {
 		if !strings.Contains(fe.Msg, want) {
@@ -355,9 +354,7 @@ func TestSyncClosedConflictBesideOtherDisputedFields(t *testing.T) {
 		t.Errorf("details.occurrences = %v, want only the closed task's", got)
 	}
 
-	c.on(c.b)
-	mustRun(t, "set", other, "--title", "other upstream")
-	c.follow(fe.Msg, strings.Trim(c.showUpstream(other), "`"), c.checkout(id), "furrow sync")
+	c.follow(fe.Msg, strings.Trim(c.showUpstream(other), "`"), "furrow set "+other+" --title 'other upstream'", c.checkout(id), "furrow sync")
 	c.wantSettled(nil)
 	tasks := c.tasks(c.b)
 	if got := tasks[other].Title; got != "other upstream" {
@@ -471,29 +468,37 @@ func TestSyncClosedConflictRestoresAnArchivedOccurrenceBeforeRemovingIt(t *testi
 	c.wantSettled([]string{theirs}, mine1, mine2)
 }
 
-// bite-exempt: pins unchanged behavior. `closed` is also refused when only ONE
-// side holds a stamp — a close against a newly bound rule, a close against a
-// reopen. Upstream's shard is not the answer to those races (it would throw
-// away the rule, or the reopen), so they keep the message they had, byte for
-// byte, and carry no details.occurrences.
-func TestSyncClosedConflictOutsideADoubleCloseKeepsItsMessage(t *testing.T) {
-	want := func(t *testing.T, c *closeBoards, id string) {
+// `closed` is also refused when only ONE side holds a stamp: a close against a
+// newly bound rule, a close against a reopen. No furrow command writes
+// upstream's stamp (one typed now carries another second), so "set it with a
+// furrow command" never ended these stops. Upstream's shard does, and it takes
+// this checkout's rule, or its reopen, with it: the message names what has to
+// be set again, and carries no details.occurrences.
+func TestSyncClosedOnUpstreamAloneTakesItsShard(t *testing.T) {
+	want := func(t *testing.T, c *closeBoards, id, reverted string) {
 		t.Helper()
 		fe := c.conflict(id)
 		details, _ := fe.Details.(map[string]any)
 		fields, _ := details["fields"].(map[string][]string)
 		msg := "pull --rebase hit conflicts that no field-wise merge resolves (" + closedShard(id) + ": " +
 			c.bothSides(id, fields[closedShard(id)]) + "); the rebase was aborted and the board restored " +
-			"(your local sync commit is intact). Decide those fields: to take the other side's value, set it with " +
-			"a furrow command on this checkout (" + c.showUpstream(id) +
-			" prints it) and re-run furrow sync — the merge then keeps your other fields; to keep yours, take " +
-			"theirs that way, then set yours again and sync once more. Shards that differ in other fields merge " +
-			"on their own"
+			"(your local sync commit is intact). Decide those fields (upstream's shard: " + c.showUpstream(id) +
+			"). No furrow command here can write upstream's closed on " + id + ", so take upstream's whole " +
+			"shard with `" + c.checkout(id) + "`: what this checkout also changed there (" + reverted + " of " + id +
+			") goes back to upstream's value with it, and has to be set again after the sync. Then re-run " +
+			"`furrow sync`. To keep yours, take upstream's all the same, then set yours again and sync once more. " +
+			"Shards that differ in other fields merge on their own"
 		if fe.Msg != msg {
-			t.Errorf("message changed:\n got %s\nwant %s", fe.Msg, msg)
+			t.Errorf("message:\n got %s\nwant %s", fe.Msg, msg)
 		}
 		if got := occurrences(t, fe); got != nil {
 			t.Errorf("details.occurrences = %v, want none outside a double close", got)
+		}
+		upstream := gittest.RunGit(t, c.git, c.b, "show", "@{u}:"+closedShard(id))
+		c.follow(fe.Msg, strings.Trim(c.showUpstream(id), "`"), c.checkout(id), "furrow sync")
+		c.wantSettled(nil)
+		if got, _ := os.ReadFile(filepath.Join(c.b, closedShard(id))); string(got) != upstream {
+			t.Errorf("the shard after the steps:\n%s\nwant upstream's:\n%s", got, upstream)
 		}
 	}
 
@@ -509,7 +514,7 @@ func TestSyncClosedConflictOutsideADoubleCloseKeepsItsMessage(t *testing.T) {
 		mustRun(t, "sync")
 		c.on(c.b)
 		mustRun(t, "set", id, "--repeat", "daily")
-		want(t, c, id)
+		want(t, c, id, "repeat")
 	})
 
 	t.Run("upstream closed it again, this checkout reopened it", func(t *testing.T) {
@@ -527,6 +532,6 @@ func TestSyncClosedConflictOutsideADoubleCloseKeepsItsMessage(t *testing.T) {
 		mustRun(t, "sync")
 		c.on(c.b)
 		mustRun(t, "move", id, "inbox")
-		want(t, c, id)
+		want(t, c, id, "lane")
 	})
 }

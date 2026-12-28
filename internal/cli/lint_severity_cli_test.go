@@ -12,9 +12,11 @@ import (
 // until the board promotes the code — written through `furrow config set
 // lint.severity.due-overdue error`, the dynamic sub-table spelling — after
 // which the same finding is an error and the exit is 2; demoting it again
-// keeps the finding shown and returns the exit to 0. A typo'd LEVEL is refused at set time (the regression guard sees
-// the loader's clamp warning); a typo'd CODE writes fine and `furrow lint`
-// carries the config-clamp warn naming it (the ignore_codes split).
+// keeps the finding shown and returns the exit to 0. A typo'd LEVEL is refused at
+// set time (the regression guard sees the loader's clamp warning), and so is a
+// typo'd CODE (TestConfigSetRefusesAnUnknownLintCode); one already in the file
+// loads, and `furrow lint` carries the config-clamp warn naming it (the
+// ignore_codes split).
 func TestCLILintSeverityOverride(t *testing.T) {
 	initStore(t)
 	run(t, "add", "overdue promise", "--due", "2020-01-02")
@@ -51,10 +53,8 @@ func TestCLILintSeverityOverride(t *testing.T) {
 		t.Fatalf("config set with a bad level = %+v, want the exit-2 clamp refusal", fe)
 	}
 
-	// A dead CODE is the app layer's to warn about, not the writer's to refuse.
-	if _, code := run(t, "config", "set", "lint.severity.reconile-gap", "warn"); code != 0 {
-		t.Fatalf("config set with an unknown code should write (lint warns later), got exit %d", code)
-	}
+	// A dead CODE in the file is lint's to warn about: the loader cannot tell.
+	writeBoardConfig(t, strings.Replace(readBoardConfig(t), "\n[lint.severity]\n", "\n[lint.severity]\nreconile-gap = \"warn\"\n", 1))
 	ps, _ = lintProblems(t)
 	var dead bool
 	for _, p := range ps {

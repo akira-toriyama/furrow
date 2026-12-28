@@ -50,13 +50,34 @@ func TestCLIBriefJSONShape(t *testing.T) {
 	if b.Drafts != 1 {
 		t.Errorf("drafts = %d, want 1", b.Drafts)
 	}
-	// Sync's revisit shape: the key is present, its lists omitted when empty
-	// (nothing here has a done dep, so dep-done must not appear as null or []).
 	if b.Revisit == nil {
 		t.Errorf("revisit summary must be present in brief:\n%s", out)
 	}
+	// A task's dep-done is no part of the summary, in brief or in sync.
 	if _, ok := b.Revisit["dep-done"]; ok {
-		t.Errorf("an empty dep-done must be omitted, not emitted:\n%s", out)
+		t.Errorf("brief must not report dep-done:\n%s", out)
+	}
+}
+
+// brief always shows the revisit section, so each of its lists is there on a
+// board with nothing to look at again: [], neither null nor a missing key.
+func TestCLIBriefRevisitHasEveryListWhenNothingIsFlagged(t *testing.T) {
+	initStore(t)
+	out := mustRun(t, "--json", "brief")
+	var b struct {
+		Revisit map[string]json.RawMessage `json:"revisit"`
+	}
+	if err := json.Unmarshal([]byte(out), &b); err != nil {
+		t.Fatalf("parse brief --json: %v\n%s", err, out)
+	}
+	keys := []string{"stale", "epic-all-done", "epic-stuck", "epic-stale", "epic-dep-done"}
+	for _, key := range keys {
+		if got := string(b.Revisit[key]); got != "[]" {
+			t.Errorf("revisit.%s = %q, want []", key, got)
+		}
+	}
+	if len(b.Revisit) != len(keys) {
+		t.Errorf("revisit has %d keys, want the %d this test names:\n%s", len(b.Revisit), len(keys), out)
 	}
 }
 
@@ -96,10 +117,15 @@ func TestCLIBriefHumanAndEmpty(t *testing.T) {
 		t.Errorf("human brief's revisit line must count stale only:\n%s", out)
 	}
 	var jb struct {
-		Revisit map[string]any `json:"revisit"`
+		Revisit map[string][]string `json:"revisit"`
 	}
-	if err := json.Unmarshal([]byte(mustRun(t, "--json", "brief")), &jb); err != nil || len(jb.Revisit) != 0 {
-		t.Errorf("brief --json revisit = %v (%v), want no key for a done dep", jb.Revisit, err)
+	if err := json.Unmarshal([]byte(mustRun(t, "--json", "brief")), &jb); err != nil {
+		t.Fatalf("parse brief --json: %v", err)
+	}
+	for key, ids := range jb.Revisit {
+		if len(ids) != 0 {
+			t.Errorf("brief --json revisit.%s = %v, want nothing for a done dep", key, ids)
+		}
 	}
 	if rout := mustRun(t, "--json", "revisit"); !strings.Contains(rout, user) || !strings.Contains(rout, `"dep-done"`) {
 		t.Errorf("revisit must still list %s under dep-done:\n%s", user, rout)
@@ -145,7 +171,7 @@ func TestCLIBriefEmptyCollectionsAreNeverNull(t *testing.T) {
 func TestCLIBriefEpicHeader(t *testing.T) {
 	initStore(t)
 	addTask(t, "ready a", "--lane", "ready", "-r", "o/r")
-	run(t, "epic", "add", "the focus", "-r", "o/r")
+	run(t, "epic", "add", "the focus")
 
 	out, code := run(t, "brief")
 	if code != 0 {
@@ -155,7 +181,7 @@ func TestCLIBriefEpicHeader(t *testing.T) {
 		t.Errorf("human brief must explain the empty next on a participating board:\n%s", out)
 	}
 
-	out, code = run(t, "epic", "activate", "focus")
+	out, code = run(t, "epic", "move", "focus", "active")
 	if code != 0 {
 		t.Fatalf("activate exit = %d:\n%s", code, out)
 	}
@@ -212,7 +238,7 @@ func TestCLIBriefEpicHeader(t *testing.T) {
 // activated lines) is the follow-up read a session actually wants.
 func TestCLIEpicShowCarriesTheBody(t *testing.T) {
 	initStore(t)
-	run(t, "epic", "add", "the focus", "-r", "o/r", "--body", "# the focus\n\nthe plan lives here\n")
+	run(t, "epic", "add", "the focus", "--body", "# the focus\n\nthe plan lives here\n")
 
 	out, code := run(t, "--json", "epic", "show", "focus")
 	if code != 0 {
@@ -279,13 +305,13 @@ func TestCLIBriefBlockedBandNamesItsScope(t *testing.T) {
 func TestCLIBriefStaleCountAddsUpToRevisit(t *testing.T) {
 	initStore(t)
 	var box struct {
-		ID     string `json:"id"`
-		Active bool   `json:"active"`
+		ID   string `json:"id"`
+		Lane string `json:"lane"`
 	}
-	if err := json.Unmarshal([]byte(mustRun(t, "--json", "epic", "add", "waits its turn", "--repo", "o/r")), &box); err != nil {
+	if err := json.Unmarshal([]byte(mustRun(t, "--json", "epic", "add", "waits its turn")), &box); err != nil {
 		t.Fatal(err)
 	}
-	if box.Active {
+	if box.Lane != "someday" {
 		t.Fatalf("this test needs an epic that is open and not active, got %+v", box)
 	}
 	addTask(t, "member of the waiting epic", "--lane", "ready", "-r", "o/r", "-e", box.ID)

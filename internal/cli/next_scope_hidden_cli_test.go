@@ -12,9 +12,9 @@ import (
 // actionable set. The count rides stderr; stdout stays the scoped rows.
 func TestCLINextDisclosesActionableHiddenByFocus(t *testing.T) {
 	initStore(t)
-	focus := addEpic(t, "focus epic", "--repo", "o/r")
-	other := addEpic(t, "other epic", "--repo", "o/r")
-	mustRun(t, "epic", "activate", focus)
+	focus := addEpic(t, "focus epic")
+	other := addEpic(t, "other epic")
+	mustRun(t, "epic", "move", focus, "active")
 	in := addTask(t, "in focus", "-e", focus, "--lane", "ready")
 	out1 := addTask(t, "elsewhere one", "-e", other, "--lane", "ready")
 	out2 := addTask(t, "elsewhere two", "-e", other, "--lane", "ready")
@@ -64,7 +64,7 @@ func TestCLINextDisclosesActionableHiddenByFocus(t *testing.T) {
 // must be opened to reach it.
 func TestCLINextNoActiveEpicCountsHiddenWork(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "closed for now", "--repo", "o/r")
+	box := addEpic(t, "closed for now")
 	addTask(t, "waiting in the epic", "-e", box, "--lane", "ready")
 
 	_, stderr, code := runSplit(t, "next")
@@ -82,7 +82,7 @@ func TestCLINextNoActiveEpicCountsHiddenWork(t *testing.T) {
 // filed nowhere. The note says where the hidden tasks are filed.
 func TestCLINextNoActiveEpicSaysWhereTheHiddenAreFiled(t *testing.T) {
 	initStore(t)
-	epic := addEpic(t, "not open yet", "--repo", "o/r")
+	epic := addEpic(t, "not open yet")
 	note := func() string {
 		t.Helper()
 		_, stderr, code := runSplit(t, "next")
@@ -168,8 +168,8 @@ func TestCLINextEmptySaysWhatWaitsOutsideItsLanes(t *testing.T) {
 // once the epic opens, its members outside the lanes are what the note counts.
 func TestCLINextLaneNoteFollowsTheEpicScope(t *testing.T) {
 	initStore(t)
-	epic := addEpic(t, "the plan", "--repo", "o/r")
-	other := addEpic(t, "another plan", "--repo", "o/r")
+	epic := addEpic(t, "the plan")
+	other := addEpic(t, "another plan")
 	addTask(t, "member in backlog", "-e", epic, "--lane", "backlog")
 	addTask(t, "elsewhere in backlog", "-e", other, "--lane", "backlog")
 
@@ -177,7 +177,7 @@ func TestCLINextLaneNoteFollowsTheEpicScope(t *testing.T) {
 	if !strings.Contains(stderr, "deliberately empty (nothing actionable hidden)") || strings.Contains(stderr, "next reads only the lanes") {
 		t.Errorf("no active epic: the scope's note alone:\n%s", stderr)
 	}
-	mustRun(t, "epic", "activate", epic)
+	mustRun(t, "epic", "move", epic, "active")
 	_, stderr, _ = runSplit(t, "next")
 	if !strings.Contains(stderr, "1 task(s) with every dep done wait outside them (backlog 1)") {
 		t.Errorf("the focus's member is counted, the other epic's is not:\n%s", stderr)

@@ -2,7 +2,7 @@ package cli
 
 import (
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v11/internal/app"
@@ -17,38 +17,50 @@ import (
 func newEpicCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "epic",
-		Short: "Manage epics: add, ls, show, search, set, activate, deactivate, done, reopen, rm",
-		Long: "An epic is a body of work: a first-class entity with a goal, free-form\n" +
-			"meta, and member tasks. At most ONE epic may be active per repo, and\n" +
-			"`furrow next` scopes to it — that is what keeps a session from picking the\n" +
-			"cheapest task on the whole board every time.\n\n" +
-			"An epic reference, as an argument here or in a flag of any command (-e,\n" +
-			"--follows, --activate, …), is an epic's id, else a unique id prefix, else a\n" +
-			"unique title substring, in any letter case. A task's id is never one, also\n" +
-			"when a title quotes it: a ref of that shape ([ids].prefix) is not matched\n" +
-			"against the titles. What names no epic, or several, is exit 2 with\n" +
-			"candidates (epic-not-found, epic-ambiguous).\n\n" +
-			"furrow never opens an epic on its own: `epic done` clears the active flag\n" +
-			"and activates nothing unless --activate names an epic, and\n" +
-			"`furrow lint` warns (epic-no-active) until one is activated. It does\n" +
-			"PROPOSE — `epic done` names the successor the epic DECLARED\n" +
-			"(`epic set --successor`, the plan written ahead), and for what no\n" +
-			"declaration covers, done/deactivate name the previous active epic in the\n" +
-			"same repo (computed from each epic's `activated`, the instant it was last\n" +
-			"activated; `unknown` when no epic there has one) — but activating it\n" +
-			"stays your call.",
-		// `furrow epic` alone prints help; an unknown subcommand is exit 2 with
-		// the known names in candidates, the root's and `config`'s contract.
+		Short: "Manage epics: add, ls, show, search, set, move, done, rm",
+		Long: "An epic is a body of work: a goal, and the tasks filed under it.\n\n" +
+			"  furrow epic ls                                # this repo's open epics\n" +
+			"  furrow epic add \"make curry\"\n" +
+			"  furrow add \"buy onions\" -e e-k3m9p            # a task of the epic\n" +
+			"  furrow epic move e-k3m9p active               # open it for work\n" +
+			"  furrow epic done e-k3m9p --activate e-a1b2c   # close it and open another\n\n" +
+			"Name an epic, here and in a flag of any command (-e, --follows), by its id, a\n" +
+			"unique start of the id or a unique part of the title, in any letter case. A name\n" +
+			"that fits none or several is exit 2 with candidates (epic-not-found,\n" +
+			"epic-ambiguous). A task's id fits none.\n\n" +
+			"Lanes: the state of an epic is its lane. The names are the board's own (`furrow\n" +
+			"board` lists them), and furrow goes by the role of each. The examples use the\n" +
+			"recommended names.\n\n" +
+			"  active    the epics being worked on: `furrow next` keeps to their tasks\n" +
+			"  standing  the permanent ones, which nothing reports as finished or stuck\n" +
+			"  closed    the ones that are over: achieved, dropped\n" +
+			"  no role   open, and nothing more: a new epic (someday), a parked one\n\n" +
+			"Repos: an epic has the repos of its tasks, computed on every read. With no task\n" +
+			"it has none: a list kept to a repo leaves it out, and --all-repos has it.\n\n" +
+			"  repos       those of all its tasks: where it belongs. -r and the repo scope\n" +
+			"              go by these.\n" +
+			"  slot_repos  those of its tasks that are not done, shelved or dropped\n" +
+			"              ([epic].ignore_task_lanes, dropped_task_lanes): where it is at\n" +
+			"              work. `furrow next` and a plain `furrow add` go by these.\n\n" +
+			"The limit: an active epic holds a slot in each of its slot_repos, and a repo has\n" +
+			"[epic].max_active_per_repo slots (0 = no limit). A move into the active lane\n" +
+			"that needs one more is refused (epic-active-clash). A write to a task never is:\n" +
+			"past the limit it prints a note.\n\n" +
+			"furrow opens no epic on its own. `furrow epic done` proposes the next one: the\n" +
+			"successor that the epic declared (`furrow epic set --successor`), or else the\n" +
+			"epic that was active there before.",
+		// `furrow epic` alone prints help; an unknown subcommand is exit 2 naming
+		// the known ones, the root's and `config`'s contract.
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
 				return cmd.Help()
 			}
-			return unknownSubcommandErr(cmd, args[0])
+			return unknownSubcommandErr(cmd, args)
 		},
 	}
 	cmd.AddCommand(newEpicAddCmd(), newEpicLsCmd(), newEpicShowCmd(), newEpicSearchCmd(), newEpicSetCmd(),
-		newEpicActivateCmd(), newEpicDeactivateCmd(), newEpicDoneCmd(), newEpicReopenCmd(), newEpicRmCmd())
+		newEpicMoveCmd(), newEpicDoneCmd(), newEpicRmCmd())
 	return cmd
 }
 
@@ -57,46 +69,33 @@ func newEpicAddCmd() *cobra.Command {
 		goal   string
 		meta   []string
 		labels []string
-		repos  []string
 		body   bodyFlags
 		anchor string
+		lane   string
 	)
 	cmd := &cobra.Command{
 		Use:   "add <title>",
-		Short: "Create an epic (never active — open it with `epic activate`)",
-		Long: "Create an epic. It is never active on creation: opening one is a separate,\n" +
-			"deliberate act, so `epic add` can never silently change what `next` hands\n" +
-			"out.\n\n" +
-			"--goal is the closing condition in one line, and is OPTIONAL: an epic whose\n" +
-			"title already says it (\"make curry\") gains nothing from restating it, so\n" +
-			"furrow neither requires a goal nor lints its absence.\n\n" +
-			"--meta k=v is free-form: furrow stores it, round-trips it, and never\n" +
-			"interprets or indexes it. Read it back with `epic show --json | jq`.\n\n" +
-			"--anchor YYYY-MM-DD is the epic's own calendar day — the event, the\n" +
-			"release, the deadline its members' dates count back from. Tasks whose\n" +
-			"due follows it are marked with `set --follows <this epic>`; when the day\n" +
-			"moves (`epic set --anchor <new day>`) every follower's due moves with\n" +
-			"it. See `furrow epic set --help`.\n\n" +
-			"`epic add` only CREATES an epic. A task joins one with `furrow set <task>\n" +
-			"-e <epic>` (or `add -e` at creation); an `epic add <epic> <task>` is exit 2\n" +
-			"naming that call in candidates when both resolve on the board.",
+		Short: "Create an epic (never active — open it with `epic move`)",
+		Long: "Create an epic. It is not active: `furrow epic move` opens it for work.\n\n" +
+			"  furrow epic add \"make curry\"\n" +
+			"  furrow epic add \"make curry\" --goal \"it is on the table\" --lane shortlist\n" +
+			"  furrow epic add \"the show\" --anchor 2026-11-21 --body - < plan.md\n\n" +
+			"It starts in the lane that new epics enter, or in the one --lane names. The\n" +
+			"active lane and a closed one take it only by a move.\n\n" +
+			"It has no repo until it has a task, and a list kept to a repo leaves it out. A\n" +
+			"task joins it with `furrow add \"<title>\" -e <epic>` or `furrow set <task> -e\n" +
+			"<epic>`.\n\n" +
+			"--goal is the condition that closes the epic. Leave it out when the title says\n" +
+			"as much. --anchor is the epic's own day, such as an event or a deadline, which\n" +
+			"the dates of its tasks can follow (`furrow epic set --help`).",
 		Args: epicAddArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := emptyFlagErr(cmd, "", "repo", "label", "meta"); err != nil {
-				return err
-			}
 			a, lock, err := openAppLockLater()
 			if err != nil {
 				return err
 			}
 			m, err := parseMetaPairs(meta)
 			if err != nil {
-				return err
-			}
-			if err := emptyFlagRemedyErr(cmd, "",
-				flagRemedy{"anchor", "pass a calendar day (2026-11-21), or drop the flag to create the epic without one"},
-				flagRemedy{"goal", "pass the closing condition, or drop the flag to create the epic without one"},
-			); err != nil {
 				return err
 			}
 			bodyText, err := body.text(cmd, true)
@@ -107,13 +106,17 @@ func newEpicAddCmd() *cobra.Command {
 				return err
 			}
 			e, err := a.EpicAdd(args[0], app.EpicAddOpts{
-				Goal: goal, Meta: m, Labels: labels, Repos: repos, Body: bodyText, Anchor: anchor,
+				Goal: goal, Meta: m, Labels: labels, Body: bodyText, Anchor: anchor, Lane: lane,
 			})
 			if err != nil {
 				return err
 			}
+			// A bare `epic ls` in this checkout would leave the new epic out.
+			if a.AutoFilter && a.DefaultRepo != "" {
+				stderrNote(fmt.Sprintf("no list narrowed to a repo shows %s until it has a task: file its first with `furrow add \"<title>\" -e %s`; `furrow epic ls --all-repos` lists it now", e.ID, e.ID))
+			}
 			if jsonMode() {
-				emitObject(e)
+				emitObject(newEpicRow(*e))
 				return nil
 			}
 			fmt.Fprintf(out, "%s  %s\n", e.ID, e.Title)
@@ -121,11 +124,11 @@ func newEpicAddCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&goal, "goal", "", "the closing condition, in one line (optional)")
-	cmd.Flags().StringArrayVar(&meta, "meta", nil, "free-form key=value furrow never interprets (repeatable)")
+	cmd.Flags().StringArrayVar(&meta, "meta", nil, metaFlagUsage)
 	cmd.Flags().StringSliceVarP(&labels, "label", "l", nil, "label (repeatable; comma-separated)")
-	cmd.Flags().StringSliceVarP(&repos, "repo", "r", nil, "repo this epic spans (owner/repo, or a unique short name; repeatable; comma-separated)")
 	body.register(cmd, "initial body markdown itself, never a path ('-' reads stdin; default: a heading from the title)")
-	cmd.Flags().StringVar(&anchor, "anchor", "", "the epic's calendar day (YYYY-MM-DD) that its followers' dues are derived from")
+	cmd.Flags().StringVar(&anchor, "anchor", "", "the epic's own day (YYYY-MM-DD)")
+	cmd.Flags().StringVar(&lane, "lane", "", "the lane it starts in, not the active lane or a closed one (default: the lane new epics enter)")
 	hintDashText(cmd, 0, "a title starting with '-' needs a `--` separator: furrow epic add -- \"<title>\"")
 	return cmd
 }
@@ -174,6 +177,19 @@ func epicAddRedirect(args []string) (task, epic string, ok bool) {
 	return tasks[0], epics[0], true
 }
 
+// hintEpicsOutsideScope counts on stderr the epics the repo scope hid from read.
+// An epic none of whose tasks names a repo is in no repo's list, so it is counted
+// apart from the ones in another's.
+// line is the read that lists them, the running one with its scope lifted.
+func hintEpicsOutsideScope(line, repo string, outside, noRepo int) {
+	if outside > 0 {
+		fmt.Fprintf(errOut, "note: %d epic(s) outside %s hidden — %s\n", outside, repo, line)
+	}
+	if noRepo > 0 {
+		fmt.Fprintf(errOut, "note: %d epic(s) with no repo hidden, none of their tasks naming one — %s\n", noRepo, line)
+	}
+}
+
 func newEpicLsCmd() *cobra.Command {
 	var (
 		all bool
@@ -181,15 +197,20 @@ func newEpicLsCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "ls",
-		Short: "List epics (open only by default), active first",
-		Long: "List the epics: the active one first, then pinned open, then open by id,\n" +
-			"then closed (with --all; without it stderr counts the closed epics the\n" +
-			"default hid). The board's repo scope applies exactly as on the\n" +
-			"task reads: inside a scoped checkout a bare `epic ls` lists this repo's\n" +
-			"epics (the population `furrow brief`'s epic header draws from), an explicit\n" +
-			"-r overrides it, and --all-repos reads the whole board — with a stderr note\n" +
-			"whenever the scope hid epics. -l is the task reads' tag filter (comma = OR,\n" +
-			"repeatable unions).",
+		Short: "List epics (open only by default), in the board's epic lane order",
+		Long: "List the epics, the open ones by default, lane by lane.\n\n" +
+			"  furrow epic ls                           # this repo's open epics\n" +
+			"  furrow epic ls --all-repos --json\n" +
+			"  furrow epic ls --lane active\n" +
+			"  furrow epic ls --lane achieved,dropped   # closed lanes, without --all\n\n" +
+			readScope + "\n" +
+			"An epic is in a repo when one of its tasks is, done or not. So an epic with no\n" +
+			"task is in none; --all-repos lists it. Stderr counts the epics that the scope\n" +
+			"or the open-only default hid.\n\n" +
+			readRows("epic ls") + "\n\n" +
+			"An epic's [lane] follows its title, and ▶ marks the active ones. The order is\n" +
+			"[epic.lanes].order, then the id. A --lane that the board does not have is exit 2\n" +
+			"(unknown-lane), with the board's lanes in candidates.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
@@ -205,27 +226,19 @@ func newEpicLsCmd() *cobra.Command {
 			if repo == "" {
 				repo = scope
 			}
-			o := app.EpicQueryOpts{All: all, Label: joinOrFilter(f.label), Repo: repo}
-			// One uncapped read, closed epics included: without --all the open
-			// ones are listed and the closed ones only counted (the closed
-			// epics sort last, so dropping them keeps the order). -n is a
-			// slice of it, so the cap note needs no second query.
+			o := app.EpicQueryOpts{All: all, Lane: joinOrFilter(f.lane), Label: joinOrFilter(f.label), Repo: repo}
+			// One uncapped read, closed epics included: the ones the open-only
+			// default hides are dropped here and counted. -n is a slice of it,
+			// so the cap note needs no second query.
 			every := o
 			every.All = true
 			matched, err := a.EpicList(every)
 			if err != nil {
 				return err
 			}
-			closed := 0
-			if !all {
-				open := matched[:0:0]
-				for _, it := range matched {
-					if it.Epic.IsOpen() {
-						open = append(open, it)
-					}
-				}
-				closed, matched = len(matched)-len(open), open
-			}
+			lanes, found := a.EpicLanes(), len(matched)
+			matched = slices.DeleteFunc(matched, func(it app.EpicItem) bool { return o.Hides(&it.Epic, lanes) })
+			closed := found - len(matched)
 			items := matched
 			if f.limit > 0 && len(items) > f.limit {
 				items = items[:f.limit]
@@ -235,59 +248,66 @@ func newEpicLsCmd() *cobra.Command {
 			if repo != "" {
 				u := o
 				u.Repo = ""
-				if board, err := a.EpicList(u); err == nil && len(board) > len(matched) {
-					fmt.Fprintf(errOut, "note: %d epic(s) outside %s hidden — furrow epic ls --all-repos\n", len(board)-len(matched), repo)
+				if board, err := a.EpicList(u); err == nil {
+					noRepo := 0
+					for i := range board {
+						if len(board[i].Repos.Member) == 0 {
+							noRepo++
+						}
+					}
+					hintEpicsOutsideScope(sameFilters(cmd, "epic ls", "lane", "label", "all")+" --"+allReposFlag, repo, len(board)-len(matched)-noRepo, noRepo)
 				}
 			}
 			// And what the open-only default hid, as `ls` does (t-vzd3): the
-			// closed epics --all adds to this read.
+			// closed epics --all adds to this read. Both notes keep the read's
+			// other filters: a bare `epic ls --all` put the repo scope back, so
+			// from --all-repos the two sent the reader to and fro.
 			if closed > 0 {
-				fmt.Fprintf(errOut, "note: %d closed epic(s) hidden — furrow epic ls --all\n", closed)
+				fmt.Fprintf(errOut, "note: %d closed epic(s) hidden — %s --all\n", closed, sameFilters(cmd, "epic ls", "lane", "label", "repo", allReposFlag))
 			}
 			hintCapped(len(items), f.limit, "", func() (int, error) { return len(matched), nil })
 			return emitEpicList(a, items)
 		},
 	}
 	cmd.Flags().BoolVar(&all, "all", false, "include closed epics")
-	addFilterFlags(cmd, &f, want("label"), want("repo"), want("limit"))
+	addFilterFlags(cmd, &f,
+		// A closed lane named here is listed without --all, which the canonical
+		// line (its example names task lanes) does not say.
+		wantUsage("lane", usageEpicLane),
+		want("label"), want("repo"), want("limit"))
 	return cmd
 }
 
 func newEpicShowCmd() *cobra.Command {
-	var noBody bool
+	var read bodyRead
 	cmd := &cobra.Command{
 		Use:   "show <epic>",
-		Short: "Show one epic: goal, meta, progress, member tasks by dep stage, and its body",
-		Long: "Show one epic: goal, meta, progress, member tasks by dep stage, and its body.\n\n" +
-			"--no-body omits the body (`body` under --json) — the lean metadata read,\n" +
-			"the same switch `furrow show <epic-id> --no-body` honors.\n\n" +
-			"The members are listed by dep STAGE: `stage 0` holds the members with no\n" +
-			"unfinished dep (what can start now), `stage N` the ones whose latest\n" +
-			"unfinished dep is in stage N-1. A stage is counted from the deps alone,\n" +
-			"never from the lane: a backlog member with no unfinished dep is in stage 0,\n" +
-			"and the row's glyph still says whether it is actionable (`furrow ls --help`\n" +
-			"has the glyphs). Done and parked members have no stage. They come after\n" +
-			"the stages, the parked ones under their lane and the done ones last.\n\n" +
-			"An unfinished dep the stages do not show counts as ONE stage, however long\n" +
-			"its own chain is, and the row names it: a task outside the epic (`← waits\n" +
-			"on <id> (outside this epic)`), a parked member (`<id> (<lane>)`) or an id\n" +
-			"the board does not hold (`<id> (missing)`). So the list can begin at\n" +
-			"stage 1: nothing in the epic can start yet.\n\n" +
-			"Under --json `tasks` keeps the canonical order and each row carries `stage`\n" +
-			"(an integer; null for a done or parked member). When the deps among the\n" +
-			"staged members form a cycle there are no stages: the rows are listed flat,\n" +
-			"`stage` is null on every row, and a note on stderr (under --json too) says\n" +
-			"so; `furrow lint --code dep-cycle` names the cycle.\n\n" +
-			"The epic's own dep edges are read both ways: `deps:` lists the epics this\n" +
-			"epic waits on and `blocks:` the epics that wait on it, each with its state\n" +
-			"(`open`, `closed`, or `missing` for a dep the board does not hold); a line\n" +
-			"is absent when it would be empty. Under --json `deps` and `blocks` are\n" +
-			"always arrays of epic ids, and `deps_resolved` carries each dep as\n" +
-			"`{id, title, state}`. `furrow epic set --add-dep/--rm-dep` writes them.\n\n" +
-			"An epic with no non-terminal member left and a parked member whose due is\n" +
-			"still ahead is WAITING: it prints `⏳ waiting until <due> (<task>)` for the\n" +
-			"earliest such due (`waiting: {until, task}` in --json), and it is not\n" +
-			"stuck while it waits (`furrow revisit --help` has the stuck rule).",
+		Short: "Show one epic: goal, meta, progress, tasks by dep stage, and body",
+		Long: "Show one epic: its goal, progress, repos, deps, member tasks and body.\n\n" +
+			"  furrow epic show e-k3m9p\n" +
+			"  furrow epic show e-k3m9p --no-body            # the metadata alone\n" +
+			"  furrow epic show e-k3m9p --outline            # the headings of a long body\n" +
+			"  furrow epic show e-k3m9p --section Findings   # only that section\n" +
+			"  furrow epic show e-k3m9p --json | jq '.tasks[] | select(.stage == 0) | .id'\n\n" +
+			"--json is one object, the epic's `epic ls` row and more: `furrow schema epic\n" +
+			"show` has the keys. `furrow show --help` says how --section finds a heading.\n\n" +
+			"`progress:` is done/members, without the members in [epic].dropped_task_lanes.\n" +
+			"`furrow epic --help` tells `repos:` from `slot repos:`. `deps:` lists the epics\n" +
+			"that this one waits on, and `blocks:` the ones that wait on it.\n\n" +
+			"The members are listed by stage. Those in `stage 0` wait on no unfinished dep,\n" +
+			"those in `stage N` on one in stage N-1. The lane does not count, and the glyph\n" +
+			"says what is actionable (`furrow ls --help`). Parked and done members come last,\n" +
+			"with no stage (`stage` is null in --json).\n\n" +
+			"A dep that is in no stage is named on the row, `← waits on <id> (outside this\n" +
+			"epic)`, and counts as one stage. So a list that begins at stage 1 has nothing\n" +
+			"that can start.\n\n" +
+			"`⏳ waiting until <date> (<task>)`: nothing left in the epic can start before\n" +
+			"then, and the epic is not stuck. Every member left is parked, has a start date\n" +
+			"ahead, or waits on such a task. The date is the earliest start ahead, or due of\n" +
+			"a parked member. To hold an epic until a day, give its first task the start date\n" +
+			"and make the others wait on it. A date does not count in a lane that ignores it\n" +
+			"([start].ignore_lanes, [due].ignore_lanes).\n\n" +
+			"`successor:` is what the close will propose (`furrow epic done --help`).",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
@@ -298,17 +318,18 @@ func newEpicShowCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return emitEpicDetail(a, d, noBody)
+			return emitEpicDetail(a, d, read)
 		},
 	}
-	cmd.Flags().BoolVar(&noBody, "no-body", false, "omit the body (the body key under --json)")
+	addBodyReadFlags(cmd, &read)
 	return cmd
 }
 
 // newEpicSearchCmd is `search` for epics, a command of its own rather than
 // rows mixed into `search`: tasks and epics are different entities (revisit
-// --epics' rule), search's --lane, -q and --archived mean nothing for an epic, and
-// its -e filters an epic's members, not the epics this read returns.
+// --epics' rule), search's -q and --archived mean nothing for an epic, its
+// --lane names task lanes, and its -e filters an epic's members, not the epics
+// this read returns.
 func newEpicSearchCmd() *cobra.Command {
 	var (
 		f          filterFlags
@@ -318,43 +339,19 @@ func newEpicSearchCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "search <term>",
 		Short: "Full-text search over every epic's title, goal, meta and body",
-		Long: "Search every epic's text — its title, its goal, each meta entry as one\n" +
-			"key=value line (in key order), then its Markdown body — for a\n" +
-			"case-insensitive substring, in `epic ls --all` order. Closed epics are\n" +
-			"read too: an epic is never archived. Tasks are searched by `furrow\n" +
-			"search`. Each hit reports the first field that matched (title, goal, meta\n" +
-			"or body) and a one-line snippet: a title, goal or meta line whole, a body\n" +
-			"as an excerpt with the term in context; --json/--ndjson emit the\n" +
-			"`epic ls --json` row plus matched_field and snippet. Without\n" +
-			"--all-matches, a title, goal or meta hit never reads the body. Several\n" +
-			"words are one literal phrase. An empty result is healthy (exit 0), not a\n" +
-			"miss.\n\n" +
-			"--all-matches lists each hit's matches, as on `furrow search`: the title,\n" +
-			"the goal and each meta line that holds the term, then each body line a\n" +
-			"match starts on, under the Markdown heading path in force there. A match\n" +
-			"on the body's own title heading is left out when the heading reads\n" +
-			"`# <title>` and the title holds the term (`furrow search --help` has the\n" +
-			"rule). --json/--ndjson add the matches array. -n still counts epics.\n\n" +
-			"--regex reads the term as an RE2 pattern over the same fields, as on\n" +
-			"`furrow search`: case-insensitive unless the pattern clears it with (?-i),\n" +
-			"`.` stops at a newline, and a pattern that matches the empty string is\n" +
-			"exit 2, as an empty term is. `|` is an OR: `handover|hand-off` finds both\n" +
-			"spellings in one read.\n\n" +
-			"Labels and repos are not searched: -l and -r filter on them, and the\n" +
-			"board's repo scope applies as on `epic ls` — a bare `epic search` reads\n" +
-			"this repo's epics, --all-repos reads the whole board, and a stderr note\n" +
-			"counts the hits the scope hid. -e reads only the epic it names, resolved as\n" +
-			"`epic show` resolves one; repeat it to read several.\n\n" +
-			"A second note counts the tasks that also hold the term, over the whole\n" +
-			"hot board under -l alone (`furrow search ... --all-repos`). -e, which names\n" +
-			"the epics the reader asks about, leaves it out. Neither `search` nor `epic\n" +
-			"search` reads an asset (a file `furrow attach` copied into\n" +
-			".furrow/bodies/assets/), even a text file, and no note counts one.",
-		Example: "  furrow epic search handover\n" +
-			"  furrow epic search --regex 'handover|hand-off' --all-repos   # both spellings, whole board\n" +
-			"  furrow epic search origin= --json                             # a meta key, as key=value\n" +
-			"  furrow epic search handover --all-matches                     # each hit's matches, under their headings\n" +
-			"  furrow epic search sync -e e-k3m9p                            # only that epic",
+		Long: "Search the text of every epic: its title, goal, meta and body.\n\n" +
+			"  furrow epic search handover\n" +
+			"  furrow epic search \"make curry\" --all-repos          # one phrase, every repo\n" +
+			"  furrow epic search origin= --json                    # a meta key: key=value\n" +
+			"  furrow epic search sync --lane active\n" +
+			"  furrow epic search sync -e e-k3m9p --all-matches     # every match in one epic\n\n" +
+			readScope + "\n\n" +
+			readRows("epic search") + "\n\n" +
+			"The term is a substring in any letter case, and closed epics are searched too. A\n" +
+			"hit shows its first match: `matched_field` and `snippet`. `furrow search --help`\n" +
+			"has --all-matches and --regex.\n\n" +
+			"Stderr counts the hits in other repos, and the tasks that hold the term, which\n" +
+			"`furrow search` lists. Under --lane or -e it does not count the tasks.",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
@@ -370,16 +367,17 @@ func newEpicSearchCmd() *cobra.Command {
 			if repo == "" {
 				repo = scope
 			}
-			o := app.EpicSearchOpts{Label: joinOrFilter(f.label), Repo: repo, Epics: f.epics, AllMatches: allMatches}
+			term := strings.Join(args, " ")
+			o := app.EpicSearchOpts{Lane: joinOrFilter(f.lane), Label: joinOrFilter(f.label), Repo: repo, Epics: f.epics, AllMatches: allMatches}
 			// One run answers the read and every note's count, so they load
 			// each store once and read each body once (t-rc81). Resolving -r
 			// before the run is a load of its own.
-			run, err := a.NewSearchRun(strings.Join(args, " "), regex)
+			run, err := a.NewSearchRun(term, regex)
 			if err != nil {
 				return err
 			}
 			var tasks *count
-			if len(f.epics) == 0 { // -e names the epics the reader asks about
+			if len(f.epics) == 0 && len(f.lane) == 0 { // they name the epics the reader asks about
 				tasks = startEpicSearchTasks(run, o.Label)
 				defer tasks.wait()
 			}
@@ -387,7 +385,7 @@ func newEpicSearchCmd() *cobra.Command {
 			// second search.
 			matched, err := run.Epics(o)
 			if err != nil {
-				return err
+				return severalEpicsMiss(a, f.epics, err)
 			}
 			hits := matched
 			if f.limit > 0 && len(hits) > f.limit {
@@ -395,24 +393,50 @@ func newEpicSearchCmd() *cobra.Command {
 			}
 			// epic ls's scope note, counting hidden hits.
 			if repo != "" {
-				u := o
-				u.Repo, u.AllMatches = "", false
-				if board, err := run.CountEpics(u); err == nil && board > len(matched) {
-					fmt.Fprintf(errOut, "note: %d epic(s) outside %s hidden — furrow epic search ... --all-repos\n", board-len(matched), repo)
+				if outside, noRepo, err := run.CountHiddenEpics(o); err == nil {
+					line := sameFilters(cmd, "epic search", "lane", "label", "epic", "regex") + " --" + allReposFlag
+					hintEpicsOutsideScope(searchLine(line, term), repo, outside, noRepo)
 				}
 			}
 			hintCapped(len(hits), f.limit, "", func() (int, error) { return len(matched), nil })
 			if tasks != nil {
-				hintEpicSearchTasks(tasks)
+				hintEpicSearchTasks(cmd, term, tasks)
 			}
 			return emitEpicSearch(hits, allMatches)
 		},
 	}
-	addFilterFlags(cmd, &f, want("label"), want("repo"), want("limit"), want("epics"))
+	addFilterFlags(cmd, &f,
+		wantUsage("lane", usageEpicLane), // an epic lane, as on epic ls
+		want("label"), want("repo"), want("limit"), want("epics"))
 	cmd.Flags().BoolVar(&regex, "regex", false, usageRegex)
 	cmd.Flags().BoolVar(&allMatches, "all-matches", false, usageAllMatches)
 	hintDashText(cmd, 0, "a term starting with '-' needs a `--` separator: furrow epic search -- \"<term>\"")
 	return cmd
+}
+
+// severalEpicsMiss is severalMiss for epic search's -e, which repeats: err, the
+// miss of one of refs, says so when that ref is a comma list.
+func severalEpicsMiss(a *app.App, refs []string, err error) error {
+	miss := core.AsError(err)
+	if miss == nil || miss.Kind != core.KindEpicNotFound {
+		return err
+	}
+	for _, ref := range refs {
+		vals := splitCSV([]string{ref})
+		if len(vals) < 2 {
+			continue
+		}
+		if _, rerr := a.ResolveEpic(ref); rerr == nil || rerr.Error() != err.Error() {
+			continue // a title that holds a comma, or another ref's miss
+		}
+		worded := *miss
+		worded.Msg += " — repeat -e to read several:"
+		for _, v := range vals {
+			worded.Msg += " -e " + core.ShellQuote(v)
+		}
+		return &worded
+	}
+	return err
 }
 
 func newEpicSetCmd() *cobra.Command {
@@ -432,126 +456,53 @@ func newEpicSetCmd() *cobra.Command {
 		rmMeta    []string
 		addLabels []string
 		rmLabels  []string
-		addRepos  []string
-		rmRepos   []string
 		addDeps   []string
 		rmDeps    []string
-		standing  bool
-		pinned    bool
 	)
 	cmd := &cobra.Command{
 		Use:   "set <epic>",
-		Short: "Edit an epic's title, goal, meta, labels, repos, deps, anchor day, successor, or its standing/pinned declarations",
-		Long: "Edit an epic's metadata.\n\n" +
-			"--title renames the epic, and the body's leading `# ` heading follows\n" +
-			"while it still reads the old title (the line `epic add` seeds). Any other\n" +
-			"heading is left alone — hand-written, or a title an older rename left\n" +
-			"behind; furrow cannot tell them apart, so fix a stale one in the body\n" +
-			"(`furrow edit <epic>`) — as is a body with no leading heading. A task's\n" +
-			"`set --title` differs: it rewrites the heading whatever it says.\n\n" +
-			"--goal sets the closing condition and --clear-goal removes it; an empty\n" +
-			"--goal '' is exit 2, never a clear.\n\n" +
-			"--add-dep <epic> makes the epic wait on another: \"open this epic after that\n" +
-			"one closes\". --rm-dep drops the edge. Both repeat, the write is\n" +
-			"all-or-nothing, and each argument resolves like any epic reference\n" +
-			"(`furrow epic --help` says in what order; --rm-dep also takes\n" +
-			"a dangling edge's literal id). An added dep must not be the epic itself,\n" +
-			"close a cycle, or be the epic declared to open after this one; one already\n" +
-			"held, and a removed one not held, are no-ops. The edge is INFORMATION, not\n" +
-			"enforcement — deliberately weaker than a task dep: `epic activate` warns\n" +
-			"about a still-open dep and proceeds, a dep on a closed epic is simply\n" +
-			"satisfied, and `furrow brief`/`sync` raise epic-dep-done when every epic\n" +
-			"this one waited on is closed — its turn to open. Parallel branches need\n" +
-			"no feature: two epics sharing a dep are two branches. Task deps are never\n" +
-			"checked against it: a task edge may run either way across epics (an epic's\n" +
-			"dep says when the epic opens, not what its members may wait on), and\n" +
-			"`furrow lint` has no finding for the crossing. `furrow epic show` reads\n" +
-			"the edges both ways (`deps` and `blocks`); lint backstops the graph:\n" +
-			"epic-dep-cycle and epic-dep-missing (errors), epic-dep-open (warn: an\n" +
-			"active epic still waiting on an open dep).\n\n" +
-			"--anchor YYYY-MM-DD sets or MOVES the epic's calendar day — the one date\n" +
-			"its derived dates count back from (an event, a release, a deadline).\n" +
-			"Tasks whose due follows it carry `follows: <this epic>` (`furrow set\n" +
-			"--follows <epic>`; `-q follows:<epic>` lists them, `-q has:due no:follows`\n" +
-			"the dates the other side or the calendar fixed). A FIRST set moves\n" +
-			"nothing: the dues the followers already carry are their distances from\n" +
-			"the day being declared. A later set that changes the day is the\n" +
-			"reschedule: every open follower's due shifts by the calendar-day delta\n" +
-			"(--due-shift's rule, so a 13:20 stays 13:20 across a DST boundary), a\n" +
-			"done follower keeps its due (history) and is listed as kept, and the\n" +
-			"write is all-or-nothing — a follower with no due or with a repeat rule\n" +
-			"refuses the whole move, every such id in details.undated /\n" +
-			"details.repeating (lint names them first: anchor-undated,\n" +
-			"anchor-on-repeat). A move PREVIEWS until --yes, one row per follower\n" +
-			"with its due before and after ({dry_run: true, anchor_move: {epic, from,\n" +
-			"to, days, moves, kept}} in JSON); with --yes, or when no due moves, the\n" +
-			"write lands and the envelope carries the same object under `anchor_move`.\n" +
-			"The same day again is a no-op. --clear-anchor drops the day; followers keep\n" +
-			"their pointer, are named in the envelope's anchor_move.followers and warned by lint\n" +
-			"(anchor-unset) until they are re-pointed or cleared (`furrow set -q\n" +
-			"'follows:<epic>' --all-repos --clear-follows --yes`). The derivation itself is\n" +
-			"never stored: a due stays one absolute instant, and `show` prints a\n" +
-			"follower's D-N against the epic's day.\n\n" +
-			"--successor <epic> declares the epic to open AFTER this one closes — the\n" +
-			"plan written ahead, where --add-dep is the wait: a dep sits on the epic\n" +
-			"that waits (B opens after A closes is B's edge, and B may hold many), a\n" +
-			"successor sits on the epic that closes (after A, open B is A's\n" +
-			"declaration, one per epic), and a chain A→B→C is a queue. It is stored as\n" +
-			"the id (`successor` in the shard and in --json) and resolved like every\n" +
-			"epic reference. Nothing is opened by it: `epic done` PROPOSES the\n" +
-			"declared epic, walking past one that already closed along its own chain,\n" +
-			"and says why when it cannot simply be activated (already active, its\n" +
-			"slot held, no repo); `furrow brief` names it while nothing is active,\n" +
-			"and `epic show` gives the same answer ahead of the close — all three\n" +
-			"as one object, `successor_resolved` (`furrow epic done --help`).\n" +
-			"Refused (exit 2): the epic itself, a closed target (`epic reopen` it or\n" +
-			"name another), a loop through the chain, a target this epic already waits\n" +
-			"on (and --add-dep refuses the reverse: waiting on the declared successor),\n" +
-			"and a declaration on a standing epic — or --standing on an epic that holds\n" +
-			"one — since an epic that never closes has no \"after\". Allowed on purpose:\n" +
-			"an active target (resolved at the\n" +
-			"close), several epics declaring the same successor (the first to close\n" +
-			"proposes it; a real join is B's --add-dep A1 --add-dep A2), and a standing target\n" +
-			"(a mandate epic can be what opens next). --clear-successor drops the plan.\n" +
-			"--splice with --successor puts the named epic INTO the chain: when this\n" +
-			"epic already declares a successor S, the same write declares S on the\n" +
-			"named epic, so A→S becomes A→B→S and S is never left undeclared (the\n" +
-			"second epic rides the envelope as `spliced`: {before, after, changed}).\n" +
-			"An epic that declares nothing takes --splice as a plain --successor. It\n" +
-			"refuses (exit 2) a named epic that already declares another successor —\n" +
-			"replacing a plan is that epic's own --successor — and whatever a plain\n" +
-			"declaration of S on the named epic would refuse.\n" +
-			"`furrow lint` backstops what a merge lands on an OPEN declarer:\n" +
-			"epic-successor-missing and epic-successor-dep (errors),\n" +
-			"epic-successor-closed and epic-successor-standing (warns); a closed\n" +
-			"declarer keeps the pointer as history. `epic rm` counts a declaration as\n" +
-			"a reference.\n\n" +
-			"--standing and --pinned (v7) are the two PERMANENT-\n" +
-			"channel declarations: a standing epic is exempt from the lifecycle nags\n" +
-			"(revisit's epic-all-done / epic-dep-done / epic-stuck, and the `stuck`\n" +
-			"flag epic ls / epic show / ls --tree print; epic-stale still reads it\n" +
-			"while it is the active epic) and a pinned\n" +
-			"epic's actionable tasks lead `next`/`brief` regardless of the active scope.\n" +
-			"They are orthogonal to each other and to activate (a mandate epic is\n" +
-			"standing + pinned; a parking lot is standing only). Clear one explicitly\n" +
-			"with --standing=false / --pinned=false — an omitted flag never touches the\n" +
-			"stored value. Which epics carry them is an operating convention, not\n" +
-			"furrow's: furrow stays name-independent.",
-		Example: "  furrow epic add \"会場\" --anchor 2026-11-21             # the event day\n" +
-			"  furrow set -q 'epic:e-v0zdq has:due' --follows e-v0zdq --yes  # mark the dues that follow it\n" +
-			"  furrow epic set e-v0zdq --anchor 2026-11-28              # the day moved: preview every follower's old → new due\n" +
-			"  furrow epic set e-v0zdq --anchor 2026-11-28 --yes        # apply, one write\n" +
-			"  furrow epic set e-v0zdq --clear-anchor                   # drop the day (followers keep their pointer, disclosed)\n" +
-			"  furrow epic set e-k3m9p --add-dep e-a1b2c --add-dep e-d4e5f   # open after both close, one write\n" +
-			"  furrow epic set e-k3m9p --rm-dep e-a1b2c\n" +
-			"  furrow epic set e-k3m9p --successor e-a1b2c             # after this epic closes, propose that one\n" +
-			"  furrow epic set e-k3m9p --successor e-x7y8z --splice    # put an epic between this one and its successor, one write\n" +
-			"  furrow epic set e-k3m9p --clear-successor               # drop the plan",
+		Short: "Edit an epic's title, goal, meta, labels, deps, successor, anchor",
+		Long: "Edit an epic: its title, goal, meta, labels, deps, successor or anchor day.\n\n" +
+			"  furrow epic set e-k3m9p --title \"make curry\" --goal \"it is on the table\"\n" +
+			"  furrow epic set e-k3m9p --add-dep e-a1b2c,e-d4e5f     # opens after both close\n" +
+			"  furrow epic set e-k3m9p --successor e-a1b2c           # that one opens next\n" +
+			"  furrow epic set e-k3m9p --successor e-x7y8z --splice  # one between those two\n" +
+			"  furrow epic set e-v0zdq --anchor 2026-11-28           # another day: a preview\n" +
+			"  furrow epic set e-v0zdq --anchor 2026-11-28 --yes     # moves the dates too\n\n" +
+			"The edits of one command are one write: a refusal changes nothing. An epic that\n" +
+			"has the values already reads `unchanged <id>`. `furrow epic move` changes the\n" +
+			"lane.\n\n" +
+			"Title: the first heading of the body follows while it still reads the old title.\n" +
+			"Any other heading stays as it is (`furrow edit <epic>` changes it).\n\n" +
+			"Meta: the same as a task's (`furrow set --help`).\n\n" +
+			"Deps: this epic is to open after the ones it waits on. A dep is advice: opening\n" +
+			"the epic too early prints a note and is not refused. `furrow brief` and `furrow\n" +
+			"revisit --epics` report epic-dep-done once every dep is closed. The deps of\n" +
+			"tasks are not checked against it.\n\n" +
+			"Successor: the epic to open after this one closes, one per epic, so A→B→C is a\n" +
+			"queue. It is a plan: `furrow epic done` proposes it, and opens it only when\n" +
+			"--activate names it. Refused are a closed epic, a loop, an epic that this one\n" +
+			"waits on, and any successor of an epic in the standing lane, which never closes.\n" +
+			"A dep that would make an epic wait on its own successor is refused too.\n\n" +
+			"--splice: when this epic has a successor S already, the epic you name takes S as\n" +
+			"its own successor. It is refused when that epic has another one. The second edit\n" +
+			"is `spliced` in --json.\n\n" +
+			"Anchor: the epic's own day, such as an event or a deadline. The tasks that\n" +
+			"follow it (`furrow set --follows <epic>`) keep their distance from it:\n" +
+			"- the first --anchor moves no date.\n" +
+			"- another day moves the start and the due of every open follower by as many\n" +
+			"  days, and the time of day stays. Done tasks keep their dates.\n" +
+			"- such a move is a preview until --yes, with the other edits of the command.\n" +
+			"- one follower that has no date, or that repeats, refuses the whole move\n" +
+			"  (details.undated, details.repeating).\n" +
+			"- --clear-anchor drops the day, and names the tasks that still follow it.\n\n" +
+			"--json is one {before, after, changed} object. --anchor and --clear-anchor add\n" +
+			"`anchor_move`: {epic, from, to, days, moves, kept, followers}. A row of `moves`\n" +
+			"is {id, title, lane, start_move, due_move}, the last two {from, to} or null. A\n" +
+			"preview is {dry_run: true, anchor_move}, with `pending_flags` when other edits\n" +
+			"wait for --yes.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := emptyFlagErr(cmd, args[0], "add-label", "rm-label", "add-repo", "rm-repo", "meta", "rm-meta"); err != nil {
-				return err
-			}
 			a, err := openApp()
 			if err != nil {
 				return err
@@ -560,20 +511,13 @@ func newEpicSetCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := emptyFlagRemedyErr(cmd, args[0],
-				flagRemedy{"goal", "pass the closing condition, or use --clear-goal to remove it"},
-				flagRemedy{"anchor", "pass a calendar day (2026-11-21), or use --clear-anchor to remove it"},
-				flagRemedy{"successor", "pass the epic to open after this one, or use --clear-successor to drop the plan"},
-			); err != nil {
-				return err
-			}
-			if yes && !cmd.Flags().Changed("anchor") {
-				return core.Validationf(args[0], "--yes confirms the follower dues an --anchor move shifts; without --anchor there is nothing to preview")
+			yesGiven := cmd.Flags().Changed("yes")
+			if yesGiven && !cmd.Flags().Changed("anchor") {
+				return core.Validationf(args[0], "--yes confirms the follower dates an --anchor move shifts; without --anchor there is nothing to preview")
 			}
 			o := app.EpicSetOpts{
 				SetMeta: m, RmMeta: rmMeta,
 				AddLabels: addLabels, RmLabels: rmLabels,
-				AddRepos: addRepos, RmRepos: rmRepos,
 				AddDeps: addDeps, RmDeps: rmDeps,
 				ClearGoal: clearGoal, ClearAnchor: clearAnchor, ClearSuccessor: clearSuccessor,
 				Splice: splice,
@@ -590,12 +534,6 @@ func newEpicSetCmd() *cobra.Command {
 			if cmd.Flags().Changed("goal") {
 				o.Goal = &goal
 			}
-			if cmd.Flags().Changed("standing") {
-				o.Standing = &standing
-			}
-			if cmd.Flags().Changed("pinned") {
-				o.Pinned = &pinned
-			}
 			// A move is a write to every follower, so it previews like a `set -q`
 			// selection until --yes: the plan is computed the way the write
 			// computes it (PlanAnchor), and a plan that moves nothing — a first
@@ -609,13 +547,16 @@ func newEpicSetCmd() *cobra.Command {
 					// The other edits on the line ride the same --yes; a preview
 					// that showed only the move hid them (t-r6vt).
 					var pending []string
-					for _, f := range []string{"title", "goal", "clear-goal", "standing", "pinned", "successor", "splice", "clear-successor", "add-label", "rm-label", "add-repo", "rm-repo", "add-dep", "rm-dep", "meta", "rm-meta"} {
+					for _, f := range []string{"title", "goal", "clear-goal", "successor", "splice", "clear-successor", "add-label", "rm-label", "add-dep", "rm-dep", "meta", "rm-meta"} {
 						if cmd.Flags().Changed(f) {
 							pending = append(pending, f)
 						}
 					}
 					emitAnchorPreview(a, plan, pending)
 					return nil
+				}
+				if yesGiven {
+					return core.Validationf(args[0], "--yes=false asks for a preview, and this --anchor has none: it re-dates no task, so it is written at once — drop --yes to write")
 				}
 			}
 			before, after, plan, spliced, err := a.EpicSetSpliced(args[0], o)
@@ -641,491 +582,37 @@ func newEpicSetCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&title, "title", "", "rename the epic (the body's leading heading follows while it still reads the old title)")
+	cmd.Flags().StringVar(&title, "title", "", "rename the epic")
 	cmd.Flags().StringVar(&goal, "goal", "", "set the closing condition, in one line")
 	cmd.Flags().BoolVar(&clearGoal, "clear-goal", false, "remove the closing condition")
-	cmd.Flags().StringArrayVar(&meta, "meta", nil, "set a free-form key=value (repeatable)")
-	cmd.Flags().StringArrayVar(&rmMeta, "rm-meta", nil, "remove a meta key (repeatable)")
+	cmd.Flags().StringArrayVar(&meta, "meta", nil, metaFlagUsage)
+	cmd.Flags().StringArrayVar(&rmMeta, "rm-meta", nil, rmMetaFlagUsage)
 	cmd.Flags().StringSliceVar(&addLabels, "add-label", nil, "add a label (repeatable; comma-separated)")
 	cmd.Flags().StringSliceVar(&rmLabels, "rm-label", nil, "remove a label (repeatable; comma-separated)")
-	cmd.Flags().StringSliceVar(&addRepos, "add-repo", nil, "attach a repo (owner/repo or a unique short name; repeatable; comma-separated)")
-	cmd.Flags().StringSliceVar(&rmRepos, "rm-repo", nil, "detach a repo (same forms; repeatable; comma-separated)")
-	// StringArray: an epic reference may be a title substring, and a title may
-	// carry a comma.
-	cmd.Flags().StringArrayVar(&addDeps, "add-dep", nil, "wait on this epic: open after it closes (an epic reference; repeatable)")
-	cmd.Flags().StringArrayVar(&rmDeps, "rm-dep", nil, "stop waiting on this epic (an epic reference, or a stored edge's literal id; repeatable)")
-	cmd.Flags().BoolVar(&standing, "standing", false, "declare a permanent epic (exempt from epic-all-done/epic-dep-done; --standing=false clears)")
-	cmd.Flags().BoolVar(&pinned, "pinned", false, "surface this epic's actionable tasks in next/brief regardless of the active scope (--pinned=false clears)")
-	cmd.Flags().StringVar(&anchor, "anchor", "", "set or move the epic's calendar day (YYYY-MM-DD); a move shifts every follower's due by the day delta, previewed until --yes")
-	cmd.Flags().BoolVar(&clearAnchor, "clear-anchor", false, "drop the epic's day (followers keep their pointer and are disclosed)")
-	cmd.Flags().StringVar(&successor, "successor", "", "declare the epic to open after this one closes (an epic reference; epic done proposes it, and opens it only when --activate names it)")
+	cmd.Flags().StringSliceVar(&addDeps, "add-dep", nil, "wait on this epic (repeatable; comma-separated, so give an id when its title has a comma or a quote)")
+	cmd.Flags().StringSliceVar(&rmDeps, "rm-dep", nil, "stop waiting on this epic, by its id when the epic is gone (repeatable; comma-separated)")
+	cmd.Flags().StringVar(&anchor, "anchor", "", "set or move the epic's own day (YYYY-MM-DD)")
+	cmd.Flags().BoolVar(&clearAnchor, "clear-anchor", false, "drop the epic's day")
+	cmd.Flags().StringVar(&successor, "successor", "", "declare the epic to open after this one closes")
 	cmd.Flags().BoolVar(&clearSuccessor, "clear-successor", false, "drop the declared successor")
-	cmd.Flags().BoolVar(&splice, "splice", false, "with --successor: also declare this epic's current successor on the named epic, in the same write (A→S becomes A→B→S)")
+	cmd.Flags().BoolVar(&splice, "splice", false, "with --successor: hand this epic's present successor on to the named one (A→S becomes A→B→S)")
 	addYesFlag(cmd, &yes)
 	// Only an --anchor move previews here, so the shared usage line ("the
 	// previewed write") left --yes reading as a confirmation for any edit.
-	cmd.Flags().Lookup("yes").Usage = "apply a previewed --anchor move (only for an --anchor move: no other edit previews, and --yes without --anchor is refused)"
+	cmd.Flags().Lookup("yes").Usage = "apply a previewed --anchor move, the one edit that previews"
 	cmd.MarkFlagsMutuallyExclusive("goal", "clear-goal")
 	cmd.MarkFlagsMutuallyExclusive("anchor", "clear-anchor")
 	cmd.MarkFlagsMutuallyExclusive("successor", "clear-successor")
 	return cmd
 }
 
-func newEpicActivateCmd() *cobra.Command {
-	var note string
-	cmd := &cobra.Command{
-		Use:   "activate <epic>",
-		Short: "Make this the active epic for its repos (at most one each)",
-		Long: "Open an epic for work. `furrow next` then scopes to it.\n\n" +
-			"At most ONE epic may be active per repo, and an epic naming several repos\n" +
-			"consumes a slot in every one of them — a cross-repo epic really is the\n" +
-			"current core on both sides. Activating a second one for a repo is exit 2,\n" +
-			"naming the incumbent.\n\n" +
-			"An epic with no repos cannot be activated: with no slot to consume it would\n" +
-			"slip past the per-repo count entirely.\n\n" +
-			"furrow does not police WHO switches — a CLI has no caller identity. It\n" +
-			"RECORDS instead: the epic's `activated` field takes this instant (`epic\n" +
-			"show` prints it, every epic --json carries it), and `furrow sync` names\n" +
-			"the switch when it publishes it, so a misread instruction shows up in\n" +
-			"the same session rather than weeks later. `epic done` and `epic\n" +
-			"deactivate` read the field to suggest the epic to return to. An epic\n" +
-			"that is already active is left as it is: no write, and `activated`\n" +
-			"keeps its instant.\n\n" +
-			"The epic's body also gets a `YYYY-MM-DD HH:MM activated[ — note]`\n" +
-			"line, the time in UTC: a record for whoever reads the epic, which no\n" +
-			"command reads back. Pass --note to say who asked and why (`-` reads\n" +
-			"stdin; an empty note is exit 2); each run of line breaks in it becomes\n" +
-			"one space, so the record stays one line.\n\n" +
-			"An epic still waiting on open deps (`furrow epic show`) activates with a\n" +
-			"WARNING, never a refusal — the ordering is advice, and the stderr note\n" +
-			"plus the envelope's open_deps (and lint's epic-dep-open afterwards) are\n" +
-			"what keep the crossing visible.",
-		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			note, err := noteFlagText(cmd, note)
-			if err != nil {
-				return err
-			}
-			a, err := openApp()
-			if err != nil {
-				return err
-			}
-			before, after, openDeps, err := a.EpicActivate(args[0], note)
-			if err != nil {
-				return err
-			}
-			openDepsNote(after.ID, openDeps)
-			var extra map[string]any
-			if len(openDeps) > 0 {
-				extra = map[string]any{"open_deps": openDeps}
-			}
-			return emitEpicMutationResult(a, before, after, extra)
-		},
-	}
-	addNoteFlag(cmd, &note, "who asked for this switch and why: a line in the epic's body")
-	return cmd
-}
-
-func newEpicDeactivateCmd() *cobra.Command {
-	var note string
-	cmd := &cobra.Command{
-		Use:   "deactivate <epic>",
-		Short: "Clear the active flag without closing the epic (suggests where to return)",
-		Long: "Step away from an epic without closing it. The output carries the\n" +
-			"previous-active SUGGESTION (see `epic done --help` — same mechanism, same\n" +
-			"contract: computed from each epic's `activated`, never auto-activated,\n" +
-			"`unknown` when no epic there has one). A declared successor is not\n" +
-			"consulted: the epic has not closed, so its \"after\" has not come.\n\n" +
-			"--note says who asked and why: the epic's body gets a\n" +
-			"`YYYY-MM-DD HH:MM deactivated — <note>` line, the time in UTC. An epic\n" +
-			"that was not active is left as it was, with no line — no switch, so no\n" +
-			"record, as `epic activate` writes none for an epic already active. No\n" +
-			"command reads the line back. The epic keeps its `activated` field: that\n" +
-			"is when it was last opened, and what makes it an epic to return to\n" +
-			"later. As on `epic activate`, each run of line breaks in the note\n" +
-			"becomes one space, `-` reads stdin and an empty note is exit 2.",
-		Example: "  furrow epic deactivate e-k3m9p\n" +
-			"  furrow epic deactivate e-k3m9p --note \"user: k3m9p waits for the release\"",
-		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			note, err := noteFlagText(cmd, note)
-			if err != nil {
-				return err
-			}
-			a, err := openApp()
-			if err != nil {
-				return err
-			}
-			before, after, err := a.EpicDeactivate(args[0], note)
-			if err != nil {
-				return err
-			}
-			return emitWithPreviousSuggest(a, before, after, nil)
-		},
-	}
-	addNoteFlag(cmd, &note, "who asked for this and why: a line in the epic's body (none when the epic was not active)")
-	return cmd
-}
-
-func newEpicDoneCmd() *cobra.Command {
-	var next, note string
-	cmd := &cobra.Command{
-		Use:   "done <epic>",
-		Short: "Close an epic (clears active; proposes the declared successor, else the previous active; --activate opens the epic you name)",
-		Long: "Close the epic and free its repos' slots. furrow does NOT pick the next\n" +
-			"epic — whoever runs the command chooses — so without --activate the repo is\n" +
-			"left with no active epic and `furrow lint` warns epic-no-active until\n" +
-			"someone activates one. It PROPOSES, in this order:\n\n" +
-			"The DECLARED successor first (`epic set --successor`, the plan written\n" +
-			"ahead): the output names it (`successor: <id> … — furrow epic activate\n" +
-			"<id>`; `successor_resolved` in --json, null when the epic declared none,\n" +
-			"else {id, title, state, declared, declared_by, reason, skipped, open_deps,\n" +
-			"held} — the object `epic show` and `brief` carry under the same key, where\n" +
-			"`successor` stays the declared id). A declared\n" +
-			"epic that already closed is walked past along its own chain (`skipped`) to\n" +
-			"the first open one; `reason` is absent when the epic can simply be\n" +
-			"activated and otherwise says why not: `active` (no switch to make),\n" +
-			"`slot-held` (another epic holds a repo it needs, named in `held`), `no-repo`\n" +
-			"(attach one first), `closed` (the whole chain is closed) or `missing` (the\n" +
-			"id names no epic). `open_deps` lists the deps it would still cross,\n" +
-			"computed after this close — and `epic show` on an epic still open answers\n" +
-			"as of its close, so the epic is never its own successor's holder or open\n" +
-			"dep. Branch on the fields, never on the line.\n\n" +
-			"The PREVIOUS active epic speaks for what the declaration does not cover:\n" +
-			"with no declaration at all, exactly as before; with one, only for a freed\n" +
-			"repo slot the proposed epic does not span, and never when the epic being\n" +
-			"closed was not active (nothing was freed). The `previous` key in --json is\n" +
-			"always computed over every repo, as deactivate's is.\n\n" +
-			"Closing an epic ahead of its tail is untidy, not broken, so members still\n" +
-			"open never REFUSE the close — they are DISCLOSED: a stderr note names them\n" +
-			"and --json carries open_members (an array of {id, title, lane, repeat};\n" +
-			"[] = none, null = the board could not be read). `furrow lint` then warns\n" +
-			"epic-closed for each until it closes, moves to a terminal lane, is re-filed\n" +
-			"(`furrow set <id> -e <epic>`), or the epic is reopened.\n\n" +
-			"A REPEATING member is called out separately, because its warn does not\n" +
-			"clear itself: closing an occurrence mints the next one, which inherits the\n" +
-			"epic, so the same warn comes back under this closed epic every cycle. The\n" +
-			"fix is one-shot — re-file the live occurrence (`furrow set <id> -e\n" +
-			"<open-epic>`) and every later occurrence inherits the new epic.\n\n" +
-			"The previous suggestion: among the open epics sharing a repo of\n" +
-			"this one that no other active epic holds, the output names the one\n" +
-			"activated last (`previous: <id> … — furrow epic activate <id>`, its\n" +
-			"time in local time with the offset; a `previous` key in --json, {id,\n" +
-			"title, at} with at that epic's `activated` in RFC3339, null = no\n" +
-			"suggestion). Another repo's epic is never suggested. An epic with no repo\n" +
-			"gets unknown, and one whose repos all still have an active epic gets\n" +
-			"none: that focus never left.\n" +
-			"An epic that spans a second repo another active epic holds cannot be\n" +
-			"activated, so it is passed over for the next-newest one that can: a\n" +
-			"non-null `previous` is always an epic `epic activate` accepts. When every\n" +
-			"such epic is held that way, the line names the newest and its holders\n" +
-			"(`previous: none can open yet (…)`), and `previous` is null.\n" +
-			"The answer is COMPUTED fresh from each epic's `activated` field, the\n" +
-			"instant `epic activate` last opened it — furrow stores no \"previous\"\n" +
-			"pointer that could go stale, and when no epic there was ever activated,\n" +
-			"it says `unknown` and leaves the judgement to you. No body is read, so\n" +
-			"rewriting one changes nothing here. The suggestion is never executed:\n" +
-			"activating remains your call.\n\n" +
-			"--activate <epic> is that call made in the same command, when the close\n" +
-			"and the switch are one decision: the epic it names — any open epic, the\n" +
-			"declared successor or not — is activated right after the close. It is\n" +
-			"judged before anything is written, with `epic activate`'s refusals, on\n" +
-			"the board as it stands after the close (the slot this epic frees is free;\n" +
-			"a dep on this epic no longer waits), so a refused switch closes nothing.\n" +
-			"--json keeps every key above and adds `opened`: the opened epic's\n" +
-			"before, after and changed, and open_deps when it crosses any. The human\n" +
-			"output adds an `opened:` line, and its successor and previous lines\n" +
-			"answer, by the rules above, only for the freed repos the opened epic does\n" +
-			"not span: for the repos it spans, the next epic was named, and a plan gets\n" +
-			"no successor line, whatever its state, when the epic that line would name\n" +
-			"spans none of the rest.\n\n" +
-			"--note says who asked and why, stamped with the close's instant: the\n" +
-			"closed epic's body gets a `YYYY-MM-DD HH:MM closed — <note>` line, the\n" +
-			"time in UTC, and beside --activate the opened epic gets the line `epic\n" +
-			"activate` writes, with the note — none when it was already active, as\n" +
-			"`epic activate` writes none then. A refused close writes neither. As on `epic\n" +
-			"activate`, each run of line breaks in the note becomes one space, `-`\n" +
-			"reads stdin and an empty note is exit 2.",
-		Example: "  furrow epic done e-k3m9p\n" +
-			"  furrow epic done e-k3m9p --note \"user: k3m9p is finished\"\n" +
-			"  furrow epic done e-k3m9p --activate e-a1b2c --note \"user: k3m9p is finished; a1b2c next\"",
-		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			note, err := noteFlagText(cmd, note)
-			if err != nil {
-				return err
-			}
-			a, err := openApp()
-			if err != nil {
-				return err
-			}
-			if cmd.Flags().Changed("activate") {
-				res, err := a.EpicDoneActivate(args[0], next, note)
-				if err != nil {
-					return err
-				}
-				members := a.EpicOpenMembers(res.Closed.ID)
-				for _, line := range openMembersNotes(res.Closed.ID, members) {
-					stderrNote(line)
-				}
-				openDepsNote(res.Opened.ID, res.OpenDeps)
-				return emitEpicDoneActivateResult(a, res, members)
-			}
-			before, after, err := a.EpicDone(args[0], note)
-			if err != nil {
-				return err
-			}
-			// Disclosure only, and computed AFTER the write: closing an epic ahead of
-			// its tail is a warn-level condition (core.EpicProblems' epic-closed),
-			// so nothing here may refuse or alter the close.
-			members := a.EpicOpenMembers(after.ID)
-			for _, line := range openMembersNotes(after.ID, members) {
-				stderrNote(line)
-			}
-			return emitEpicDoneResult(a, before, after, members)
-		},
-	}
-	cmd.Flags().StringVar(&next, "activate", "", "the epic to open right after the close (an epic reference): the close and the switch in one command")
-	_ = cmd.Flags().SetAnnotation("activate", operandAnnotation, []string{"true"})
-	addNoteFlag(cmd, &note, "who asked for this close and why: a line in the closed epic's body (with --activate, in the opened epic's too unless it was already active)")
-	return cmd
-}
-
-// emitEpicDoneActivateResult is `epic done --activate`'s tail: done's
-// envelope — its previous, successor and open_members computed after BOTH
-// writes — plus `opened`, the opened epic's before/after/changed and
-// open_deps. Then the human
-// lines: the opened epic, then done's own successor and previous lines, which
-// answer only for the freed repos the opened epic does not span — for the
-// repos it spans, the human named the epic, and the JSON keeps the plan's
-// answer for a consumer that wants it.
-func emitEpicDoneActivateResult(a *app.App, res *app.DoneActivate, members []app.EpicOpenMember) error {
-	var opened map[string]any
-	if len(res.OpenDeps) > 0 {
-		opened = map[string]any{"open_deps": res.OpenDeps}
-	}
-	succ := a.SuccessorSuggest(res.Closed.ID)
-	prevAll, _ := a.PreviousActiveSuggest(res.Closed.ID)
-	if err := emitEpicMutationResult(a, res.ClosedBefore, res.Closed, map[string]any{
-		"previous": prevAll, "successor_resolved": succ, "open_members": members,
-		"opened": epicMutationEnvelope(res.OpenedBefore, res.Opened, opened),
-	}); err != nil {
-		return err
-	}
-	if jsonMode() {
-		return nil
-	}
-	if res.OpenedBefore.Active {
-		fmt.Fprintf(out, "opened: %s %q was already active — no switch to make\n", res.Opened.ID, res.Opened.Title)
-	} else {
-		fmt.Fprintf(out, "opened: %s %q\n", res.Opened.ID, res.Opened.Title)
-	}
-	if !res.ClosedBefore.Active {
-		return nil
-	}
-	left := app.ReposOutside(res.ClosedBefore.Repos, res.Opened)
-	if len(left) == 0 {
-		return nil
-	}
-	// A plan spanning none of the left repos speaks for no slot still to
-	// fill, so it gets no line.
-	if a.SuccessorSpans(succ, left) {
-		printSuccessorLines(succ)
-		if left = a.UncoveredRepos(succ, left); len(left) == 0 {
-			return nil
-		}
-	}
-	prev, held := a.PreviousActiveAmong(res.Closed.ID, left)
-	printPreviousLine(prev, held, a.PreviousWaitingAmong(res.Closed.ID, left), left)
-	return nil
-}
-
-// openDepsNote is the stderr form of an activation's open_deps key: the open
-// deps it crossed, which warn and never refuse.
-func openDepsNote(id string, deps []string) {
-	if len(deps) > 0 {
-		fmt.Fprintf(errOut, "note: %s still waits on open epic(s) %s — activating anyway; `furrow epic show %s` shows the edges\n",
-			id, strings.Join(deps, ", "), id)
-	}
-}
-
-// emitEpicDoneResult is `epic done`'s tail: the mutation envelope with the
-// declared-successor proposal, the previous-active suggestion and the open
-// members, then the human lines — the successor's, and the previous line only
-// for the freed slots the proposal leaves uncovered (every slot when nothing
-// was declared; none when the closed epic was not active, since nothing was
-// freed). Both suggestions are display data computed AFTER the close.
-func emitEpicDoneResult(a *app.App, before, after *core.Epic, members []app.EpicOpenMember) error {
-	succ := a.SuccessorSuggest(after.ID)
-	prev, held := a.PreviousActiveSuggest(after.ID)
-	if err := emitEpicMutationResult(a, before, after, map[string]any{
-		"previous": prev, "successor_resolved": succ, "open_members": members,
-	}); err != nil {
-		return err
-	}
-	if jsonMode() {
-		return nil
-	}
-	if succ == nil {
-		printPreviousLine(prev, held, a.PreviousWaitingAmong(after.ID, nil), after.Repos)
-		return nil
-	}
-	printSuccessorLines(succ)
-	if !before.Active {
-		return nil
-	}
-	// A spent or unusable plan leaves every freed slot to the previous line —
-	// printed even for a repo-less epic, whose answer is the "unknown" reason.
-	if uncovered := a.UncoveredRepos(succ, before.Repos); len(uncovered) > 0 || !succ.Proposed() {
-		prev, held := a.PreviousActiveAmong(after.ID, uncovered)
-		printPreviousLine(prev, held, a.PreviousWaitingAmong(after.ID, uncovered), uncovered)
-	}
-	return nil
-}
-
-// printSuccessorLines renders the proposal, one line per fact a human acts on:
-// the epic and the command, or the reason it cannot simply be activated.
-func printSuccessorLines(s *app.ResolvedSuccessor) {
-	switch s.Reason {
-	case "":
-		fmt.Fprintf(out, "successor: %s %q — open with `furrow epic activate %s`\n", s.ID, s.Title, s.ID)
-	case app.SuccessorActive:
-		fmt.Fprintf(out, "successor: %s %q is already active — no switch to make\n", s.ID, s.Title)
-	case app.SuccessorSlotHeld:
-		fmt.Fprintf(out, "successor: %s %q cannot open yet — its slot is held (%s); the declaration stays\n", s.ID, s.Title, heldList(s.Held))
-	case app.SuccessorNoRepo:
-		fmt.Fprintf(out, "successor: %s %q names no repo — attach one (`furrow epic set %s --add-repo <owner/repo>`), then activate it\n", s.ID, s.Title, s.ID)
-	case app.SuccessorClosed:
-		fmt.Fprintf(out, "successor: %s %q is closed, and its own chain reaches no open epic — the plan is spent\n", s.ID, s.Title)
-	case app.SuccessorMissing:
-		fmt.Fprintf(out, "successor: %s does not exist — the declaration was dangling (lint: epic-successor-missing)\n", s.ID)
-	}
-	if len(s.Skipped) > 0 && s.Reason != app.SuccessorClosed {
-		fmt.Fprintf(out, "           reached by walking past closed %s\n", strings.Join(s.Skipped, ", "))
-	}
-	if len(s.OpenDeps) > 0 && s.Reason == "" {
-		fmt.Fprintf(out, "           it still waits on open epic(s) %s — activate warns and proceeds\n", strings.Join(s.OpenDeps, ", "))
-	}
-}
-
-// openMembersNotes renders `epic done`'s stderr disclosure: one line naming the
-// members the close left open, and — only when some of them recur — a second
-// line calling those out, since a repeating member's epic-closed comes back
-// every cycle instead of clearing when the task closes. Nothing open, nothing
-// printed; nil members (the board could not be read) says so rather than
-// printing a false all-clear.
-func openMembersNotes(epicID string, members []app.EpicOpenMember) []string {
-	if members == nil {
-		return []string{"note: " + epicID + " closed, but the board could not be read to report the members it leaves open — check with `furrow epic show " + epicID + "`"}
-	}
-	if len(members) == 0 {
-		return nil
-	}
-	lines := []string{fmt.Sprintf(
-		"note: %s closed with %d open member(s): %s — `furrow lint` warns epic-closed for each until it closes, moves to a terminal lane, is re-filed (`furrow set <id> -e <epic>`), or the epic is reopened",
-		epicID, len(members), namedMemberIDs(members))}
-	if rep := app.RepeatingMembers(members); len(rep) > 0 {
-		verb := "repeats"
-		if len(rep) > 1 {
-			verb = "repeat"
-		}
-		lines = append(lines, fmt.Sprintf(
-			"note: %d of them %s: %s — closing an occurrence mints the next one under this CLOSED epic, so the warn returns every cycle; re-file the live occurrence once (`furrow set %s -e <open-epic>`) and the whole series follows",
-			len(rep), verb, namedMemberIDs(rep), rep[0].ID))
-	}
-	return lines
-}
-
-// namedMemberIDs names at most three ids, "+N more" for the rest — incomingLine's
-// cap, for its reason: the count is exact, the line stays legible, and the full
-// list is the JSON open_members key.
-func namedMemberIDs(members []app.EpicOpenMember) string {
-	n, more := app.CapNames(len(members))
-	ids := make([]string, n)
-	for i, m := range members[:n] {
-		ids[i] = m.ID
-	}
-	return strings.Join(ids, ", ") + more
-}
-
-// emitWithPreviousSuggest is deactivate's tail (done's is emitEpicDoneResult,
-// which adds the declared successor): the usual epic mutation envelope plus
-// the previous-active suggestion — a `previous` key in JSON (always present
-// on both verbs; null = no suggestion, so a consumer can tell "computed, no
-// answer" apart from an older binary that lacks the key) and one human line
-// after the mutation line. The suggestion is display data: it is computed
-// AFTER the mutation succeeded and can never affect it.
-func emitWithPreviousSuggest(a *app.App, before, after *core.Epic, extra map[string]any) error {
-	prev, held := a.PreviousActiveSuggest(after.ID)
-	keys := map[string]any{"previous": prev}
-	for k, v := range extra {
-		keys[k] = v
-	}
-	if err := emitEpicMutationResult(a, before, after, keys); err != nil {
-		return err
-	}
-	if jsonMode() {
-		return nil
-	}
-	printPreviousLine(prev, held, a.PreviousWaitingAmong(after.ID, nil), after.Repos)
-	return nil
-}
-
-// heldList renders a held map (repo -> the epic holding its slot) the one way
-// the successor and previous lines print it: `<repo> by <id>`, sorted.
-func heldList(held map[string]string) string {
-	parts := make([]string, 0, len(held))
-	for repo, id := range held {
-		parts = append(parts, repo+" by "+id)
-	}
-	sort.Strings(parts)
-	return strings.Join(parts, ", ")
-}
-
-// printPreviousLine is the one human line of the previous-active suggestion,
-// which alone says WHY there is none: the repos' focus never left, every
-// epic activated before waits on a held slot (waiting names the newest), no
-// repo, or no epic there was ever activated. repos are the ones the answer was computed over.
-func printPreviousLine(prev *app.PreviousActive, held map[string]string, waiting *app.PreviousWaiting, repos []string) {
-	switch {
-	case prev != nil:
-		fmt.Fprintf(out, "previous: %s %q (activated %s) — return with `furrow epic activate %s`\n", prev.ID, prev.Title, humanTime(prev.At), prev.ID)
-	case len(held) > 0:
-		fmt.Fprintf(out, "previous: none (still held: %s — nothing to return to)\n", heldList(held))
-	case waiting != nil:
-		fmt.Fprintf(out, "previous: none can open yet (the one activated last is %s %q, which waits on a held slot: %s) — pick one with `furrow epic ls`\n", waiting.ID, waiting.Title, heldList(waiting.Held))
-	case len(repos) == 0:
-		fmt.Fprintln(out, "previous: unknown (this epic has no repo, so no epic shares one — pick one with `furrow epic ls`)")
-	default:
-		fmt.Fprintln(out, "previous: unknown (no open epic in its repos was ever activated — pick one with `furrow epic ls`)")
-	}
-}
-
-func newEpicReopenCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "reopen <epic>",
-		Short: "Reopen a closed epic (clears closed; never re-activates)",
-		Long: "Clear the epic's closed stamp — the CLI way back for an epic closed by\n" +
-			"mistake (before this verb, recovery meant hand-editing the shard, which\n" +
-			"the store contract forbids, or a git revert on the board repo). The epic\n" +
-			"comes back OPEN and INACTIVE: reopening is one deliberate act, choosing\n" +
-			"it again (`furrow epic activate`) is another, and furrow never chains\n" +
-			"them. Reopening an already-open epic is exit 2 (mirroring `epic done`'s\n" +
-			"already-closed refusal).",
-		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			a, err := openApp()
-			if err != nil {
-				return err
-			}
-			before, after, err := a.EpicReopen(args[0])
-			if err != nil {
-				return err
-			}
-			return emitEpicMutationResult(a, before, after, nil)
-		},
-	}
-}
+// metaFlagUsage and rmMetaFlagUsage are the usage lines of --meta and
+// --rm-meta, the same on every command that takes them: a task's and an
+// epic's meta are one thing (TestASharedFlagNameHasOneMeaning).
+const (
+	metaFlagUsage   = "set one of the board's own items, key=value: a key config.toml defines in [meta.<key>], a value of its type, JSON for any but a string (repeatable)"
+	rmMetaFlagUsage = "remove one of the board's own items by its key, defined or not (repeatable)"
+)
 
 // parseMetaPairs turns repeated --meta k=v flags into a map. A pair with no "="
 // is bad usage, never a key with an empty value: silently storing `--meta place`

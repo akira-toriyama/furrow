@@ -1,0 +1,17 @@
+{
+  "id": "e-frzn3",
+  "title": "a frozen epic that never closes",
+  "goal": "hold what no epic with a goal takes",
+  "active": false,
+  "labels": [],
+  "repos": [
+    "akira-toriyama/furrow"
+  ],
+  "meta": {},
+  "created": "2026-12-22T22:59:17Z",
+  "updated": "2026-12-22T22:59:17Z",
+  "closed": null,
+  "deps": [],
+  "standing": true,
+  "pinned": false
+}

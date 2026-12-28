@@ -17,69 +17,31 @@ func newLintCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "lint",
-		Short: "Check index<->body consistency, lanes, deps, links, assets, and config",
-		Long: "Validate the store: id shape, id uniqueness within each store and across\n" +
-			"the hot board and archive/, a shard still in an older layout's shape on a\n" +
-			"board that declares this one — shard-outdated (error: its lane is not read\n" +
-			"until `furrow upgrade --yes` converts it), lanes, the index<->body\n" +
-			"1:1 mapping, dep references and dependency cycles — dep-cycle\n" +
-			"(error), a dated task waiting on a dependency promised later than its own\n" +
-			"due (due-inversion, warn), the epic linkage — an open task filed under a\n" +
-			"missing epic (epic-missing, error),\n" +
-			"or under a closed one (epic-closed, warn: the epic closed with work left\n" +
-			"under it), or under one that shares no repo with it (epic-other-repo, warn:\n" +
-			"the task's repos and assignee repo against the epic's repos — the task is in\n" +
-			"another repo's epic, or the epic names repos its work does not touch; an\n" +
-			"epic's several such tasks are ONE finding, on the epic, naming them all; `add`\n" +
-			"and `set` say the same in a note when they file a task that way), and\n" +
-			"cycles in the epic dep graph (epic-dep-cycle, error),\n" +
-			"git conflict markers left in a body — conflict-marker, a half-merged progress\n" +
-			"record (error; `furrow sync` refuses to commit one, this catches the ones\n" +
-			"already on the board), dangling [[id]] body links (warn), reconcile gaps — an open task whose done\n" +
-			"dependency closed after its last update, or one parked in a\n" +
-			"[revisit].watch_lanes lane (warn), asset hygiene — a body's\n" +
-			"asset reference whose file is missing (asset-missing), orphan and\n" +
-			"oversized assets (warn; a task's `refs` entries are verbatim pointers —\n" +
-			"file:line or URL — and are NEVER checked for existence), and\n" +
-			"config clamp warnings.\n" +
-			"Exits 1 (kind lint-errors) if any errors are found; warnings alone exit 0.\n" +
-			"Exit 2 is a lint that did not run: an unknown --code, a board that needs\n" +
-			"`furrow upgrade`. --json prints the\n" +
-			"findings as ONE top-level array of {severity, code, id, message} on stdout\n" +
-			"(empty when the board is clean); with an error among them the lint-errors\n" +
-			"envelope goes to stderr beside it — read stdout for the findings and the\n" +
-			"kind for the verdict.\n\n" +
-			"Every problem carries a stable kebab-case `code` — branch on that, never on the\n" +
-			"message (the `id` field is contextual: a task id, an epic id, a shard\n" +
-			"filename stem (shard-misnamed), an asset name, an `owner/repo`, `meta`,\n" +
-			"`archive`, `config`, `global-config`, or `board` — the id of the\n" +
-			"folded epic-no-active row that names several idle repos).\n\n" +
-			"Narrow the output with --code (allow-list), --exclude-code (deny-list; wins\n" +
-			"over --code), and --severity error|warn (exact level). An unknown --code /\n" +
-			"--exclude-code token is exit 2 with the known codes as candidates (a closed\n" +
-			"vocabulary, like a lane). Config's [lint].ignore_codes suppresses codes on\n" +
-			"every run (an unknown entry there only warns — clamp-don't-reject), and the\n" +
-			"[lint.severity] table re-levels one per board (`due-overdue = \"error\"` where\n" +
-			"a scheduled CI run should go red on a passed date; demoting an error to\n" +
-			"warn also works) — every consumer, this exit code included, sees the\n" +
-			"effective level. Two checks are off until the board's config switches\n" +
-			"them on: [lint].stale_inbox_days (stale-inbox, warn) and\n" +
-			"[lint].epic_required (epic-required, error: an open task filed under no\n" +
-			"epic, once the board has one). THE FILTER\n" +
-			"DRIVES THE EXIT CODE: a problem filtered out is treated as if lint never found\n" +
-			"it, so excluding or ignoring the last error exits 0 (the point — silence a\n" +
-			"permanently-dead check so it stops reddening CI), and --severity warn always\n" +
-			"exits 0 (errors, if any, are hidden by the filter).\n\n" +
-			"A command that writes runs lint's error rules over the board as it stood\n" +
-			"before its first write and after its last: an ERROR it did not have is\n" +
-			"named in the same command, on stderr\n" +
-			"(`note: this write raised lint error <code> on <id>: <message>`), under the\n" +
-			"board's policy. It never refuses (the write landed), and a write to a task\n" +
-			"already in that error stays quiet.",
-		Example: "  furrow lint\n" +
-			"  furrow lint --severity error         # errors only (the CI gate)\n" +
+		Short: "Check index<->body consistency, lanes, deps, links, assets, config",
+		Long: "Check the board: its ids, lanes, dates, deps, epics, bodies, assets and config.\n\n" +
+			"  furrow lint\n" +
+			"  furrow lint --severity error              # errors only (a CI gate)\n" +
+			"  furrow lint --code dangling-link --json\n" +
 			"  furrow lint --exclude-code reconcile-gap,epic-no-active\n" +
-			"  furrow lint --code dangling-link --json",
+			"  furrow vocab lint-codes                   # every code\n\n" +
+			"A finding has a severity (error or warn), a `code` to branch on, and a message\n" +
+			"that says what is wrong and how to fix it.\n" +
+			"--json prints ONE top-level array of {severity, code, id, message}, empty for a\n" +
+			"clean board. What `id` holds depends on the code: a task or an epic id, the\n" +
+			"name of a shard or an asset, an `owner/repo`, `meta`, `archive`, `config` or\n" +
+			"`global-config`. It is `board` for one finding about several tasks or epics.\n\n" +
+			"Exit 1, kind `lint-errors`, means that lint found an error, and the findings are\n" +
+			"on stdout all the same. Warnings alone are exit 0. Any other exit means that\n" +
+			"lint did not run.\n\n" +
+			"A finding that a filter leaves out does not count for the exit code, so\n" +
+			"`--severity warn` is always exit 0. In the board's config.toml,\n" +
+			"[lint].ignore_codes leaves codes out of every run, and [lint.severity] sets the\n" +
+			"severity of a code, such as due-overdue = \"error\". Three checks are off until\n" +
+			"[lint] has their key: archive-backlog (archive_done), stale-inbox\n" +
+			"(stale_inbox_days) and epic-required (epic_required).\n\n" +
+			"A write that lands but brings the board a new lint error says so on stderr:\n" +
+			"`note: this write raised lint error <code> on <id>: <message>`. ready-blocked is\n" +
+			"refused instead, by `move`, `set` and `apply` (`furrow move --help`).",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
@@ -92,10 +54,10 @@ func newLintCmd() *cobra.Command {
 			// policy) — app.Lint warns about an unknown entry there instead.
 			codes = splitCSV(codes)
 			exclude = splitCSV(exclude)
-			if err := validateLintCodes(codes); err != nil {
+			if err := core.CheckLintCodes(codes); err != nil {
 				return err
 			}
-			if err := validateLintCodes(exclude); err != nil {
+			if err := core.CheckLintCodes(exclude); err != nil {
 				return err
 			}
 			if severity != "" && severity != core.SevError && severity != core.SevWarn {
@@ -120,10 +82,10 @@ func newLintCmd() *cobra.Command {
 				if len(ps) == 0 {
 					fmt.Fprintln(out, "ok — no problems")
 				}
-				wCode := maxLen(cells(ps, func(p core.Problem) string { return p.Code }))
-				wID := maxLen(cells(ps, func(p core.Problem) string { return p.ID }))
+				wCode := maxWidth(column(ps, func(p core.Problem) string { return p.Code }))
+				wID := maxWidth(column(ps, func(p core.Problem) string { return p.ID }))
 				for _, p := range ps {
-					fmt.Fprintf(out, "%-5s  %-*s  %-*s  %s\n", p.Severity, wCode, p.Code, wID, p.ID, p.Msg)
+					fmt.Fprintf(out, "%-5s  %s  %s  %s\n", p.Severity, pad(p.Code, wCode), pad(p.ID, wID), p.Msg)
 				}
 			})
 			if hasErrors {
@@ -137,16 +99,16 @@ func newLintCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringArrayVar(&codes, "code", nil, "show only these lint codes (OR; comma-separated or repeated); unknown = exit 2 + candidates")
-	cmd.Flags().StringArrayVar(&exclude, "exclude-code", nil, "hide these lint codes (OR; comma-separated or repeated; wins over --code); unknown = exit 2 + candidates")
-	cmd.Flags().StringVar(&severity, "severity", "", "show only this severity (error|warn); note --severity warn hides errors and so exits 0")
+	cmd.Flags().StringArrayVar(&codes, "code", nil, "show only these codes (repeatable; comma-separated)")
+	cmd.Flags().StringArrayVar(&exclude, "exclude-code", nil, "leave out these codes (repeatable; comma-separated; wins over --code)")
+	cmd.Flags().StringVar(&severity, "severity", "", "show only this severity: error | warn")
 	return cmd
 }
 
 // splitCSV flattens a repeatable comma-OR flag (--code, --exclude-code) into a
 // trimmed, empty-dropped slice — the same "--lane a,b == --lane a --lane b" union the lane
 // filter uses, kept here rather than in the app so the code vocabulary check
-// (validateLintCodes) can run on a clean token list before the store is even read.
+// (core.CheckLintCodes) can run on a clean token list before the store is even read.
 func splitCSV(vals []string) []string {
 	var out []string
 	for _, v := range vals {
@@ -157,22 +119,4 @@ func splitCSV(vals []string) []string {
 		}
 	}
 	return out
-}
-
-// validateLintCodes rejects the first token that is not a known lint code, with
-// the full vocabulary in Candidates — the did-you-mean guard a closed vocabulary
-// gets (symmetric with an unknown lane), so a typo'd --code is a loud exit 2, not
-// a silent empty listing.
-func validateLintCodes(codes []string) error {
-	for _, c := range codes {
-		if !core.IsLintCode(c) {
-			return &core.Error{
-				Code:       core.CodeValidation,
-				Kind:       core.KindValidation,
-				Msg:        fmt.Sprintf("unknown lint code %q (`furrow vocab lint-codes` prints the vocabulary)", c),
-				Candidates: core.LintCodeList(),
-			}
-		}
-	}
-	return nil
 }

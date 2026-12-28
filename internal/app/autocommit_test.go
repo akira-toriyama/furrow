@@ -116,6 +116,29 @@ func TestAutoCommitAddOneCommit(t *testing.T) {
 	}
 }
 
+// A commit hook of the repository that refuses the autocommit is quoted in the
+// warning by where it ends, as in sync's error: the first line it printed, which
+// the warning had, was only what the hook set out to check (t-hqp5).
+func TestAutoCommitWarnsWithTheHooksLastWords(t *testing.T) {
+	t.Parallel()
+	_, dir := setupACBoard(t)
+	hook := "#!/bin/sh\necho 'hook: checking...'\necho\necho 'bad message: needs ticket id'\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(dir, ".git", "hooks", "commit-msg"), []byte(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	a := openAC(t, dir)
+	task, err := a.Add("hello", AddOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := a.AutoCommitFlush(context.Background(), "add", []string{task.ID}, nil)
+	want := "autocommit: git commit failed (git commit: hook: checking...; bad message: needs ticket id) — " +
+		"the change is on disk but uncommitted; commit it by hand or run `furrow sync`"
+	if res.Committed || len(res.Warnings) != 1 || res.Warnings[0] != want {
+		t.Errorf("flush = %+v\nwant the one warning %q", res, want)
+	}
+}
+
 // A board that did NOT opt in never commits: the mutation lands on disk and is
 // left uncommitted (byte-identical to furrow's pre-autocommit behavior).
 func TestAutoCommitDisabledNeverCommits(t *testing.T) {

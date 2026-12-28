@@ -79,8 +79,9 @@ func taskRefRow(r app.TaskRef) string {
 	return fmt.Sprintf("  %s  [%s]  %s", r.ID, st, r.Title)
 }
 
-// epicRefView is one resolved epic edge (JSON shape): an epic has no lane, so
-// the third fact is `state` ("open" | "closed"; "" for a dangling edge).
+// epicRefView is one resolved epic edge (JSON shape). The third fact is `state`
+// ("open" | "closed"; "" for a dangling edge), not the epic's lane: what an edge
+// asks is whether it is satisfied, which any closed lane does.
 type epicRefView struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`

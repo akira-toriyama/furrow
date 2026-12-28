@@ -12,12 +12,12 @@ import (
 // the epic, active as it is.
 func TestCLIEpicWaitingUntil(t *testing.T) {
 	initStore(t)
-	run(t, "epic", "add", "feather sku", "-r", "o/r")
+	run(t, "epic", "add", "feather sku")
 	done := addTask(t, "ship it", "--lane", "ready", "-r", "o/r", "-e", "feather")
 	run(t, "done", done)
 	watch := addTask(t, "confirm zero incidents", "--lane", "waiting", "-r", "o/r", "-e", "feather", "--due", "2126-10-01")
-	if _, code := run(t, "epic", "activate", "feather"); code != 0 {
-		t.Fatal("activate")
+	if _, code := run(t, "epic", "move", "feather", "active"); code != 0 {
+		t.Fatal("epic move")
 	}
 
 	out, code := run(t, "--json", "epic", "ls")
@@ -59,13 +59,13 @@ func TestCLIEpicWaitingUntil(t *testing.T) {
 
 	out, _ = run(t, "--json", "brief")
 	var b struct {
-		Revisit map[string]any `json:"revisit"`
+		Revisit map[string][]string `json:"revisit"`
 	}
 	if err := json.Unmarshal([]byte(out), &b); err != nil {
 		t.Fatalf("parse brief --json: %v\n%s", err, out)
 	}
 	for _, key := range []string{"epic-all-done", "epic-stuck"} {
-		if _, ok := b.Revisit[key]; ok {
+		if len(b.Revisit[key]) != 0 {
 			t.Errorf("a waiting epic must not raise %s:\n%s", key, out)
 		}
 	}
@@ -76,7 +76,7 @@ func TestCLIEpicWaitingUntil(t *testing.T) {
 // detail, instead of "all N members done".
 func TestCLIStuckOnParkedLeftovers(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "leftovers", "-r", "o/r")
+	box := addEpic(t, "leftovers")
 	mustRun(t, "done", addTask(t, "shipped", "--lane", "ready", "-r", "o/r", "-e", box))
 	addTask(t, "shelved", "--lane", "icebox", "-r", "o/r", "-e", box)
 
@@ -88,7 +88,7 @@ func TestCLIStuckOnParkedLeftovers(t *testing.T) {
 		t.Errorf("an epic next does not read must not be marked stuck:\n%s", out)
 	}
 
-	mustRun(t, "epic", "activate", box)
+	mustRun(t, "epic", "move", box, "active")
 	out := mustRun(t, "revisit", "--epics")
 	if want := "← epic-stuck: no open members, and 1 of 2 parked rather than done"; !strings.Contains(out, want) {
 		t.Errorf("revisit --epics: want %q in:\n%s", want, out)

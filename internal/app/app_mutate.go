@@ -6,6 +6,7 @@ package app
 
 import (
 	"bytes"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -17,8 +18,8 @@ import (
 // the task carries a repeat rule (nil for every other move) — `apply`'s
 // per-directive close.
 func (a *App) moveOne(id, lane string) (*core.Task, *RepeatReport, error) {
-	if !a.Cfg.IsLane(lane) {
-		return nil, nil, a.unknownLaneErr(id, lane)
+	if err := a.laneWritable(id, lane); err != nil {
+		return nil, nil, err
 	}
 	idx, err := a.load()
 	if err != nil {
@@ -38,8 +39,8 @@ func (a *App) moveOne(id, lane string) (*core.Task, *RepeatReport, error) {
 		rep, succ = r, s
 		a.applyLane(idx, t, lane, now)
 		return nil
-	}, func(ix *core.Index) error {
-		return a.flushOccurrences(ix, []*pendingOccurrence{succ})
+	}, func(ix *core.Index) (map[string]string, error) {
+		return a.stageOccurrences(ix, []*pendingOccurrence{succ}), nil
 	})
 	if err != nil {
 		return nil, nil, err
@@ -68,12 +69,56 @@ func (a *App) applyLane(idx *core.Index, t *core.Task, lane string, now time.Tim
 	a.enterLane(t, lane, now)
 	if was != lane && len(idx.PriorityPeers(lane, t.Priority, t.ID)) > 0 {
 		from := t.Priority
-		t.Priority = idx.NextPriority(lane, a.Cfg.PriorityDefault, a.Cfg.PriorityStep)
+		t.Priority = a.tailPriority(idx, lane, t.ID)
 		if lane == a.Cfg.DoneLane {
 			return
 		}
 		a.noteWrite(idx, "priority %d was already taken in lane %q — %s placed at the lane's tail (%d); `furrow set %s --before <ref>` positions it", from, lane, t.ID, t.Priority, t.ID)
 	}
+}
+
+// tailPriority is the priority that places a task after every other task of
+// lane: the one for an add, for a lane change that lands on a tie, and for a
+// generated occurrence. id is the task when idx already holds it in the lane,
+// "" otherwise. Where the lane has no number left past its last task, the rest
+// of the lane is respaced in idx and a note says so: `renumbered` reports only
+// what a `--before` or `--after` moved.
+func (a *App) tailPriority(idx *core.Index, lane, id string) int {
+	p, changes := idx.NextPriority(lane, id, a.Cfg.PriorityDefault, a.Cfg.PriorityStep)
+	if len(changes) > 0 {
+		applyRespace(idx, changes)
+		a.noteWrite(idx, "lane %q had no priority left after its last task (the range is %d..%d) — respaced %d other task(s) in it, in the same order", lane, core.PriorityMin, core.PriorityMax, len(changes))
+	}
+	return p
+}
+
+// applyRespace writes a respace's moves into idx. The moved tasks keep their
+// `updated`: a respace is bookkeeping, not progress.
+func applyRespace(idx *core.Index, changes []core.PriorityChange) {
+	for _, c := range changes {
+		t, _ := idx.Find(c.ID)
+		t.Priority = c.To
+	}
+}
+
+// checkRanges refuses a priority, a value or an effort outside the range a
+// shard is written in; nil is one the write does not name. A priority past it
+// would wrap in the arithmetic of a later placement, and an estimate past it
+// used to be stored as another number. noEstimate is how the calling command
+// spells "no estimate", for the reader who typed 0 to mean that.
+func checkRanges(id string, priority, value, effort *int, noEstimate string) error {
+	if priority != nil && (*priority < core.PriorityMin || *priority > core.PriorityMax) {
+		return core.Validationf(id, "priority %d is outside %d..%d", *priority, core.PriorityMin, core.PriorityMax)
+	}
+	for _, e := range []struct {
+		name  string
+		asked *int
+	}{{"value", value}, {"effort", effort}} {
+		if e.asked != nil && (*e.asked < core.EstimateMin || *e.asked > core.EstimateMax) {
+			return core.Validationf(id, "%s %d is outside %d..%d; %s", e.name, *e.asked, core.EstimateMin, core.EstimateMax, fmt.Sprintf(noEstimate, e.name))
+		}
+	}
+	return nil
 }
 
 // enterLane is applyLane without the priority: the lane and the closed stamp
@@ -90,7 +135,7 @@ func (a *App) enterLane(t *core.Task, lane string, now time.Time) {
 		// updated could differ by seconds on one write.
 		closed := now
 		t.Closed = &closed
-	case lane != a.Cfg.DoneLane && was == a.Cfg.DoneLane:
+	case lane != a.Cfg.DoneLane && lane != was: // `was` may be the done lane before a rename
 		t.Closed = nil
 	}
 }
@@ -110,43 +155,28 @@ func (a *App) noteSharedPriority(idx *core.Index, t *core.Task) {
 // the lane BEFORE other work (the CLI's selection preview: previewing a write
 // against a lane the apply would refuse would be a lie).
 func (a *App) CheckLane(lane string) error {
-	if !a.Cfg.IsLane(lane) {
-		return a.unknownLaneErr("", lane)
-	}
-	return nil
+	return a.laneWritable("", lane)
 }
 
 // retitleHeading rewrites body's leading ATX H1 heading to `# <title>`, returning
-// the new body and whether it changed. The heading is the first non-blank line
-// when that line is an H1 — a single `#` then a space, so `##` and `#foo` are not
-// treated as one — and only its text is replaced; everything after is preserved
+// the new body and whether it changed. core.TitleLine says which line the
+// heading is; only its text is replaced, and everything after is preserved
 // byte-for-byte. An empty (or whitespace-only) body is seeded `# <title>`,
-// matching add. A non-empty body whose first non-blank line is not an H1 is
-// returned unchanged: the title then lives only in the shard, with nothing to
-// keep in sync. The one line allowed ABOVE the heading is a generated
-// occurrence's `previous: [[id]]` back-link (occurrenceBody puts it on line 1),
-// otherwise every occurrence of a repeating task would keep its stale heading
-// through a retitle. Operates on LF-delimited markdown (furrow's on-disk form).
+// matching add. Any other body with no title line is returned unchanged: the
+// title then lives only in the shard, with nothing to keep in sync. Operates on
+// LF-delimited markdown (furrow's on-disk form).
 func retitleHeading(body, title string) (string, bool) {
 	want := "# " + title
 	if strings.TrimSpace(body) == "" {
 		return want + "\n", true
 	}
-	lines := strings.Split(body, "\n")
-	for i, ln := range lines {
-		if strings.TrimSpace(ln) == "" || isPreviousLine(ln) {
-			continue // skip leading blank lines and an occurrence's back-link before the heading
-		}
-		if !strings.HasPrefix(ln, "# ") {
-			return body, false // first real line isn't an H1 — leave the body alone
-		}
-		if ln == want {
-			return body, false
-		}
-		lines[i] = want
-		return strings.Join(lines, "\n"), true
+	i, ln := core.TitleLine(body)
+	if i < 0 || ln == want {
+		return body, false
 	}
-	return body, false
+	lines := strings.Split(body, "\n")
+	lines[i] = want
+	return strings.Join(lines, "\n"), true
 }
 
 // labelDelta returns cur with every entry in remove dropped and every entry in
@@ -173,6 +203,20 @@ func labelDelta(cur, add, remove []string) []string {
 	return next
 }
 
+// namedLabels is the labels of cur that --rm-label names. The flag reads its
+// value without the space around it, so a label stored with some (a batch
+// line's, an older furrow's `--add-label 'a, b'`) is compared without it too:
+// no command could take it off otherwise.
+func namedLabels(cur, remove []string) []string {
+	var named []string
+	for _, l := range cur {
+		if slices.ContainsFunc(remove, func(r string) bool { return strings.TrimSpace(r) == strings.TrimSpace(l) }) {
+			named = append(named, l)
+		}
+	}
+	return named
+}
+
 // mutate loads, finds, applies fn, stamps Updated when fn actually changed
 // something, and saves — the common shape of every single-task edit. Returns the
 // updated task.
@@ -181,7 +225,7 @@ func (a *App) mutate(id string, fn func(*core.Task)) (*core.Task, error) {
 	if err != nil {
 		return nil, err
 	}
-	return a.mutateIn(idx, id, fn)
+	return a.mutateIn(idx, idx.ResolveID(id), fn)
 }
 
 // mutateIn is mutate minus the load: it applies fn to a task in an index the
@@ -214,14 +258,18 @@ func (a *App) mutateInErr(idx *core.Index, id string, fn func(*core.Task) error)
 // a close that mints the next occurrence — because core.Index holds tasks by
 // value: appending can move the backing array, so the insert has to happen once
 // every *core.Task pointer this function holds is done being used.
-func (a *App) mutateInPost(idx *core.Index, id string, fn func(*core.Task) error, post func(*core.Index) error) (*core.Task, error) {
+//
+// post writes nothing. It returns the bodies the edit lands with (the
+// occurrence's prose, a heading a rename moved), and the skeleton writes them
+// and the index as one write (saveProseAndIndex).
+func (a *App) mutateInPost(idx *core.Index, id string, fn func(*core.Task) error, post func(*core.Index) (map[string]string, error)) (*core.Task, error) {
 	return a.mutateInPostAt(idx, id, a.Clock.Now(), fn, post)
 }
 
 // mutateInPostAt is mutateInPost with the write's instant chosen by the
 // caller — so an edit that stamps another clock field inside fn (a close's
 // `closed`) and the `updated` stamp here carry ONE instant.
-func (a *App) mutateInPostAt(idx *core.Index, id string, now time.Time, fn func(*core.Task) error, post func(*core.Index) error) (*core.Task, error) {
+func (a *App) mutateInPostAt(idx *core.Index, id string, now time.Time, fn func(*core.Task) error, post func(*core.Index) (map[string]string, error)) (*core.Task, error) {
 	t, i := idx.Find(id)
 	if i < 0 {
 		return nil, a.notFoundTask(id)
@@ -236,12 +284,13 @@ func (a *App) mutateInPostAt(idx *core.Index, id string, now time.Time, fn func(
 	if err := a.stampIfChangedAt(t, before, now); err != nil {
 		return nil, err
 	}
+	var prose map[string]string
 	if post != nil {
-		if err := post(idx); err != nil {
+		if prose, err = post(idx); err != nil {
 			return nil, err
 		}
 	}
-	if err := a.saveIndex(idx); err != nil {
+	if err := a.saveProseAndIndex(idx, prose); err != nil {
 		return nil, err
 	}
 	saved, _ := idx.Find(id)
@@ -288,6 +337,21 @@ func (a *App) stampIfChangedAt(t *core.Task, before []byte, now time.Time) error
 		t.Updated = now
 	}
 	return nil
+}
+
+// Unchanged reports whether this process's write left t, one of the tasks it
+// returned, as it found it: shard and body. False for a task the board did not
+// have before.
+func (a *App) Unchanged(t *core.Task) bool {
+	if a.preWrite == nil || a.bodiesTouched[t.ID] {
+		return false
+	}
+	was, i := a.preWrite.Find(t.ID)
+	if i < 0 {
+		return false
+	}
+	same, err := sameShard(*was, *t)
+	return err == nil && same
 }
 
 // shardChanged is the comparison itself, for the batch paths: they stamp every

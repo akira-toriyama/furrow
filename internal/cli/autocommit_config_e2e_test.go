@@ -60,7 +60,6 @@ func TestAutoCommit_ConfigArmsOffTheBoardDoNotCommit(t *testing.T) {
 		args []string
 	}{
 		{"set", []string{"config", "set", "--user", "repo", "o/infra"}},
-		{"path", []string{"config", "path"}},
 		{"", []string{"config"}},
 	}
 	// `init` cannot be run to a commit: it refuses (exit 2, so the hook never

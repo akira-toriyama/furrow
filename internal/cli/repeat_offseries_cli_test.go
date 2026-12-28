@@ -63,9 +63,6 @@ func TestSetDueOffTheSeriesSaysSoOnBothChannels(t *testing.T) {
 	if strings.Contains(se, said) || strings.Contains(stdout, "repeat_warnings") {
 		t.Errorf("the re-anchoring write was warned about:\nstdout: %s\nstderr: %s", stdout, se)
 	}
-	if !strings.Contains(stdout, `"repeat_anchor"`) {
-		t.Fatalf("set --json: no repeat_anchor in the envelope:\n%s", stdout)
-	}
 	var moved []struct {
 		After struct {
 			Due          string `json:"due"`

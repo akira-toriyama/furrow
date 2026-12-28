@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 GOTOOLCHAIN=local go build -o bin/furrow ./cmd/furrow
 
 # BSD awk rejects a newline inside -v values, so hand the table over as a file.
-table="$(mktemp)"
+table="$(mktemp "${TMPDIR:-/tmp}/gen-command-table.XXXXXX")"
 trap 'rm -f "$table"' EXIT
 ./bin/furrow commands > "$table"
 

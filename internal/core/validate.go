@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 )
 
@@ -41,51 +40,6 @@ const (
 // names, URLs, spaces), not against every invalid GitHub name.
 var repoShapeRe = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+$`)
 
-// CheckSave is the prelude every Store.Save runs before it touches anything:
-// the write gate (writable, the store's own Writable) and then the duplicate-id
-// refusal. One function so the stores — and the app's preview store, which
-// must refuse exactly what the real Save would — cannot drift apart.
-func CheckSave(idx *Index, writable func() error) error {
-	if err := writable(); err != nil {
-		return err
-	}
-	return CheckUniqueIDs(idx)
-}
-
-// CheckUniqueIDs is the write-side twin of lint's duplicate-id error. Save keys
-// shards by id, so an index carrying one id twice would collapse the two into
-// one file — and the stale-shard sweep then DELETES the loser's file: measured
-// on such a board (a hand-copied shard, same inner id under another filename),
-// a single ordinary `furrow add` destroyed one task and removed its shard at
-// exit 0. Both stores call this before touching anything, so the destruction
-// becomes a refusal. Reads stay open on purpose — show/lint must keep working
-// to diagnose the board — and a misnamed shard whose id is UNIQUE is
-// deliberately not caught here: Save rewriting it under its canonical filename
-// is repair, not loss.
-func CheckUniqueIDs(idx *Index) error {
-	count := make(map[string]int, len(idx.Tasks))
-	for i := range idx.Tasks {
-		count[idx.Tasks[i].ID]++
-	}
-	var dups []string
-	for id, n := range count {
-		if n > 1 {
-			dups = append(dups, id)
-		}
-	}
-	if len(dups) == 0 {
-		return nil
-	}
-	sort.Strings(dups)
-	plural := ""
-	if len(dups) > 1 {
-		plural = "s"
-	}
-	return Validationf(dups[0],
-		"duplicate task id%s %s — a save keeps one shard per id and DELETES the rest, so nothing was written; repair the extra shard by hand (give it its own id, or remove the file) — `furrow lint` flags every duplicate",
-		plural, strings.Join(dups, ", "))
-}
-
 // SameTask reports whether a and b, found under one id in the hot store and in
 // archive/, are copies of ONE task — what an archive or unarchive stopped
 // between its two writes leaves — rather than two tasks sharing an id, which a
@@ -111,26 +65,13 @@ func SameTask(a, b *Task) bool {
 // second store read, so they live in EpicProblems (epic_lint.go) beside the rest
 // of the epic vocabulary rather than being smuggled in through another parameter.
 func Validate(idx *Index, laneOrder []string, idPattern *regexp.Regexp) []Problem {
-	var out []Problem
-	seen := map[string]int{}
+	out := TaskIDProblems(idx, idPattern)
 	ids := map[string]bool{}
 	for _, t := range idx.Tasks {
 		ids[t.ID] = true
 	}
 
 	for _, t := range idx.Tasks {
-		switch {
-		case t.ID == "":
-			out = append(out, Problem{SevError, "empty-id", t.ID, "task has an empty id"})
-		case idPattern != nil && !idPattern.MatchString(t.ID):
-			out = append(out, Problem{SevError, "id-pattern", t.ID, fmt.Sprintf("id %q does not match the configured id pattern", t.ID)})
-		}
-
-		seen[t.ID]++
-		if seen[t.ID] == 2 { // report each duplicate id once
-			out = append(out, Problem{SevError, "duplicate-id", t.ID, fmt.Sprintf("duplicate id: %s", t.ID)})
-		}
-
 		if Unlaned(t.Lane, laneOrder) {
 			// The finding named no way out, unlike its neighbours (t-25cv): the
 			// lane left [lanes], or a hand-edit wrote one that was never there.
@@ -172,21 +113,32 @@ func Unlaned(lane string, laneOrder []string) bool {
 	return !slices.Contains(laneOrder, lane)
 }
 
+// TaskIDProblems is the id findings of a store's tasks (Shards.IDProblems):
+// empty-id, id-pattern (idPattern nil skips it) and duplicate-id. An empty-id
+// finding names the shards, where idx met them.
+func TaskIDProblems(idx *Index, idPattern *regexp.Regexp) []Problem {
+	recs := make([]*Task, len(idx.Tasks))
+	for i := range idx.Tasks {
+		recs[i] = &idx.Tasks[i]
+	}
+	return TaskShards.IDProblems(recs, idPattern, idx.ShardNames)
+}
+
 // EstimateProblems warns about any value/effort outside the 1..5 scale. It is a
 // backstop for hand-edits: the marshaller clamps on every write (Canonicalize),
 // so an out-of-range estimate can only reach disk by hand-editing a task shard
 // (tasks/<id>.json — there is no index.json)
-// — and would be silently rounded on the next write. Run this on the RAW index
-// (before Canonicalize) so the stray is still visible. Findings are warnings,
-// not errors: the data still loads and the clamp keeps it sane.
+// — and would be silently rounded on the next write. A task reads clamped, so
+// the stray is the one its decoder noted (noteTaskShard). Findings are
+// warnings, not errors: the data still loads and the clamp keeps it sane.
 func EstimateProblems(idx *Index) []Problem {
 	var out []Problem
 	for _, t := range idx.Tasks {
-		if t.Value != nil && (*t.Value < EstimateMin || *t.Value > EstimateMax) {
-			out = append(out, Problem{SevWarn, "value-range", t.ID, fmt.Sprintf("value %d is outside %d..%d; it will be clamped on the next write", *t.Value, EstimateMin, EstimateMax)})
+		if v := t.asRead.value; v != nil {
+			out = append(out, Problem{SevWarn, "value-range", t.ID, fmt.Sprintf("value %d is outside %d..%d; it will be clamped on the next write", *v, EstimateMin, EstimateMax)})
 		}
-		if t.Effort != nil && (*t.Effort < EstimateMin || *t.Effort > EstimateMax) {
-			out = append(out, Problem{SevWarn, "effort-range", t.ID, fmt.Sprintf("effort %d is outside %d..%d; it will be clamped on the next write", *t.Effort, EstimateMin, EstimateMax)})
+		if v := t.asRead.effort; v != nil {
+			out = append(out, Problem{SevWarn, "effort-range", t.ID, fmt.Sprintf("effort %d is outside %d..%d; it will be clamped on the next write", *v, EstimateMin, EstimateMax)})
 		}
 	}
 	return out

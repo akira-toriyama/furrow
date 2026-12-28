@@ -147,7 +147,7 @@ case "$(uname -m)" in
 esac
 native="$dist/furrow_${v}_${os}_${arch}.tar.gz"
 if [ -n "$arch" ] && [ -f "$native" ]; then
-  tmp="$(mktemp -d)"
+  tmp="$(mktemp -d "${TMPDIR:-/tmp}/check-release-artifacts.XXXXXX")"
   if tar -xzf "$native" -C "$tmp" furrow 2>/dev/null; then
     got="$("$tmp/furrow" --version 2>/dev/null || true)"
     case "$got" in

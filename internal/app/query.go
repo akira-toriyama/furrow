@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"sort"
 	"strconv"
@@ -15,30 +16,34 @@ import (
 
 // qualifierVocab is the set of field qualifiers `-q` understands (the
 // candidates offered on an unknown field): the enum/text fields, the ordinals,
-// the four dates (three system stamps + the promised `due`), the direct-edge
+// the five dates (three system stamps + the `start` and `due` a human sets), the direct-edge
 // graph qualifiers, and their transitive twins (descendant-of/ancestor-of —
 // the deps DAG walked to a fixpoint; the v5 parent hierarchy they were first
 // sketched against is gone, and epic membership is the epic: qualifier).
 var qualifierVocab = []string{
-	"lane", "epic", "follows", "label", "repo", "assignee-repo", "claim", "id", "title", "body",
+	"lane", "epic", "follows", "label", "repo", "assignee-repo", "id", "title", "body",
 	"value", "effort", "priority", "roi",
-	"created", "updated", "closed", "due",
+	"created", "updated", "closed", "start", "due",
 	"depends-on", "blocks", "descendant-of", "ancestor-of",
 }
 
 // presenceVocab is the field set has:/no: accept.
 var presenceVocab = []string{
-	"label", "repo", "assignee-repo", "claim", "epic", "value", "effort", "deps", "refs", "checklist", "closed", "body", "due", "repeat", "follows",
+	"label", "repo", "assignee-repo", "epic", "value", "effort", "deps", "refs", "checklist", "closed", "body", "start", "due", "repeat", "follows",
 }
 
 // stateVocab is the is: flag set.
 var stateVocab = []string{"actionable", "blocked", "stale", "open", "closed", "draft", "unfiled", "unlaned", "overdue", "delegated"}
 
 // isDateField reports whether f is one of the date qualifiers — the three system
-// timestamps plus `due`, the one date a human sets rather than furrow stamping.
+// timestamps plus the two a human sets rather than furrow stamping.
 func isDateField(f string) bool {
-	return f == "created" || f == "updated" || f == "closed" || f == "due"
+	return f == "created" || f == "updated" || f == "closed" || isCalendarField(f)
 }
+
+// isCalendarField reports whether f is a date a human types in the board's
+// calendar (`--start`, `--due`), where a bare day is that calendar's.
+func isCalendarField(f string) bool { return f == "start" || f == "due" }
 
 // taskPred is a compiled `-q` predicate over one task. Evaluation may load a
 // body on demand (free text, body:, has:body), so it can fail with a store
@@ -82,6 +87,110 @@ func (a *App) queryPred(raw string, idx *core.Index, r queryRead) (taskPred, err
 		return nil, nil
 	}
 	return a.compileQuery(raw, idx, r)
+}
+
+// JoinQueries ANDs the values of a repeated -q into the one string QueryOpts.Query
+// takes: the grammar ANDs terms by juxtaposition, so a space joins them. Each is
+// parsed alone first — a quote one leaves open would be closed by the next, and
+// two queries nobody can read would pass as one that means neither. A fault's
+// offset counts over the joined string, as the binder's does. A value with no
+// term adds none; the CLI refuses one before it gets here (refuseEmptyFlags).
+func JoinQueries(qs []string) (string, error) {
+	var joined strings.Builder
+	for _, q := range qs {
+		sep := ""
+		if joined.Len() > 0 {
+			sep = " "
+		}
+		terms, err := query.Parse(q)
+		if err != nil {
+			return "", queryParseErr(err, joined.Len()+len(sep))
+		}
+		if len(terms) > 0 {
+			joined.WriteString(sep + q)
+		}
+	}
+	return joined.String(), nil
+}
+
+// UnmatchedIDs returns the id: values of o.Query that begin the id of no task in
+// the store o reads, in the order typed, and those of them that a task in the
+// other store does have (the archive under a read of the board, the board under
+// --archived). An id: value that finds nothing is no fault of the query, as a
+// ref that finds nothing is (resolveTaskRefs): it is a prefix. But `ls -q
+// id:a,b,c` is how several tasks are read at once, and a row that is not there
+// was the one sign that an id was mistyped (t-yp8r). A `-id:` value counts too:
+// excluding nothing, it leaves the task it was meant to spare in the selection
+// of a write.
+//
+// A read with a window (stats' --since/--until) covers both stores, so only what
+// neither has is left out of it.
+func (a *App) UnmatchedIDs(o QueryOpts) (ids, elsewhere []string, err error) {
+	return unmatchedIDs(o, func(archived bool) (*core.Index, error) {
+		if archived == o.Archived {
+			return a.listIndex(o)
+		}
+		return a.otherIndex(o.Archived), nil
+	})
+}
+
+// unmatchedIDs is App.UnmatchedIDs over the caller's own snapshots; index is
+// asked for a store only when the query has an id: value left to find in it.
+func unmatchedIDs(o QueryOpts, index func(archived bool) (*core.Index, error)) (ids, elsewhere []string, err error) {
+	terms, err := query.Parse(o.Query)
+	if err != nil {
+		return nil, nil, queryParseErr(err, 0)
+	}
+	for _, term := range terms {
+		if term.Kind != query.Qualifier || term.Field != "id" {
+			continue
+		}
+		for _, v := range term.Values {
+			if !slices.Contains(ids, v.Text) {
+				ids = append(ids, v.Text)
+			}
+		}
+	}
+	// missing is the values idx has no task for; a nil idx has none at all.
+	missing := func(vals []string, idx *core.Index) []string {
+		if idx == nil {
+			return vals
+		}
+		return slices.DeleteFunc(slices.Clone(vals), func(v string) bool {
+			return slices.ContainsFunc(idx.Tasks, func(t core.Task) bool { return idPrefix(t.ID, v) })
+		})
+	}
+	if len(ids) == 0 {
+		return nil, nil, nil
+	}
+	idx, err := index(o.Archived)
+	if err != nil {
+		return nil, nil, err
+	}
+	if ids = missing(ids, idx); len(ids) == 0 {
+		return nil, nil, nil
+	}
+	if idx, err = index(!o.Archived); err != nil {
+		return nil, nil, err
+	}
+	nowhere := missing(ids, idx)
+	if o.Since != nil || o.Until != nil {
+		return nowhere, nil, nil
+	}
+	return ids, slices.DeleteFunc(slices.Clone(ids), func(v string) bool { return slices.Contains(nowhere, v) }), nil
+}
+
+// queryParseErr is a parse fault as the exit-2 envelope: term + offset are
+// enough for a front-end to underline the offending token without re-lexing the
+// query. base is where the parsed text starts in the query the offset counts
+// over.
+func queryParseErr(err error, base int) *core.Error {
+	e := &core.Error{Code: core.CodeValidation, Kind: core.KindQueryParse, Msg: "invalid query: " + err.Error()}
+	var pe *query.ParseError
+	if errors.As(err, &pe) {
+		e.Details = map[string]any{"term": pe.Term, "offset": base + pe.Offset}
+	}
+	return e
 }
 
 // queryCompiler carries the state a query's terms bind against: the loaded
@@ -269,7 +378,7 @@ func (c *queryCompiler) resolveEpicRef(field string, v query.Value, epics []core
 	case here == 0:
 		side, read := "the archive's", "--archived "
 		if c.archived {
-			side, read = "the live board's", ""
+			side, read = "the board's", ""
 		}
 		carriersBy = fmt.Sprintf("only %s tasks carry it — `furrow ls %s-q \"%s:'%s'\"` lists them", side, read, field, lit)
 	}
@@ -296,7 +405,7 @@ func (c *queryCompiler) resolveEpicRef(field string, v query.Value, epics []core
 		case 1:
 			return whole[0], nil
 		case 0:
-			return "", c.hintOtherCarriers(field, lit, epicNotFound(lit, epics))
+			return "", c.epicMiss(field, lit, epicNotFound(lit, epics, c.app.EpicLanes()))
 		default:
 			return "", &core.Error{Code: core.CodeValidation, Kind: core.KindEpicAmbiguous, Msg: fmt.Sprintf("epic %q is ambiguous (%s)", lit, strings.Join(whole, ", ")), Candidates: whole}
 		}
@@ -325,18 +434,19 @@ func (c *queryCompiler) resolveEpicRef(field string, v query.Value, epics []core
 	case carried:
 		return lit, nil
 	}
-	return "", c.hintOtherCarriers(field, lit, rerr)
+	return "", c.epicMiss(field, lit, rerr)
 }
 
-// hintOtherCarriers appends, to a not-found, where else the pointer lives —
-// the other store's tasks carry it — with the read that lists them; a union
-// read has already looked there.
-func (c *queryCompiler) hintOtherCarriers(field, lit string, rerr *core.Error) *core.Error {
+// epicMiss completes a not-found: with the word that the ref is a task's id
+// (epicRefMiss), and with where else the pointer lives — the other store's tasks
+// carry it — and the read that lists them; a union read has already looked there.
+func (c *queryCompiler) epicMiss(field, lit string, rerr *core.Error) *core.Error {
+	rerr = core.AsError(c.app.epicRefMiss(lit, rerr))
 	if rerr.Kind == core.KindEpicNotFound && c.wider == nil {
 		if o := c.other(); o != nil && carries(o, field, lit) {
 			side, read := "the archive's", "--archived "
 			if c.archived {
-				side, read = "the live board's", ""
+				side, read = "the board's", ""
 			}
 			rerr.Msg += fmt.Sprintf(" — %s tasks point at it: `furrow ls %s-q '%s:%s'` lists them", side, read, field, lit)
 		}
@@ -373,7 +483,7 @@ func (c *queryCompiler) resolveEpicRefs(term query.Term) ([]string, error) {
 				// kind and the candidates stay — a consumer branching on
 				// epic-not-found still lands here.
 				if _, perr := core.ParseAnchor(v.Text); perr == nil {
-					ce.Msg += fmt.Sprintf(" — follows: names the EPIC whose day the due follows, not the day itself: `due:%s` selects by date, and the day lives on the epic (`furrow epic set <epic> --anchor %s`)", v.Text, v.Text)
+					ce.Msg += fmt.Sprintf(" — follows: names the EPIC whose day a task's dates follow, not the day itself: `due:%s` selects by date, and the day lives on the epic (`furrow epic set <epic> --anchor %s`)", v.Text, v.Text)
 				}
 			}
 		}
@@ -415,7 +525,12 @@ func (c *queryCompiler) resolveTaskRefs(term query.Term) ([]taskRef, error) {
 	refs := make([]taskRef, 0, len(term.Values))
 	var missing []string
 	for _, v := range term.Values {
-		id := v.Text
+		// An id in any letter case (Index.ResolveID), in this snapshot or,
+		// in a union read, the other one.
+		id := c.idx.ResolveID(v.Text)
+		if c.wider != nil && !c.idx.Has(id) {
+			id = c.wider.ResolveID(id)
+		}
 		switch {
 		case c.idx.Has(id):
 			refs = append(refs, taskRef{id: id, here: true})
@@ -477,7 +592,7 @@ func (c *queryCompiler) whereElse(term query.Term, ids []string, extra map[strin
 	}
 	side, flag, key := "the archive", "--archived ", "archived"
 	if c.archived {
-		side, flag, key = "the live board", "", "live"
+		side, flag, key = "the board", "", "live"
 	}
 	msg := ""
 	if len(held) > 0 {
@@ -494,10 +609,11 @@ func (c *queryCompiler) whereElse(term query.Term, ids []string, extra map[strin
 // other returns the snapshot this read is NOT scanning: the union read's other
 // snapshot when the caller passed one (wider), else the archive under a live
 // read or the live board under an archived one (loadOther), taken once per
-// compile and only on a miss; nil when there is none — an in-memory store
-// has no archive. A snapshot read resolves nothing there: it consults it to
+// compile and only when a term needs it; nil when there is none — an in-memory
+// store has no archive. A snapshot read resolves no ref there: it consults it to
 // SAY where a missed ref lives (whereElse), the way `show`'s not-found hints
-// at the archive. A union read (wider) resolves against both, findTask and
+// at the archive, and an archived one to learn which deps are done
+// (archivedDone). A union read (wider) resolves against both, findTask and
 // reach reading the other snapshot's edges too, because the union promised both.
 func (c *queryCompiler) other() *core.Index {
 	if c.wider != nil {
@@ -508,6 +624,13 @@ func (c *queryCompiler) other() *core.Index {
 		c.otherIdx = c.loadOther()
 	}
 	return c.otherIdx
+}
+
+// idPrefix reports whether v is the id, or the start of it, in any letter
+// case: an id is the same id in any case (core.Index.ResolveID), so `id:T-AB`
+// reads t-abc as `show T-ABC` does.
+func idPrefix(id, v string) bool {
+	return len(id) >= len(v) && strings.EqualFold(id[:len(v)], v)
 }
 
 // findTask is Index.Find over the snapshot and, in a union read, the other
@@ -530,9 +653,9 @@ func (c *queryCompiler) findTask(id string) *core.Task {
 // edgeRefs is resolveTaskRefs for the two qualifiers that read the NAMED
 // task's own deps (blocks:, ancestor-of:): every ref must be a task of this
 // snapshot — or, in a union read, of the other snapshot, whose task is then
-// read through findTask — because a snapshot read never derives facts from the
-// other store (GetBatchArchived's reasoning — two reads disagreeing about one
-// task is the defect that rule closes). A ref this snapshot only carries as a
+// read through findTask — because the rows and the edges of a read are its own
+// snapshot's. All an archived read takes from the board is which deps are done
+// (archivedDone). A ref this snapshot only carries as a
 // dep is exit 2 (details.outside) saying where its edges are readable, or
 // that no store holds it — on the live board, lint's dep-missing.
 func (c *queryCompiler) edgeRefs(term query.Term) ([]string, error) {
@@ -569,7 +692,7 @@ func (c *queryCompiler) edgeRefs(term query.Term) ([]string, error) {
 		// the write selectors take -q but not --archived.
 		side, flag, key := "the archive", "--archived ", "archived"
 		if c.archived {
-			side, flag, key = "the live board", "", "live"
+			side, flag, key = "the board", "", "live"
 		}
 		extra[key] = held
 		msg += fmt.Sprintf("; %s holds %s — `furrow ls %s-q '%s:%s'` reads its edges, `furrow show %s%s` names them", side, strings.Join(held, ", "), flag, term.Field, strings.Join(held, ","), strings.Join(held, " "), strings.TrimSuffix(" "+flag, " "))
@@ -605,14 +728,7 @@ func stampTerm(err error, term query.Term, extra map[string]any) error {
 func (a *App) compileQuery(raw string, idx *core.Index, r queryRead) (taskPred, error) {
 	q, err := query.Parse(raw)
 	if err != nil {
-		e := &core.Error{Code: core.CodeValidation, Kind: core.KindQueryParse, Msg: "invalid query: " + err.Error()}
-		var pe *query.ParseError
-		if errors.As(err, &pe) {
-			// term + offset: enough for a front-end to underline the offending
-			// token without re-lexing the query.
-			e.Details = map[string]any{"term": pe.Term, "offset": pe.Offset}
-		}
-		return nil, e
+		return nil, queryParseErr(err, 0)
 	}
 
 	loadBody := r.loadBody
@@ -634,7 +750,11 @@ func (a *App) compileQuery(raw string, idx *core.Index, r queryRead) (taskPred, 
 			switch t.Field {
 			case "actionable", "blocked":
 				if c.doneIDs == nil {
-					c.doneIDs = a.doneSet(idx)
+					if r.archived {
+						c.doneIDs = a.archivedDone(idx, c.other())
+					} else {
+						c.doneIDs = a.doneSet(idx)
+					}
 				}
 			}
 		}
@@ -675,6 +795,9 @@ func (c *queryCompiler) compileTerm(term query.Term) (func(*core.Task) bool, err
 
 	switch term.Kind {
 	case query.FreeText:
+		if err := c.missingColonErr(term); err != nil {
+			return nil, err
+		}
 		// Free text = furrow search's walk (core.FindText: title, checklist,
 		// refs, body) with its default substring needle, so `-q foo` finds what
 		// `furrow search foo` finds. The body is consulted only when the shard
@@ -694,7 +817,7 @@ func (c *queryCompiler) compileTerm(term query.Term) (func(*core.Task) bool, err
 		return neg(func(t *core.Task) bool {
 			switch f {
 			case "actionable":
-				return a.actionable(c.idx, t, c.doneIDs)
+				return a.actionable(c.idx, t, c.doneIDs, c.now)
 			case "blocked":
 				return len(blockedDeps(t, c.doneIDs)) > 0
 			case "stale":
@@ -755,6 +878,8 @@ func (c *queryCompiler) compileTerm(term query.Term) (func(*core.Task) bool, err
 				return len(t.Checklist) > 0
 			case "closed":
 				return t.Closed != nil
+			case "start":
+				return t.Start != nil
 			case "due":
 				return t.Due != nil
 			case "repeat":
@@ -762,18 +887,15 @@ func (c *queryCompiler) compileTerm(term query.Term) (func(*core.Task) bool, err
 				// the rule, so has:repeat is "the recurring work on this board".
 				return t.Repeat != ""
 			case "follows":
-				// The dues that follow an epic's day — the reschedule's moving
-				// side; `has:due no:follows` is the other side, the dates the
-				// other side or the calendar fixed.
+				// The tasks whose dates follow an epic's day — the reschedule's
+				// moving side; `has:due no:follows` and `has:start no:follows`
+				// are the other side, the dates the other side or the calendar
+				// fixed.
 				return t.Follows != ""
 			case "assignee-repo":
 				// A named worker, delegated or not (is:delegated is the
 				// narrower one: an assignee outside the task's own repos).
 				return t.AssigneeRepo != ""
-			case "claim":
-				// Held NOW: the index was settled when it was loaded, so a
-				// claim that ran out, or one on a closed task, is not here.
-				return t.Claim != nil
 			case "body":
 				// Non-whitespace body content. Note `add` seeds every body with
 				// a heading, so no:body means a body someone deliberately
@@ -787,6 +909,60 @@ func (c *queryCompiler) compileTerm(term query.Term) (func(*core.Task) bool, err
 		return c.compileQualifier(term, neg)
 	}
 	return nil, &core.Error{Code: core.CodeValidation, Kind: core.KindQueryParse, Msg: "unhandled query term"}
+}
+
+// missingColonErr refuses a bare word that spells a qualifier with `=`, `!=`, `<`
+// or `>` where its colon belongs: `lane=ready`, `value>=3`. As free text it
+// matched nothing at exit 0, which reads as "no task is ready". The message and
+// the candidate give the same term as -q takes it, and the message the way to
+// search for the text itself. nil for any other word: a quoted one, or one whose
+// first half names no qualifier (`foo=bar`). A key of the board's meta counts as
+// one, although no query reads it (`meta.pr:5` is refused too).
+func (c *queryCompiler) missingColonErr(term query.Term) error {
+	word := strings.TrimLeft(term.Raw, "-")
+	at := strings.IndexAny(word, "=<>")
+	if at < 0 || strings.ContainsAny(word, `'"`) {
+		return nil
+	}
+	name, value, not := word[:at], word[at:], term.Not
+	if n, ok := strings.CutSuffix(name, "!"); ok && value[0] == '=' {
+		name, not = n, !not
+	} else if v, ok := strings.CutPrefix(value, "<>"); ok {
+		value, not = v, !not
+	}
+	refuse := func(says string, candidates ...string) error {
+		return termErr(unknownQueryErr(core.KindQueryParse, fmt.Sprintf("invalid query: %s (in %q)", says, term.Raw), candidates), term, nil)
+	}
+	name = strings.ToLower(name) // the parser folds a field's case
+	for key := range c.app.Cfg.MetaKeys {
+		if name == "meta."+strings.ToLower(key) {
+			return refuse("no query reads meta: filter the --json rows with jq, as `furrow set --help` shows")
+		}
+	}
+	switch {
+	case isOrderedField(name):
+		value = strings.TrimLeft(value, "=")
+	case slices.Contains(qualifierVocab, name), name == "is", name == "has", name == "no":
+		value = strings.TrimLeft(value, "=<>") // it takes no comparison
+	default:
+		return nil
+	}
+	dash := map[bool]string{true: "-"}
+	says := func(fixed string) string {
+		return name + " takes a colon: write " + fixed + ", or quote the word (" + dash[term.Not] + `"` + word + `") to search for that text`
+	}
+	fixed := dash[not] + name + ":"
+	if strings.Trim(value, "<>=") == "" {
+		return refuse(says(fixed + "<value>"))
+	}
+	fixed += value
+	return refuse(says(fixed), fixed)
+}
+
+// isOrderedField reports whether -q compares f and takes a range of it: the
+// numbers and the dates.
+func isOrderedField(f string) bool {
+	return f == "value" || f == "effort" || f == "priority" || f == "roi" || isDateField(f)
 }
 
 func (c *queryCompiler) compileQualifier(term query.Term, neg func(func(*core.Task) bool) func(*core.Task) bool) (func(*core.Task) bool, error) {
@@ -805,10 +981,9 @@ func (c *queryCompiler) compileQualifier(term query.Term, neg func(func(*core.Ta
 	// carries the field's allowed operators in details (t-ehk7's unmet v1
 	// acceptance line), so a front-end can offer the legal ones instead of
 	// parsing them out of the message.
-	ordinal := f == "value" || f == "effort" || f == "priority" || f == "roi"
-	if term.Op != query.Eq && !ordinal && !isDateField(f) {
+	if term.Op != query.Eq && !isOrderedField(f) {
 		return nil, termErr(
-			unknownQueryErr(core.KindQueryType, "field "+strconv.Quote(f)+" takes an equality value, not a comparison/range (only value/effort/priority/roi and created/updated/closed/due are ordered)", nil),
+			unknownQueryErr(core.KindQueryType, "field "+strconv.Quote(f)+" takes an equality value, not a comparison/range (only value/effort/priority/roi and created/updated/closed/start/due are ordered)", nil),
 			term, map[string]any{"allowed_operators": []string{"="}})
 	}
 
@@ -832,9 +1007,9 @@ func (c *queryCompiler) compileQualifier(term query.Term, neg func(func(*core.Ta
 		return neg(func(t *core.Task) bool { return slices.Contains(vals, t.Epic) }), nil
 
 	case "follows":
-		// The tasks whose due follows an epic's day. The ref resolves as -e does
+		// The tasks whose dates follow an epic's day. The ref resolves as -e does
 		// (resolveEpicRefs) — NOT as `set --follows` does: that write also
-		// demands the epic carry a day, because a due cannot follow a day never
+		// demands the epic carry a day, because a date cannot follow a day never
 		// declared; a read must still list the followers of an epic whose day
 		// was cleared, which is exactly the `set -q 'follows:<epic>'
 		// --clear-follows` the clear's own stderr note prescribes.
@@ -881,12 +1056,6 @@ func (c *queryCompiler) compileQualifier(term query.Term, neg func(func(*core.Ta
 		}
 		return neg(func(t *core.Task) bool { return anyRepoMatch(t.Repos, resolved) }), nil
 
-	case "claim":
-		// The tasks a name holds now. The name is compared as written — furrow
-		// reads nothing into it, so there is no folding and no short form.
-		vals := valTexts(term.Values)
-		return neg(func(t *core.Task) bool { return t.Claim != nil && slices.Contains(vals, t.Claim.By) }), nil
-
 	case "assignee-repo":
 		// The repo that works the task, resolved exactly as repo: is (and so
 		// as -r and --assignee-repo are): a short name must name one known
@@ -908,7 +1077,7 @@ func (c *queryCompiler) compileQualifier(term query.Term, neg func(func(*core.Ta
 		vals := valTexts(term.Values)
 		return neg(func(t *core.Task) bool {
 			for _, v := range vals {
-				if t.ID == v || strings.HasPrefix(t.ID, v) {
+				if idPrefix(t.ID, v) {
 					return true
 				}
 			}
@@ -932,7 +1101,7 @@ func (c *queryCompiler) compileQualifier(term query.Term, neg func(func(*core.Ta
 		vals := term.Values
 		return neg(func(t *core.Task) bool { return anyTextMatch(c.body(t), vals, false) }), nil
 
-	case "created", "updated", "closed", "due":
+	case "created", "updated", "closed", "start", "due":
 		return c.compileDate(term, neg)
 
 	case "value", "effort", "priority", "roi":
@@ -1034,8 +1203,10 @@ func compileNumeric(term query.Term, neg func(func(*core.Task) bool) func(*core.
 	}
 
 	parse := func(s string) (float64, error) {
+		// ParseFloat takes "nan" and "inf" too. NaN compares false with every
+		// number, so `-value:nan` would select every task.
 		n, err := strconv.ParseFloat(s, 64)
-		if err != nil {
+		if err != nil || math.IsNaN(n) || math.IsInf(n, 0) {
 			return 0, termErr(unknownQueryErr(core.KindQueryType, "field "+strconv.Quote(f)+" needs a number, got "+strconv.Quote(s), nil), term, nil)
 		}
 		return n, nil
@@ -1043,6 +1214,9 @@ func compileNumeric(term query.Term, neg func(func(*core.Task) bool) func(*core.
 
 	switch term.Op {
 	case query.Between:
+		if err := rangeDotsErr(term); err != nil {
+			return nil, err
+		}
 		var lo, hi float64
 		haveLo, haveHi := term.Values[0].Text != "*", term.Values[1].Text != "*"
 		if haveLo {
@@ -1058,6 +1232,9 @@ func compileNumeric(term query.Term, neg func(func(*core.Task) bool) func(*core.
 				return nil, err
 			}
 			hi = n
+		}
+		if haveLo && haveHi && lo > hi {
+			return nil, backwardRangeErr(term)
 		}
 		return neg(func(t *core.Task) bool {
 			v, ok := getVal(t)
@@ -1116,6 +1293,32 @@ func compileNumeric(term query.Term, neg func(func(*core.Task) bool) func(*core.
 			return false
 		}), nil
 	}
+}
+
+// rangeDotsErr refuses a range written with three dots or more: it splits at the
+// first two, and the rest of them would read as the end's decimal point (`2...3`
+// as 2 to .3). It lives here, not in the parser, because only an ordered field
+// has ranges — `title:wait...` is refused for what it is.
+func rangeDotsErr(term query.Term) error {
+	if end := term.Values[1]; end.Quoted || !strings.HasPrefix(end.Text, ".") {
+		return nil
+	}
+	return termErr(unknownQueryErr(core.KindQueryType,
+		"a range has two dots between its ends ("+term.Field+":A..B), and an end below 1 is written 0.5", nil), term, nil)
+}
+
+// backwardRangeErr refuses a range whose first end is past its second: it holds
+// nothing on any board, and negated it holds every task. The message ends in the
+// range with its ends swapped; neither a number nor a date needs the quotes it
+// may have been typed with.
+func backwardRangeErr(term query.Term) error {
+	not := ""
+	if term.Not {
+		not = "-"
+	}
+	return termErr(unknownQueryErr(core.KindQueryType,
+		"the range is backwards, so it holds nothing; write "+
+			not+term.Field+":"+term.Values[1].Text+".."+term.Values[0].Text, nil), term, nil)
 }
 
 // unknownQueryErr builds an exit-2 query validation error with a stable kind

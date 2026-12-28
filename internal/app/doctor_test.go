@@ -4,9 +4,11 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/akira-toriyama/furrow/v11/internal/config"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/gittest"
 	"github.com/akira-toriyama/furrow/v11/internal/testutil"
@@ -101,6 +103,13 @@ func TestDoctorNoBoardsIsTheDiagnosis(t *testing.T) {
 	}
 }
 
+func writeFile(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestDoctorBoardAndScopeExistence(t *testing.T) {
 	root := t.TempDir()
 	missingBoard := filepath.Join(root, "nowhere", DirName)
@@ -128,6 +137,181 @@ func TestDoctorBoardAndScopeExistence(t *testing.T) {
 	// Errors sort before warns before infos.
 	if r.Problems[0].Code != "board-missing" {
 		t.Errorf("errors must sort first, got %+v", r.Problems)
+	}
+}
+
+// Each configured board reports what was read and never a guess: the repo as
+// declared, the scopes resolved, the vocabulary and schema triple of a board
+// that opened, and an EMPTY vocabulary beside an unreadable triple for one that
+// is not there. An entry with no scopes clamps away as a finding.
+func TestDoctorBoardEntriesReportWhatTheyRead(t *testing.T) {
+	boardParent := t.TempDir()
+	real := mustInitBoard(t, boardParent)
+	missing := filepath.Join(t.TempDir(), "nowhere", DirName)
+	testutil.UserConfig(t,
+		testutil.BoardEntry(real, "auto", boardParent)+
+			"\n"+testutil.BoardEntry(missing, "owner/repo", "/somewhere")+
+			"\n[[board]]\npath = \"/dropped/no/scopes\"\n")
+
+	r := mustDoctor(t, t.TempDir())
+	if len(r.Boards) != 2 {
+		t.Fatalf("boards = %d entries, want 2 (the scope-less one clamps away): %+v", len(r.Boards), r.Boards)
+	}
+	live, dead := r.Boards[0], r.Boards[1]
+	if live.Store != real || !live.Exists {
+		t.Errorf("live entry: store=%q exists=%t, want %q/true", live.Store, live.Exists, real)
+	}
+	if live.Repo != "auto" {
+		t.Errorf("repo must stay DECLARED (%q), never resolved", live.Repo)
+	}
+	if len(live.Scopes) != 1 || live.Scopes[0] != boardParent {
+		t.Errorf("scopes = %v, want [%s]", live.Scopes, boardParent)
+	}
+	if len(live.Lanes) == 0 || live.SchemaState != SchemaCurrent || !live.Writable {
+		t.Errorf("live entry must carry the board's vocabulary and a current schema triple: %+v", live.BoardEntry)
+	}
+
+	if dead.Store != missing || dead.Exists {
+		t.Errorf("missing entry: store=%q exists=%t, want %q/false", dead.Store, dead.Exists, missing)
+	}
+	if dead.Repo != "owner/repo" {
+		t.Errorf("the declared repo must survive on a missing board: %+v", dead.BoardEntry)
+	}
+	if dead.Lanes == nil || len(dead.Lanes) != 0 {
+		t.Errorf("a board that was never opened reports an EMPTY (not nil, not default) vocabulary: %#v", dead.Lanes)
+	}
+	if dead.SchemaState != SchemaUnreadable || dead.Writable || dead.SchemaVersion != 0 {
+		t.Errorf("missing board triple = %+v, want {0, unreadable, false}", dead.SchemaTriple)
+	}
+
+	clamped := false
+	for _, n := range findProblems(r, "global-config-clamp") {
+		clamped = clamped || strings.Contains(r.Problems[n].Msg, "/dropped/no/scopes")
+	}
+	if !clamped {
+		t.Errorf("the clamped entry must surface as a global-config-clamp finding, got %+v", r.Problems)
+	}
+}
+
+// A board that cannot be read says which file stopped it. Whichever of the two
+// it was, doctor blamed "config.toml or meta.json" and sent the operator to the
+// git history, over a line that every other command names (t-v66x).
+func TestDoctorUnreadableBoardNamesTheCause(t *testing.T) {
+	for name, c := range map[string]struct{ file, text, want, not string }{
+		"config.toml":          {"config.toml", "[lanes]\n\n[[epic]]\n", "config.toml:3: [[epic]] is an array of tables, but epic is one table; write [epic]", "meta.json"},
+		"meta.json":            {"meta.json", "{", "— meta.json is unreadable: ", "config.toml"},
+		"meta.json, archive's": {"archive/meta.json", "{", "archive store: meta.json is unreadable: ", "config.toml"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			scope := t.TempDir()
+			board := mustInitBoard(t, filepath.Join(scope, "projects"))
+			path := filepath.Join(board, c.file)
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(c.text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			testutil.UserConfig(t, testutil.BoardEntry(board, "auto", scope))
+
+			r := mustDoctor(t, "")
+			n := findProblems(r, "board-unreadable")
+			if len(n) != 1 || r.Problems[n[0]].Severity != "error" || r.Problems[n[0]].ID != board {
+				t.Fatalf("want one board-unreadable error on %s, got %+v", board, r.Problems)
+			}
+			if msg := r.Problems[n[0]].Msg; !strings.Contains(msg, c.want) || strings.Contains(msg, c.not) {
+				t.Errorf("message = %q\nwant it to say %q and nothing of %s", msg, c.want, c.not)
+			}
+		})
+	}
+}
+
+// The finding is the probe's own answer, not a second look at the board: a file
+// mended between the two left a row that said unreadable with no problem beside
+// it (t-mh2d).
+func TestDoctorKeepsTheCauseTheProbeSaw(t *testing.T) {
+	board := mustInitBoard(t, t.TempDir())
+	meta := filepath.Join(board, "meta.json")
+	good, err := os.ReadFile(meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, meta, "{")
+	db := DoctorBoard{BoardEntry: probeBoardEntry(board, []string{}, config.GlobalBoard{}, isDir)}
+	writeFile(t, meta, string(good))
+
+	ps := doctorBoardProblems(context.Background(), &db, "config.toml")
+	if n := findProblems(&DoctorReport{Problems: ps}, "board-unreadable"); len(n) != 1 || !strings.Contains(ps[n[0]].Msg, "meta.json is unreadable") {
+		t.Errorf("state %q with problems %+v, want one board-unreadable with the cause", db.SchemaState, ps)
+	}
+}
+
+// One shard that does not parse fails every read that loads it, and doctor
+// looked at meta.json alone and called the board healthy (t-mh2d). The finding
+// carries the read's own error, so it names the file.
+func TestDoctorReportsAShardThatDoesNotLoad(t *testing.T) {
+	scope := t.TempDir()
+	board := mustInitBoard(t, filepath.Join(scope, "projects"))
+	a, err := openAt(board)
+	if err != nil {
+		t.Fatal(err)
+	}
+	epic, err := a.EpicAdd("epic", EpicAddOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	live, err := a.Add("live", AddOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	aged, err := a.Add("aged", AddOpts{Lane: "done"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ArchiveIDs([]string{aged.ID}, false); err != nil {
+		t.Fatal(err)
+	}
+	testutil.UserConfig(t, testutil.BoardEntry(board, "", scope))
+	if r := mustDoctor(t, ""); !r.Healthy {
+		t.Fatalf("precondition: a board whose shards load is healthy: %+v", r.Problems)
+	}
+
+	for _, file := range []string{"tasks/" + live.ID + ".json", "epics/" + epic.ID + ".json", "archive/tasks/" + aged.ID + ".json"} {
+		path := filepath.Join(board, file)
+		good, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, path, "<<<<<<< HEAD\n"+string(good))
+		r := mustDoctor(t, "")
+		n := findProblems(r, "board-unreadable")
+		if r.Healthy || len(n) != 1 || r.Problems[n[0]].Severity != "error" || r.Problems[n[0]].ID != board || !strings.Contains(r.Problems[n[0]].Msg, "— "+file+": ") {
+			t.Errorf("%s broken: healthy = %t, problems = %+v; want one board-unreadable error naming the file", file, r.Healthy, r.Problems)
+		}
+		writeFile(t, path, string(good))
+	}
+}
+
+// A [[board]] repo that every command ignores with a warning is a problem here
+// too. doctor called the machine healthy (t-v66x).
+func TestDoctorFlagsABoardRepoThatIsIgnored(t *testing.T) {
+	scope := t.TempDir()
+	board := mustInitBoard(t, filepath.Join(scope, "projects"))
+	for repo, bad := range map[string]bool{"nope": true, "a/b/c": true, "AUTO": true, "auto": false, "": false, "o/r": false} {
+		testutil.UserConfig(t, testutil.BoardEntry(board, repo, scope))
+		r := mustDoctor(t, "")
+		n := findProblems(r, "global-config-clamp")
+		if (len(n) == 1) != bad || r.Healthy == bad {
+			t.Errorf("repo %q: healthy = %t, problems = %+v; want a finding: %t", repo, r.Healthy, r.Problems, bad)
+			continue
+		}
+		if bad && !strings.Contains(r.Problems[n[0]].Msg, "repo \""+repo+"\"") {
+			t.Errorf("the finding must quote the repo %q: %q", repo, r.Problems[n[0]].Msg)
+		}
+		// The file and the line of the key, as a warning about a type has them.
+		if bad && !strings.Contains(r.Problems[n[0]].Msg, "config.toml:4: repo") {
+			t.Errorf("the finding must name the line of repo: %q", r.Problems[n[0]].Msg)
+		}
 	}
 }
 
@@ -189,6 +373,68 @@ func TestDoctorAssertedDirMustResolve(t *testing.T) {
 	}
 }
 
+// A pointer that leads to no board fails every command below it, so it is a
+// problem at cwd too, where "no board" is otherwise a fact: doctor printed `ok`
+// there, and called the pointer one "redirecting elsewhere" (t-mh2d). It is one
+// finding where the cwd probe and the scope scan meet the same directory, and
+// none while FURROW_DIR answers for every directory.
+func TestDoctorReportsAPointerThatLeadsNowhere(t *testing.T) {
+	root := t.TempDir()
+	scope := filepath.Join(root, "org")
+	board := mustInitBoard(t, filepath.Join(scope, "projects"))
+	broken := filepath.Join(scope, "repo1")
+	sub := filepath.Join(broken, "sub")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pointer := filepath.Join(broken, PointerName)
+	testutil.UserConfig(t, testutil.BoardEntry(board, "", scope))
+
+	for text, want := range map[string]string{
+		"board = \"../projects/.furrow\"\nboard = 1\n": PointerName + ":2: ",
+		"board = \"../gone/.furrow\"\n":                filepath.Join(scope, "gone", DirName),
+	} {
+		writeFile(t, pointer, text)
+		for cwd, ids := range map[string][]string{broken: {broken}, sub: {broken, sub}, root: {broken}} {
+			r := mustDoctor(t, cwd)
+			n := findProblems(r, "dir-unresolved")
+			var got []string
+			for _, i := range n {
+				got = append(got, r.Problems[i].ID)
+				if r.Problems[i].Severity != "error" || !strings.Contains(r.Problems[i].Msg, want) {
+					t.Errorf("cwd %s, pointer %q: %+v, want an error saying %q", cwd, text, r.Problems[i], want)
+				}
+			}
+			if r.Healthy || !slices.Equal(got, ids) {
+				t.Errorf("cwd %s, pointer %q: healthy = %t, dir-unresolved on %v, want it on %v", cwd, text, r.Healthy, got, ids)
+			}
+			for _, i := range findProblems(r, "scope-shadowed") {
+				if r.Problems[i].ID == broken {
+					t.Errorf("a pointer that leads nowhere redirects nowhere: %+v", r.Problems[i])
+				}
+			}
+		}
+	}
+	t.Setenv(EnvDir, board)
+	if r := mustDoctor(t, broken); !r.Healthy {
+		t.Errorf("FURROW_DIR answers there, so nothing is broken: %+v", r.Problems)
+	}
+}
+
+// Every message that calls an entry `[[board]] #N` counts the entries of the
+// file, not the ones that are left after a mistake drops one (t-mh2d).
+func TestDoctorNumbersBoardEntriesAsTheFileDoes(t *testing.T) {
+	scope := t.TempDir()
+	board := mustInitBoard(t, filepath.Join(scope, "projects"))
+	entry := testutil.BoardEntry(board, "", scope)
+	testutil.UserConfig(t, "[[board]]\nscopes = [\"/x\"]\n\n"+entry+entry)
+
+	r := mustDoctor(t, "")
+	if n := findProblems(r, "board-duplicate-path"); len(n) != 1 || !strings.Contains(r.Problems[n[0]].Msg, "entries #2, #3 all") {
+		t.Errorf("want board-duplicate-path naming #2 and #3, got %+v", r.Problems)
+	}
+}
+
 func TestDoctorShadowOptOutCheckout(t *testing.T) {
 	root := t.TempDir()
 	scope := filepath.Join(root, "org")
@@ -229,6 +475,10 @@ func TestDoctorEnvOverrides(t *testing.T) {
 	if r.Healthy {
 		t.Error("a broken env override must be unhealthy")
 	}
+	// It answers nothing, and an empty config is what unsetting it leads to.
+	if n := findProblems(r, "no-boards"); len(n) != 1 || r.Problems[n[0]].Severity != core.SevWarn {
+		t.Errorf("a broken FURROW_DIR keeps the no-boards warn: %+v", r.Problems)
+	}
 
 	// A working override is deliberate setup: INFO, so it never reddens, but it
 	// must be said — it shadows every configured board.
@@ -238,13 +488,16 @@ func TestDoctorEnvOverrides(t *testing.T) {
 	if n := findProblems(r, "env-override"); len(n) != 1 || r.Problems[n[0]].Severity != SevInfo {
 		t.Fatalf("want one env-override info, got %+v", r.Problems)
 	}
-	if len(findProblems(r, "no-boards")) != 1 {
-		t.Errorf("FURROW_DIR does not substitute for board config — no-boards still warns: %+v", r.Problems)
+	// Every invocation resolves to it, so no [[board]] is missing: a note, and a
+	// CI job whose whole setup is FURROW_DIR passes (t-ayjw).
+	if n := findProblems(r, "no-boards"); len(n) != 1 || r.Problems[n[0]].Severity != SevInfo || !r.Healthy {
+		t.Errorf("no-boards must be info under a working FURROW_DIR, and the report healthy: %+v", r.Problems)
 	}
 }
 
 // FURROW_BOARD substitutes for a configured [[board]] (it IS a board), so
-// no-boards must NOT fire — unlike FURROW_DIR, which bypasses boards entirely.
+// no-boards must NOT fire — unlike FURROW_DIR, which bypasses boards entirely
+// and leaves it a note.
 func TestDoctorEnvBoardSuppressesNoBoards(t *testing.T) {
 	testutil.UserConfig(t, "")
 	board := mustInitBoard(t, filepath.Join(t.TempDir(), "projects"))
@@ -349,8 +602,7 @@ func TestDoctorEnvBoardLinesMatchDiscovery(t *testing.T) {
 	if p := envLine(r); p.Code != "env-override" || !strings.Contains(p.Msg, "has no effect") {
 		t.Errorf("with FURROW_DIR set the override has no effect and must say so: %+v", p)
 	}
-	// An override with no effect substitutes for no [[board]] either: the
-	// board-less machine must still warn, or a broken setup reads healthy.
+	// An override with no effect substitutes for no [[board]] either.
 	if len(findProblems(r, "no-boards")) != 1 {
 		t.Errorf("FURROW_BOARD outranked by FURROW_DIR must not suppress no-boards: %+v", r.Problems)
 	}
@@ -553,12 +805,12 @@ func TestDoctorNoBoardsIsInfoWhereTheWalkAnswers(t *testing.T) {
 			t.Errorf("a cwd with no board keeps the warn: %+v", r.Problems)
 		}
 	})
-	t.Run("FURROW_DIR answers one invocation, not the directory: still a warn", func(t *testing.T) {
+	t.Run("FURROW_DIR answers everywhere: info", func(t *testing.T) {
 		t.Setenv(EnvDir, store)
-		r := mustDoctor(t, repo)
+		r := mustDoctor(t, t.TempDir())
 		hits := findProblems(r, "no-boards")
-		if len(hits) != 1 || r.Problems[hits[0]].Severity != core.SevWarn {
-			t.Errorf("FURROW_DIR does not make the directory resolve: %+v", r.Problems)
+		if len(hits) != 1 || r.Problems[hits[0]].Severity != SevInfo || !r.Healthy || !strings.Contains(r.Problems[hits[0]].Msg, EnvDir) {
+			t.Errorf("want an info that names FURROW_DIR, in a healthy report: %+v", r.Problems)
 		}
 	})
 }

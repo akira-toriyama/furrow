@@ -31,13 +31,20 @@ const DirectiveKeyword = "SetLane-task"
 // the first token verbatim (a body-file URL or a bare id); ID is the task id
 // pulled out of it; Lane is the optional merge-target lane (empty = annotate
 // only, the GTD "just referenced" case). Unreadable marks a line that has a
-// directive's shape and is not one (directiveShape); it carries Raw alone.
+// directive's shape and is not one (directiveShape); it carries Raw alone, and
+// Words when its fault is more words than a task and a lane. So does a line in a
+// code block or a comment, whose In says which: it is not a directive whatever it
+// says.
 type directive struct {
 	Link       string
 	ID         string
 	Lane       string
 	Raw        string
 	Unreadable bool
+	Words      []string    // what follows the colon, when it is too much
+	Line       int         // 1-based
+	In         core.Region // "" outside code and comments
+	OpenedAt   int         // the line that opens In when nothing closes it, else 0
 }
 
 var (
@@ -45,11 +52,13 @@ var (
 	// first word that starts with `Set` and contains `-task`, then a colon
 	// (tolerant of leading markdown list/quote markers, case-insensitive). It
 	// captures the word, the blanks before the colon and the rest. Only the
-	// word DirectiveKeyword with the colon directly after it and a task named
-	// IS a directive; every other match is reported, not skipped. A misspelt
+	// word DirectiveKeyword with the colon directly after it, a task named and
+	// at most a lane after that IS a directive; every other match is reported,
+	// not skipped. The words after the lane used to be dropped, so
+	// `SetLane-task: <id> done but not yet` closed the task. A misspelt
 	// keyword used to match nothing at all, so the apply said "no directives
 	// found", exited 0, and the PR merged with its task left where it was.
-	directiveShape = regexp.MustCompile(`(?im)^[ \t>*-]*(Set[^\s:]*-task[^\s:]*)([ \t]*):[ \t]*(.*?)[ \t]*$`)
+	directiveShape = regexp.MustCompile(`(?i)^[ \t>*-]*(Set[^\s:]*-task[^\s:]*)([ \t]*):[ \t]*(.*?)[ \t]*$`)
 	// idFromLink pulls the body-file stem out of a .../bodies/<id>.md link. It is
 	// prefix-agnostic (does not assume "t-") since the store owns the id format.
 	idFromLink = regexp.MustCompile(`/bodies/([A-Za-z0-9_-]+)\.md`)
@@ -58,19 +67,33 @@ var (
 // parseDirectives extracts every directive-shaped line from arbitrary text (a
 // PR body, a commit message), in the order written. The id is taken from a
 // /bodies/<id>.md link, else the first token verbatim (a bare id). A line
-// that does not start with `Set` is prose and is never looked at.
+// that does not start with `Set` is prose and is never looked at. A line is
+// looked at without the HTML comments in it.
 func parseDirectives(text string) []directive {
 	var out []directive
-	for _, m := range directiveShape.FindAllStringSubmatch(text, -1) {
-		d := directive{Raw: strings.TrimSpace(m[0])}
+	for _, part := range core.TextParts(text) {
+		m := directiveShape.FindStringSubmatch(part.Text)
+		if m == nil {
+			continue
+		}
+		d := directive{Raw: strings.TrimSpace(m[0]), Line: part.Line, In: part.Region, OpenedAt: part.OpenedAt}
+		if d.In != core.RegionProse {
+			out = append(out, d)
+			continue
+		}
 		fields := strings.Fields(m[3])
 		if !strings.EqualFold(m[1], DirectiveKeyword) || m[2] != "" || len(fields) == 0 {
 			d.Unreadable = true
 			out = append(out, d)
 			continue
 		}
+		if len(fields) > 2 {
+			d.Unreadable, d.Words = true, fields
+			out = append(out, d)
+			continue
+		}
 		d.Link = fields[0]
-		if len(fields) >= 2 {
+		if len(fields) == 2 {
 			d.Lane = fields[1]
 		}
 		if sm := idFromLink.FindStringSubmatch(fields[0]); sm != nil {
@@ -154,6 +177,20 @@ type ApplyResult struct {
 	Ref      string         `json:"ref,omitempty"`
 	DryRun   bool           `json:"dry_run,omitempty"`
 	Outcomes []ApplyOutcome `json:"outcomes"`
+	// Unread is every line that has a directive's shape and stands in a closed
+	// code block or HTML comment: an example, or a footer put there by
+	// mistake. It is no outcome, because the example is what a PR that
+	// explains the footer holds; without it, the mistake was the PR that
+	// merges and closes nothing with no trace.
+	Unread []UnreadLine `json:"unread"`
+}
+
+// UnreadLine is one directive-shaped line that was not read as a directive.
+type UnreadLine struct {
+	// Not "line": that key is a string in attach's envelope.
+	Line   int         `json:"line_number"` // 1-based, in the text given
+	Text   string      `json:"text"`
+	Inside core.Region `json:"inside"`
 }
 
 // WorstCode returns the most severe per-directive exit code, so the CLI can exit
@@ -189,6 +226,13 @@ func (r ApplyResult) WorstCode() int {
 // Every decision reads only the board's config ([lanes].order, .terminal,
 // .done and openLane); no lane name is special-cased.
 //
+// A line in a fenced code block or an HTML comment is not read, and is listed in
+// Unread. Where nothing closes the block or the comment, the page shows the
+// rest of the text as code, or not at all, and the author most likely lost a
+// closing line above a real footer. Reading that line could close an example's
+// task, and passing over it could leave the real one open, so it is neither:
+// it is a failed directive that names the line to close.
+//
 // When ref is non-empty each touched task gets a one-line body annotation
 // recording the ref + event, deduped by exact line so re-runs are idempotent.
 // Validation (an unknown id or lane, a line that has a directive's shape and
@@ -223,27 +267,48 @@ func (a *App) applyDirectives(text, ref string, mode ApplyMode, openLane string)
 	if openLane == "" {
 		openLane = DefaultOpenLane
 	}
-	res := ApplyResult{On: string(mode), Ref: ref, Outcomes: []ApplyOutcome{}}
+	res := ApplyResult{On: string(mode), Ref: ref, Outcomes: []ApplyOutcome{}, Unread: []UnreadLine{}}
 
 	// ONE snapshot for every directive's lookup. A per-directive load answered
 	// "task not found" for ANY load failure — a board newer than this binary
 	// read as six missing tasks instead of schema-too-new — and a task that
 	// vanished between the existence probe and the fetch aborted the whole
 	// run with the per-directive miss (t-xypx). The writes below still load
-	// for themselves, as every mutator does.
+	// for themselves, as every mutator does, and applyOne puts the task it
+	// moved back into the snapshot: a second directive for that task decides
+	// from the lane the first one left it in, not from the one it had before.
 	idx, err := a.load()
 	if err != nil {
 		return res, err
 	}
 	for _, d := range parseDirectives(text) {
+		if d.In != core.RegionProse && d.OpenedAt == 0 {
+			res.Unread = append(res.Unread, UnreadLine{Line: d.Line, Text: d.Raw, Inside: d.In})
+			continue
+		}
+		d.ID = idx.ResolveID(d.ID)
 		out := ApplyOutcome{ID: d.ID, Lane: d.Lane, Action: "skipped"}
 
 		t, i := idx.Find(d.ID)
 		switch {
+		case d.OpenedAt != 0:
+			region, closer := "code block", "closing fence"
+			if d.In == core.RegionComment {
+				region, closer = "HTML comment", "`-->`"
+			}
+			fail(&out, core.Validationf("", "line %d, %q, was not read and moved no task: it is inside the %s that starts on line %d and never ends — add the %s, or move the footer above line %d", d.Line, d.Raw, region, d.OpenedAt, closer, d.OpenedAt))
+		case len(d.Words) > 0:
+			fail(&out, a.extraWordsErr(d))
 		case d.Unreadable:
 			fail(&out, core.Validationf("", "%q is not a directive and moved no task: a directive is `%s: <body URL or id> [<lane>]`", d.Raw, DirectiveKeyword))
 		case i < 0:
-			fail(&out, a.notFoundTask(d.ID))
+			// An epic's id names the epic command, as `move <epic> <lane>`
+			// does (epicMovedErr): the lane a merge moves to.
+			u := epicUse{}
+			if mode == OnMerge && d.Lane != "" {
+				u = epicUse{cmd: "move", lane: d.Lane}
+			}
+			fail(&out, a.notFoundTaskAs(d.ID, u))
 		case d.Lane != "" && !a.Cfg.IsLane(d.Lane):
 			fail(&out, a.unknownLaneErr(d.ID, d.Lane))
 		default:
@@ -256,6 +321,19 @@ func (a *App) applyDirectives(text, ref string, mode ApplyMode, openLane string)
 	return res, nil
 }
 
+// extraWordsErr refuses a directive line that goes on after its lane, or whose
+// lane is several words. Where the first of them is a lane, the line it would be
+// without the rest is spelled out. Elsewhere the first word may name no task.
+func (a *App) extraWordsErr(d directive) *core.Error {
+	task, lane, rest := d.Words[0], d.Words[1], d.Words[2:]
+	if a.Cfg.IsLane(lane) {
+		return core.Validationf("", "%q is not a directive and moved no task: %q comes after the lane — write `%s: %s %s`, and the rest on a line of its own",
+			d.Raw, strings.Join(rest, " "), DirectiveKeyword, task, lane)
+	}
+	return core.Validationf("", "%q is not a directive and moved no task: %q is not one word, as the lane has to be — a directive is `%s: <body URL or id> [<lane>]`, and the rest goes on a line of its own",
+		d.Raw, strings.Join(d.Words[1:], " "), DirectiveKeyword)
+}
+
 // applyOne performs the lane move (if any) and body annotation for a single
 // validated directive, recording the result in out. A refusal of the move —
 // validation, or one the write raises (a refused close, a read-only
@@ -263,6 +341,11 @@ func (a *App) applyDirectives(text, ref string, mode ApplyMode, openLane string)
 // error, and any error of the annotation, is returned and aborts the run.
 // There is no dry-run branch here: PreviewDirectives runs this same code on a
 // fork, which is what keeps a preview from promising a move the write refuses.
+//
+// The move and the annotation are one write (whole). The run is not: it
+// lands directive by directive, on purpose — a bad directive beside a good
+// one must not hold the good one back — so a run that stops leaves the
+// directives before the stop landed and the one it stopped in undone.
 func (a *App) applyOne(out *ApplyOutcome, t *core.Task, d directive, ref string, mode ApplyMode, openLane string) error {
 	target := ""
 	switch {
@@ -293,44 +376,63 @@ func (a *App) applyOne(out *ApplyOutcome, t *core.Task, d directive, ref string,
 		out.To = t.Lane
 	}
 
-	switch {
-	case target == "" || t.Lane == target:
-		// No lane change needed. When already in the target lane, skip the move
-		// so a re-run (or a no-op event) doesn't churn the `updated` stamp or the
-		// tracker's git history — keeping `apply` truly idempotent.
-		if target != "" {
-			out.To = t.Lane
-		}
-	default:
-		moved, rep, err := a.moveOne(d.ID, target)
-		if err != nil {
-			if core.ExitCode(err) >= int(core.CodeInternal) {
+	// res is out with what the write did: out takes it only once the write has
+	// landed, so a write that was put back reports nothing of itself.
+	res := *out
+	var landed *core.Task // the task as the move left it
+	var refused error     // the move's refusal: the directive's outcome, not the run's failure
+	err := a.whole(func() error {
+		switch {
+		case target == "" || t.Lane == target:
+			// No lane change needed. When already in the target lane, skip the move
+			// so a re-run (or a no-op event) doesn't churn the `updated` stamp or the
+			// tracker's git history — keeping `apply` truly idempotent.
+			if target != "" {
+				res.To = t.Lane
+			}
+		default:
+			moved, rep, err := a.moveOne(d.ID, target)
+			if err != nil {
+				if core.ExitCode(err) < int(core.CodeInternal) {
+					refused = err
+				}
 				return err
 			}
-			fail(out, err)
-			return nil
+			res.Action, res.To, res.Repeat = "moved", moved.Lane, rep
+			landed = moved
 		}
-		out.Action, out.To, out.Repeat = "moved", moved.Lane, rep
-	}
 
-	if ref != "" {
-		// A kept merge records the lane-less line: "merged → `in-progress`" in the
-		// body of a task that stayed done would claim a move that never happened.
-		applied := d.Lane
-		if out.Kept != "" {
-			applied = ""
-		}
-		line := annotationLine(mode, ref, applied)
-		changed, err := a.appendBodyOnce(d.ID, line)
-		if err != nil {
-			return err
-		}
-		if changed {
-			out.Note = line
-			if out.Action == "skipped" {
-				out.Action = "annotated"
+		if ref != "" {
+			// A kept merge records the lane-less line: "merged → `in-progress`" in the
+			// body of a task that stayed done would claim a move that never happened.
+			applied := d.Lane
+			if res.Kept != "" {
+				applied = ""
+			}
+			line := annotationLine(mode, ref, applied)
+			changed, err := a.appendBodyOnce(d.ID, line)
+			if err != nil {
+				return err
+			}
+			if changed {
+				res.Note = line
+				if res.Action == "skipped" {
+					res.Action = "annotated"
+				}
 			}
 		}
+		return nil
+	})
+	switch {
+	case err == nil:
+		*out = res
+		if landed != nil {
+			*t = *landed
+		}
+	case refused != nil:
+		fail(out, refused)
+	default:
+		return err
 	}
 	return nil
 }
@@ -399,14 +501,10 @@ func (a *App) appendBodyOnce(id, line string) (bool, error) {
 // present changes nothing and leaves the clock alone, which is what keeps a
 // re-run of the same PR event or attach a true no-op.
 func (a *App) appendBodyLine(idx *core.Index, id, line string) (bool, error) {
-	changed := false
-	_, err := a.mutateInErr(idx, id, func(t *core.Task) error {
+	_, changed, err := a.mutateProse(idx, id, func(*core.Task) (string, bool, error) {
 		body, err := a.Store.LoadBody(id)
-		if err != nil {
-			return err
-		}
-		if strings.Contains(body, line) {
-			return nil
+		if err != nil || strings.Contains(body, line) {
+			return "", false, err
 		}
 		var b strings.Builder
 		b.WriteString(body)
@@ -415,12 +513,7 @@ func (a *App) appendBodyLine(idx *core.Index, id, line string) (bool, error) {
 		}
 		b.WriteString(line)
 		b.WriteString("\n")
-		if err := a.saveBody(id, b.String()); err != nil {
-			return err
-		}
-		changed = true
-		t.Updated = a.Clock.Now()
-		return nil
+		return b.String(), true, nil
 	})
 	return changed, err
 }

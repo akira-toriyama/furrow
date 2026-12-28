@@ -281,7 +281,7 @@ func TestAddWarnsAboutAFifthWeekday(t *testing.T) {
 		t.Errorf("a fifth-to-last Friday of January alone did not carry its skipped-years note:\n%s", stdout)
 	}
 
-	if _, _, stdout = add("最終金曜", "monthly on last fri"); strings.Contains(stdout, "repeat_warnings") {
+	if _, _, stdout = add("最終金曜", "monthly on last fri"); !strings.Contains(stdout, `"repeat_warnings": []`) {
 		t.Errorf("`monthly on last fri` always lands; it must not be warned about:\n%s", stdout)
 	}
 }
@@ -315,7 +315,7 @@ func TestHasRepeatFindsOnlyTheLiveOccurrence(t *testing.T) {
 		t.Fatalf("done: %s", out)
 	}
 
-	out, code = run(t, "ls", "-q", "has:repeat", "--lane", "", "--json")
+	out, code = run(t, "ls", "-q", "has:repeat", "--json")
 	if code != 0 {
 		t.Fatalf("ls exit %d: %s", code, out)
 	}
@@ -562,7 +562,7 @@ func TestCLILsShowsRepeat(t *testing.T) {
 // where a series disappears.
 func TestCLITreeShowsRepeat(t *testing.T) {
 	initStore(t)
-	epic, code := run(t, "--json", "epic", "add", "ops", "-r", "o/r")
+	epic, code := run(t, "--json", "epic", "add", "ops")
 	if code != 0 {
 		t.Fatalf("epic add exit = %d:\n%s", code, epic)
 	}
@@ -956,7 +956,7 @@ func TestSetRepeatJSONCarriesTheBindWarnings(t *testing.T) {
 		t.Errorf("the shared skip note was said %d times on stderr, want once:\n%s", n, se)
 	}
 
-	// A clean rule has nothing to say, so the key is absent — not [] or null.
+	// A clean rule has nothing to say, so the envelope has no such key.
 	stdout, code = run(t, "set", onDay, "--repeat", "monthly on last", "--json")
 	if code != 0 {
 		t.Fatalf("set exit %d: %s", code, stdout)
@@ -1040,24 +1040,24 @@ func TestAddRepeatJSONCarriesTheBindWarnings(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("add exit %d: %s", code, stdout)
 	}
-	if strings.Contains(stdout, "repeat_warnings") {
-		t.Errorf("an anchor ON the lattice carried repeat_warnings:\n%s", stdout)
+	if !strings.Contains(stdout, `"repeat_warnings": []`) {
+		t.Errorf("an anchor ON the lattice: want an empty repeat_warnings:\n%s", stdout)
 	}
 
-	// --stdin shares the flags, so every task carries the note while stderr
+	// --batch with the shared flags: every task carries the note while stderr
 	// says it once.
-	stdout, se, code = runSplitIn(t, "a\nb\n", "add", "--stdin", "--due", "2026-09-15", "--repeat", "every 2 weeks on mon", "--json")
+	stdout, se, code = runSplitIn(t, titleLines(t, "a", "b"), "add", "--batch", "-", "--due", "2026-09-15", "--repeat", "every 2 weeks on mon", "--json")
 	if code != 0 {
-		t.Fatalf("add --stdin exit %d: %s%s", code, stdout, se)
+		t.Fatalf("add --batch - exit %d: %s%s", code, stdout, se)
 	}
 	var rows []struct {
 		RepeatWarnings []string `json:"repeat_warnings"`
 	}
 	if err := json.Unmarshal([]byte(stdout), &rows); err != nil {
-		t.Fatalf("add --stdin --json: %v\n%s", err, stdout)
+		t.Fatalf("add --batch - --json: %v\n%s", err, stdout)
 	}
 	if len(rows) != 2 || len(rows[0].RepeatWarnings) != 1 || len(rows[1].RepeatWarnings) != 1 {
-		t.Errorf("add --stdin --json: want the note on both tasks:\n%s", stdout)
+		t.Errorf("add --batch - --json: want the note on both tasks:\n%s", stdout)
 	}
 	if n := strings.Count(se, "not a date this rule lands on"); n != 1 {
 		t.Errorf("the shared note was said %d times on stderr, want once:\n%s", n, se)
@@ -1077,7 +1077,7 @@ func TestAddRepeatJSONCarriesTheBindWarnings(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout), &keyed); err != nil {
 		t.Fatalf("add --batch --json: %v\n%s", err, stdout)
 	}
-	if len(keyed) != 2 || keyed[0].Key != "off" || keyed[0].RepeatWarnings == nil || len(*keyed[0].RepeatWarnings) != 1 || keyed[1].RepeatWarnings != nil {
+	if len(keyed) != 2 || keyed[0].Key != "off" || keyed[0].RepeatWarnings == nil || len(*keyed[0].RepeatWarnings) != 1 || keyed[1].RepeatWarnings == nil || len(*keyed[1].RepeatWarnings) != 0 {
 		t.Errorf("add --batch --json: want the note on the off-lattice line only:\n%s", stdout)
 	}
 }
@@ -1086,23 +1086,24 @@ func TestAddRepeatJSONCarriesTheBindWarnings(t *testing.T) {
 // after the first one" — so nothing showed the until was the problem (t-ny6w).
 // add and set name it now, both stamps in the board calendar; an until on the
 // due's own board day is a series of one and keeps that text, as does a rule
-// refused for another reason. A raw DATE until is read where the expander reads
-// it, at UTC midnight: the due's own date in Tokyo, the evening before in New
-// York.
+// refused for another reason. A raw DATE until is its board day, as the short
+// spelling's is; a raw clock with no Z is read in UTC, so the stamp in the
+// refusal is what shows a midnight west of UTC to be the evening before.
 func TestAnUntilBeforeTheDueIsNamedAsTheCause(t *testing.T) {
 	initStore(t)
 	mustRun(t, "config", "set", "due.timezone", "Asia/Tokyo")
 	for _, c := range []struct{ rule, want, not string }{
-		{"daily until 2026-01-01", "the rule ends (until 2026-01-01 23:59 +09:00) before the series starts (its due, 2027-01-04 23:59 +09:00)", "no occurrence after the first one"},
+		{"daily until 2026-01-01", "the rule ends (until 2026-01-01 23:59 +09:00) before the series begins (its due, 2027-01-04 23:59 +09:00)", "no occurrence after the first one"},
 		{"daily until 2026-12-31", "the rule ends (until 2026-12-31 23:59 +09:00)", "no occurrence after the first one"},
 		{"FREQ=DAILY;UNTIL=20260101T000000Z", "the rule ends (until 2026-01-01 09:00 +09:00)", "no occurrence after the first one"},
-		{"daily until 2027-01-04", "no occurrence after the first one", "before the series starts"},
-		{"daily until 2027-01-04T23:59", "no occurrence after the first one", "before the series starts"},
-		{"daily until 2027-01-04T12:00", "no occurrence after the first one", "before the series starts"},
-		{"daily until 2027-01-04T08:00", "no occurrence after the first one", "before the series starts"}, // 2027-01-03 in UTC
-		{"FREQ=DAILY;UNTIL=20270104", "no occurrence after the first one", "before the series starts"},
-		{"weekly until 2027-01-08", "no occurrence after the first one", "before the series starts"},
-		{"FREQ=DAILY;INTERVAL=20000;UNTIL=20260101T000000Z", "interval", "before the series starts"},
+		{"daily until 2027-01-04", "no occurrence after the first one", "before the series begins"},
+		{"daily until 2027-01-04T23:59", "no occurrence after the first one", "before the series begins"},
+		{"daily until 2027-01-04T12:00", "no occurrence after the first one", "before the series begins"},
+		{"daily until 2027-01-04T08:00", "no occurrence after the first one", "before the series begins"}, // 2027-01-03 in UTC
+		{"FREQ=DAILY;UNTIL=20270104", "no occurrence after the first one", "before the series begins"},
+		{"FREQ=DAILY;UNTIL=20270103", "the rule ends (until 2027-01-03 23:59 +09:00)", "no occurrence after the first one"},
+		{"weekly until 2027-01-08", "no occurrence after the first one", "before the series begins"},
+		{"FREQ=DAILY;INTERVAL=20000;UNTIL=20260101T000000Z", "interval", "before the series begins"},
 	} {
 		fe, _ := runErr(t, "add", "x", "--due", "2027-01-04", "--repeat", c.rule)
 		if fe == nil || fe.Code != 2 || !strings.Contains(fe.Msg, c.want) || strings.Contains(fe.Msg, c.not) {
@@ -1111,13 +1112,190 @@ func TestAnUntilBeforeTheDueIsNamedAsTheCause(t *testing.T) {
 	}
 	id := addTask(t, "y", "--due", "2027-01-04")
 	fe, _ := runErr(t, "set", id, "--repeat", "daily until 2026-01-01")
-	if fe == nil || fe.Code != 2 || !strings.Contains(fe.Msg, "before the series starts (its due, 2027-01-04 23:59 +09:00)") {
+	if fe == nil || fe.Code != 2 || !strings.Contains(fe.Msg, "before the series begins (its due, 2027-01-04 23:59 +09:00)") {
 		t.Errorf("set --repeat with an until before the due = %+v, want exit 2 naming both dates", fe)
 	}
 
 	mustRun(t, "config", "set", "due.timezone", "America/New_York")
-	fe, _ = runErr(t, "add", "z", "--due", "2027-01-04", "--repeat", "FREQ=DAILY;UNTIL=20270104")
-	if fe == nil || fe.Code != 2 || !strings.Contains(fe.Msg, "the rule ends (until 2027-01-03 19:00 -05:00) before the series starts (its due, 2027-01-04 23:59 -05:00)") {
-		t.Errorf("a raw DATE until in New York = %+v, want it named at the UTC midnight the expander reads", fe)
+	for _, c := range []struct{ rule, want string }{
+		{"FREQ=DAILY;UNTIL=20270104", "no occurrence after the first one"},
+		{"FREQ=DAILY;UNTIL=20270104T000000", "the rule ends (until 2027-01-03 19:00 -05:00) before the series begins (its due, 2027-01-04 23:59 -05:00)"},
+	} {
+		fe, _ = runErr(t, "add", "z", "--due", "2027-01-04", "--repeat", c.rule)
+		if fe == nil || fe.Code != 2 || !strings.Contains(fe.Msg, c.want) {
+			t.Errorf("add --repeat %q in New York = %+v, want exit 2 saying %q", c.rule, fe, c.want)
+		}
+	}
+}
+
+// A raw UNTIL that is a bare DATE is the short spelling's `until <date>`: the
+// board's whole day. The library reads one as UTC midnight, and the series
+// ended a day short in Tokyo and in UTC and two days short in New York, where
+// a rule until the day after its due was refused as having nothing left. An
+// UNTIL with a clock is an instant, and stays one.
+func TestARawDateUntilEndsWithItsDay(t *testing.T) {
+	// series binds the rule on the 5th and closes it until it completes.
+	series := func(t *testing.T, rule string, loc *time.Location) string {
+		t.Helper()
+		id := addTask(t, rule, "--due", "2027-01-05", "--repeat", rule)
+		dates := []string{"2027-01-05"}
+		for len(dates) < 10 {
+			var envs []struct {
+				Repeat struct {
+					Occurrence *string `json:"occurrence"`
+					Due        *string `json:"due"`
+					Completed  bool    `json:"completed"`
+				} `json:"repeat_report"`
+			}
+			out := mustRun(t, "done", id, "--json")
+			if err := json.Unmarshal([]byte(out), &envs); err != nil || len(envs) != 1 {
+				t.Fatalf("done --json: %v\n%s", err, out)
+			}
+			r := envs[0].Repeat
+			if r.Completed {
+				break
+			}
+			if r.Occurrence == nil || r.Due == nil {
+				t.Fatalf("no occurrence and not completed:\n%s", out)
+			}
+			id = *r.Occurrence
+			at, err := time.Parse(time.RFC3339, *r.Due)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dates = append(dates, at.In(loc).Format("2006-01-02"))
+		}
+		return strings.Join(dates, " ")
+	}
+	const through8 = "2027-01-05 2027-01-06 2027-01-07 2027-01-08"
+	for _, c := range []struct{ zone, withClock string }{
+		{"America/New_York", "2027-01-05 2027-01-06 2027-01-07"},
+		{"Asia/Tokyo", through8},
+		{"UTC", through8},
+	} {
+		t.Run(c.zone, func(t *testing.T) {
+			loc, err := time.LoadLocation(c.zone)
+			if err != nil {
+				t.Skipf("no tzdata for %s: %v", c.zone, err)
+			}
+			initStore(t)
+			mustRun(t, "config", "set", "due.timezone", c.zone)
+			for _, r := range []struct{ rule, want string }{
+				{"daily until 2027-01-08", through8},
+				{"FREQ=DAILY;UNTIL=20270108", through8},
+				{"rrule:until=20270108;freq=daily", through8},
+				{"FREQ=DAILY;UNTIL=20270106", "2027-01-05 2027-01-06"},
+				{"FREQ=DAILY;UNTIL=20270108T235959", c.withClock},
+				{"FREQ=DAILY;UNTIL=20270108T235959Z", c.withClock},
+			} {
+				if got := series(t, r.rule, loc); got != r.want {
+					t.Errorf("%q runs %s, want %s", r.rule, got, r.want)
+				}
+			}
+		})
+	}
+}
+
+// The library keeps the last of a part written twice and reads INTERVAL=0 as no
+// INTERVAL, so each of these stored a rule nobody typed, at exit 0 — the first
+// an endless one.
+func TestARawRuleTheLibraryWouldRewriteIsExitTwo(t *testing.T) {
+	initStore(t)
+	for _, c := range []struct{ rule, want string }{
+		{"FREQ=DAILY;COUNT=2;COUNT=0", "COUNT is written twice"},
+		{"FREQ=DAILY;FREQ=WEEKLY", "FREQ is written twice"},
+		{"FREQ=DAILY;INTERVAL=2;INTERVAL=3", "INTERVAL is written twice"},
+		{"FREQ=DAILY;UNTIL=20270108;UNTIL=20270109", "UNTIL is written twice"},
+		{"rrule:freq=weekly;byday=mo;byday=tu", "BYDAY is written twice"},
+		{"FREQ=DAILY;INTERVAL=0", `the interval in "FREQ=DAILY;INTERVAL=0" must be a positive whole number`},
+		{"every 0 days", `the interval in "every 0 days" must be a positive whole number`},
+		{"rrule:count=0;freq=daily", `the count in "rrule:count=0;freq=daily" must be a positive whole number`},
+	} {
+		fe, _ := runErr(t, "add", "x", "--due", "2027-01-05", "--repeat", c.rule)
+		if fe == nil || fe.Code != 2 || !strings.Contains(fe.Msg, c.want) {
+			t.Errorf("add --repeat %q = %+v, want exit 2 saying %q", c.rule, fe, c.want)
+		}
+	}
+}
+
+// One mistake in a typed rule reads as one sentence, whichever spelling made it,
+// and never as a stored rule's or in Go's words. An INTERVAL past the ceiling in
+// a raw line went on to the expansion, which said `stored recurrence rule`; a
+// negative one in the short spelling was an unknown spelling; a number past an
+// int was the library's `strconv.Atoi: … value out of range` (t-ha50).
+func TestATypedRulesNumberIsRefusedInOneSentence(t *testing.T) {
+	initStore(t)
+	const big = "99999999999999999999"
+	for _, c := range []struct{ rule, want string }{
+		{"FREQ=DAILY;INTERVAL=10001", `the interval in "FREQ=DAILY;INTERVAL=10001" must be at most 10000`},
+		{"every 10001 days", `the interval in "every 10001 days" must be at most 10000`},
+		{"FREQ=DAILY;INTERVAL=" + big, `the interval in "FREQ=DAILY;INTERVAL=` + big + `" must be at most 10000`},
+		{"every " + big + " days", `the interval in "every ` + big + ` days" must be at most 10000`},
+		{"FREQ=DAILY;INTERVAL=-1", `the interval in "FREQ=DAILY;INTERVAL=-1" must be a positive whole number`},
+		{"every -1 days", `the interval in "every -1 days" must be a positive whole number`},
+		{"FREQ=DAILY;INTERVAL=two", `the interval in "FREQ=DAILY;INTERVAL=two" must be a positive whole number`},
+		{"FREQ=DAILY;COUNT=" + big, `the count in "FREQ=DAILY;COUNT=` + big + `" must be at most 9223372036854775807`},
+		{"daily for " + big + " times", `the count in "daily for ` + big + ` times" must be at most 9223372036854775807`},
+		{"FREQ=DAILY;COUNT=-1", `the count in "FREQ=DAILY;COUNT=-1" must be a positive whole number`},
+		{"daily for -1 times", `the count in "daily for -1 times" must be a positive whole number`},
+		{"FREQ=MONTHLY;BYMONTHDAY=two", `the BYMONTHDAY in "FREQ=MONTHLY;BYMONTHDAY=two" must be a whole number from 1 to 31 or from -1 to -31, or several with commas between them`},
+		{"rrule:freq=monthly;bysetpos=x", `the BYSETPOS in "rrule:freq=monthly;bysetpos=x" must be a whole number from 1 to 366 or from -1 to -366, or several with commas between them`},
+		{"FREQ=MONTHLY;BYDAY=" + big + "FR", `the BYDAY in "FREQ=MONTHLY;BYDAY=` + big + `FR" must be a weekday (MO, TU, WE, TH, FR, SA, SU), alone or after a whole number from 1 to 53 or from -1 to -53 (2TU, -1FR), or several with commas between them`},
+		{"FREQ=MONTHLY;UNTIL=two", `the UNTIL in "FREQ=MONTHLY;UNTIL=two" must be a date that exists, as YYYYMMDD (the whole day), or an instant in UTC, as YYYYMMDDTHHMMSSZ`},
+		{"FREQ=WEEKLY;WKST=xx", `the WKST in "FREQ=WEEKLY;WKST=xx" must be a weekday (MO, TU, WE, TH, FR, SA, SU)`},
+	} {
+		fe, _ := runErr(t, "add", "x", "--due", "2027-01-05", "--repeat", c.rule)
+		if fe == nil || fe.Code != 2 || !strings.Contains(fe.Msg, c.want) {
+			t.Errorf("add --repeat %q = %+v, want exit 2 saying %q", c.rule, fe, c.want)
+			continue
+		}
+		for _, not := range []string{"stored", "strconv", "unknown recurrence spelling"} {
+			if strings.Contains(fe.Msg, not) {
+				t.Errorf("add --repeat %q says %q: %s", c.rule, not, fe.Msg)
+			}
+		}
+	}
+}
+
+// A day counted from the end is missing from the same months and years as its
+// twin counted from the start, and so are the year's own 366th day, 53rd week
+// and 53rd weekday. Each bound with no note.
+//
+// A list of days is missing only where all of them are. The note read the
+// first one past the 28th, so `BYMONTHDAY=15,31` and the raw spelling of a
+// month's last day (`28,29,30,31;BYSETPOS=-1`) were told they skip months.
+//
+// A BYSETPOS needs that many of the list's days, in the year when the rule is
+// YEARLY. The note did not count them: every December 31 was told it skips
+// months, and `1,31;BYSETPOS=2` skipped five of them without a word.
+func TestAddWarnsAboutEveryDaySomePeriodsLack(t *testing.T) {
+	initStore(t)
+	for _, c := range []struct{ due, rule, says, remedy string }{
+		{"2027-01-01", "FREQ=MONTHLY;BYMONTHDAY=-31", "day -31, counted from the end of the month, does not exist in every month, so the rule skips those months", "(`… on 1`, or `BYMONTHDAY=1` in a raw line) always lands"},
+		{"2027-01-02", "FREQ=MONTHLY;BYMONTHDAY=-30", "day -30, counted from the end of the month, does not exist in every month", "(`… on 1`, or `BYMONTHDAY=1` in a raw line) always lands"},
+		{"2028-02-01", "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-29", "day -29 of February, counted from its end, exists only in leap years, so the rule skips the years without one (RFC 5545) — the next occurrence is 2032-02-01", "(`BYMONTH=2;BYMONTHDAY=1`) lands every year"},
+		{"2028-12-31", "FREQ=YEARLY;BYYEARDAY=366", "day 366 of the year exists only in leap years, so the rule skips the years without one (RFC 5545) — the next occurrence is 2032-12-31", "(`BYYEARDAY=-1`) lands every year"},
+		{"2028-01-01", "FREQ=YEARLY;BYYEARDAY=-366", "day -366, counted from the end of the year, exists only in leap years, so the rule skips the years without one (RFC 5545) — the next occurrence is 2032-01-01", "(`BYYEARDAY=1`) lands every year"},
+		{"2026-12-28", "FREQ=YEARLY;BYWEEKNO=53;BYDAY=MO", "week 53 exists only in some years, so the rule skips the years without one (RFC 5545) — the next occurrence is 2032-12-27", "(`BYWEEKNO=-1`) lands every year"},
+		{"2026-01-02", "FREQ=YEARLY;BYWEEKNO=-53;BYDAY=FR", "week -53, counted from the end of the year, exists only in some years, so the rule skips the years without one (RFC 5545) — the next occurrence is 2032-01-02", "(`BYWEEKNO=1`) lands every year"},
+		{"2029-12-31", "FREQ=YEARLY;BYDAY=53MO", "a year has a 53rd Monday only in some years, so the rule skips the years without one (RFC 5545) — the next occurrence is 2035-12-31", "(`BYDAY=-1MO`) lands every year"},
+		{"2027-01-01", "FREQ=YEARLY;BYDAY=-53FR", "a year has a 53rd-to-last Friday only in some years, so the rule skips the years without one (RFC 5545) — the next occurrence is 2032-01-02", "(`BYDAY=+1FR`) lands every year"},
+		{"2027-01-30", "FREQ=MONTHLY;BYMONTHDAY=31,30", "day 30 does not exist in every month, so the rule skips those months", "(`… on last`) always lands"},
+		{"2027-01-31", "FREQ=MONTHLY;BYMONTHDAY=1,31;BYSETPOS=2", "day 31 does not exist in every month, so the rule skips those months", "(`… on last`) always lands"},
+		{"2028-03-29", "FREQ=YEARLY;BYMONTH=2,3;BYMONTHDAY=29;BYSETPOS=2", "February 29 exists only in leap years, so the rule skips the years without one (RFC 5545) — the next occurrence is 2032-03-29", "(`BYMONTH=2;BYMONTHDAY=-1`), lands every year"},
+	} {
+		_, stderr := mustSplit(t, "add", c.rule, "--due", c.due, "--repeat", c.rule)
+		if !strings.Contains(stderr, "note: "+c.says) || !strings.Contains(stderr, c.remedy+"\n") {
+			t.Errorf("add --repeat %q said:\n%swant a note saying %q and ending in %q", c.rule, stderr, c.says, c.remedy)
+		}
+	}
+	for _, rule := range []string{
+		"FREQ=MONTHLY;BYMONTHDAY=-28", "FREQ=YEARLY;BYYEARDAY=-365", "FREQ=YEARLY;BYYEARDAY=1,366", "FREQ=YEARLY;BYWEEKNO=52", "FREQ=YEARLY;BYDAY=52MO",
+		"FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=-1", "FREQ=MONTHLY;BYMONTHDAY=30,-1", "FREQ=MONTHLY;BYMONTHDAY=15,31", "FREQ=MONTHLY;BYMONTHDAY=1,-31",
+		"FREQ=YEARLY;BYMONTHDAY=31;BYSETPOS=-1", "FREQ=MONTHLY;BYMONTHDAY=1,31;BYSETPOS=1",
+	} {
+		if _, stderr := mustSplit(t, "add", rule, "--due", "2027-01-05", "--repeat", rule); strings.Contains(stderr, "RFC 5545") {
+			t.Errorf("%q lands in every month or year, and add said:\n%s", rule, stderr)
+		}
 	}
 }

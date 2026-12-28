@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -53,7 +54,7 @@ func assertNothingWritten(t *testing.T) {
 func assertRefusedAsPath(t *testing.T, fe *core.Error, candidates ...string) {
 	t.Helper()
 	if fe == nil {
-		t.Fatalf("a --body naming an existing file was accepted; want exit 2")
+		t.Fatalf("a text naming an existing file was accepted; want exit 2")
 	}
 	if fe.Code != core.CodeValidation || fe.Kind != core.KindValidation {
 		t.Errorf("exit/kind = %d/%q, want %d/%q", fe.Code, fe.Kind, core.CodeValidation, core.KindValidation)
@@ -112,6 +113,13 @@ func TestBodyNamingAFileIsRefused(t *testing.T) {
 		assertRefusedAsPath(t, fe, "--body-file '"+spaced+"'", "--body - < '"+spaced+"'")
 	})
 
+	// The padded name resolves, and only without its padding does it open.
+	t.Run("a padded path", func(t *testing.T) {
+		initStore(t)
+		fe, _ := runErr(t, "add", "path as body", "--body", " "+path+" ")
+		assertRefusedAsPath(t, fe, both...)
+	})
+
 	// What `--body <(cmd)` hands over is not a regular file either.
 	t.Run("a non-regular file", func(t *testing.T) {
 		if _, err := os.Stat(os.DevNull); err != nil {
@@ -126,7 +134,6 @@ func TestBodyNamingAFileIsRefused(t *testing.T) {
 	// With stdin already spoken for, `--body -` would itself be refused, so
 	// only the file spelling is offered.
 	for name, args := range map[string][]string{
-		"under --stdin":   {"add", "--stdin", "--body", path},
 		"under --batch -": {"add", "--batch", "-", "--body", path},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -232,13 +239,12 @@ func TestBodyFileRejectsBadInput(t *testing.T) {
 		args  []string
 		want  string
 	}{
-		{name: "add beside --body", args: []string{"add", "t", "--body", "inline", "--body-file", path}, want: "none of the others can be"},
-		{name: "epic add beside --body", args: []string{"epic", "add", "t", "--body", "inline", "--body-file", path}, want: "none of the others can be"},
+		{name: "add beside --body", args: []string{"add", "t", "--body", "inline", "--body-file", path}, want: "--body and --body-file cannot be used together"},
+		{name: "epic add beside --body", args: []string{"epic", "add", "t", "--body", "inline", "--body-file", path}, want: "--body and --body-file cannot be used together"},
 		{name: "add missing file", args: []string{"add", "t", "--body-file", absent}, want: "--body-file: open "},
 		{name: "add empty value", args: []string{"add", "t", "--body-file", ""}, want: "empty value"},
 		{name: "add empty file", args: []string{"add", "t", "--body-file", empty}, want: "is empty"},
 		{name: "epic add empty file", args: []string{"epic", "add", "t", "--body-file", empty}, want: "is empty"},
-		{name: "stdin taken by --stdin", stdin: "a\n", args: []string{"add", "--stdin", "--body-file", "-"}, want: "--body-file -"},
 		{name: "stdin taken by --batch -", stdin: `{"title":"a"}`, args: []string{"add", "--batch", "-", "--body-file", "-"}, want: "--body-file -"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -259,7 +265,7 @@ func TestBodyFileRejectsBadInput(t *testing.T) {
 		flags []string
 		want  string
 	}{
-		{name: "edit beside --body", flags: []string{"--body", "inline", "--body-file", path}, want: "none of the others can be"},
+		{name: "edit beside --body", flags: []string{"--body", "inline", "--body-file", path}, want: "--body and --body-file cannot be used together"},
 		{name: "edit empty file", flags: []string{"--body-file", empty}, want: "is empty"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -294,7 +300,7 @@ func TestBulkAddAndEpicAddResolveTheBody(t *testing.T) {
 		args  []string
 		n     int
 	}{
-		{name: "--stdin with --body-file", stdin: "one\ntwo\n", args: []string{"add", "--stdin", "--body-file", path}, n: 2},
+		{name: "--batch - with --body-file", stdin: titleLines(t, "one", "two"), args: []string{"add", "--batch", "-", "--body-file", path}, n: 2},
 		{name: "--batch file with --body -", stdin: content, args: []string{"add", "--batch", batch, "--body", "-"}, n: 2},
 		{name: "--batch file with --body-file", args: []string{"add", "--batch", batch, "--body-file", path}, n: 2},
 		{name: "epic add with --body -", stdin: content, args: []string{"epic", "add", "epic", "--body", "-"}, n: 1},
@@ -371,4 +377,100 @@ func TestApplyBodyFileDashReadsStdin(t *testing.T) {
 	if !strings.Contains(out, id) {
 		t.Errorf("the directive on stdin was not applied:\n%s", out)
 	}
+}
+
+// TestNoteNamingAFileIsRefused is TestBodyNamingAFileIsRefused for the text a
+// note carries: `note <id> <path>` and a transition's `--note <path>` used to
+// exit 0 and record the path (t-72at). A refused transition moves nothing, and
+// each candidate is typed in the text's place to show that it reads the file.
+func TestNoteNamingAFileIsRefused(t *testing.T) {
+	path := writeBodyFile(t, "note.md", "from the file\n")
+	arg := []string{"--file " + path, "- < " + path}
+	flag := []string{"--note - < " + path}
+
+	for name, c := range map[string]struct {
+		args       []string // T and E stand for a task and an epic
+		candidates []string
+	}{
+		"note":               {[]string{"note", "T", path}, arg},
+		"note on an epic":    {[]string{"note", "E", path}, arg},
+		"note --prepend":     {[]string{"note", "T", "--prepend", path}, arg},
+		"note --section":     {[]string{"note", "T", "--section", "Log", path}, arg},
+		"done":               {[]string{"done", "T", "--note", path}, flag},
+		"done -q":            {[]string{"done", "-q", "lane:ready", "--yes", "--note", path}, flag},
+		"done -q, previewed": {[]string{"done", "-q", "lane:ready", "--note", path}, flag},
+		"move":               {[]string{"move", "T", "waiting", "--note", path}, flag},
+		"set --lane":         {[]string{"set", "T", "--lane", "waiting", "--note", path}, flag},
+		"epic move":          {[]string{"epic", "move", "E", "active", "--note", path}, flag},
+		"epic done":          {[]string{"epic", "done", "E", "--note", path}, flag},
+	} {
+		t.Run(name, func(t *testing.T) {
+			initStore(t)
+			epic := addEpic(t, "an epic")
+			task := addTask(t, "a task", "-e", epic, "--lane", "ready", "--body", "# a task\n\n## Log\n\nold\n")
+			args := slices.Clone(c.args)
+			for i, a := range args {
+				switch a {
+				case "T":
+					args[i] = task
+				case "E":
+					args[i] = epic
+				}
+			}
+			before := storeTree(t)
+			fe, stdout := runErr(t, args...)
+			assertRefusedAsPath(t, fe, c.candidates...)
+			if stdout != "" {
+				t.Errorf("a refused command printed %q", stdout)
+			}
+			if after := storeTree(t); !maps.Equal(after, before) {
+				t.Errorf("a refused command changed the store:\n%q\nwant\n%q", after, before)
+			}
+
+			for _, candidate := range fe.Candidates {
+				retry, _, onStdin := strings.Cut(candidate, " < ")
+				stdin := ""
+				if onStdin {
+					stdin = "from the file\n"
+				}
+				again := slices.Clone(args[:len(args)-1])
+				if len(c.candidates) == 1 {
+					again = again[:len(again)-1] // the candidate spells --note itself
+				}
+				again = append(again, strings.Fields(retry)...)
+				if fe, _ := runErrIn(t, stdin, again...); fe != nil {
+					t.Errorf("candidate %q was refused: %v", candidate, fe)
+				}
+			}
+			if name == "done -q, previewed" {
+				return // a preview writes no note
+			}
+			var noted int
+			for _, body := range storeBodies(t) {
+				noted += strings.Count(body, "from the file")
+			}
+			if noted != len(fe.Candidates) {
+				t.Errorf("the candidates left %d note(s), want %d: %q", noted, len(fe.Candidates), storeBodies(t))
+			}
+		})
+	}
+
+	// The two texts that look like the mistake and are not: the line itself,
+	// sent as the refusal says, and the name of a directory.
+	t.Run("a path meant as the note", func(t *testing.T) {
+		initStore(t)
+		id := addTask(t, "a task")
+		t.Chdir(t.TempDir())
+		if err := os.WriteFile("-", nil, 0o600); err != nil { // a file named "-" must not take stdin's spelling
+			t.Fatal(err)
+		}
+		if out, code := runIn(t, path+"\n", "note", id, "-"); code != 0 {
+			t.Fatalf("note - with the path on stdin exit = %d:\n%s", code, out)
+		}
+		dir := filepath.Dir(path)
+		mustRun(t, "note", id, dir)
+		if got, want := readBody(t, id), "# a task\n\n"+path+"\n\n"+dir+"\n"; got != want {
+			t.Errorf("body = %q, want %q", got, want)
+		}
+	})
 }

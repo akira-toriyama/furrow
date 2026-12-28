@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -159,28 +160,127 @@ func TestLoadGlobal_AllDroppedReturnsNilWithWarn(t *testing.T) {
 	}
 }
 
-// An old single [board] table (pre-v2 config) decodes into a one-element slice
-// with no scopes (the old `scope` key is silently dropped), so it clamps away to
-// "no default board" with a warning rather than erroring. This is the accepted
-// rollout-window behaviour: a v2 binary reading a v1 config simply runs without a
-// global board until the config is migrated.
-func TestLoadGlobal_OldSingleBoardDegradesGracefully(t *testing.T) {
-	global, warn, err := LoadGlobal(writeGlobal(t,
-		"[board]\npath = \"/ws/org/projects/.furrow\"\nscope = \"/ws/org\"\nlabel = \"auto\"\n"))
-	if err != nil {
-		t.Fatalf("LoadGlobal: %v", err)
+// A single [board] table is not the user config's [[board]]: it is an unknown
+// key, warned about with its line like any other, and it resolves no board —
+// as a section, inline or in dotted keys.
+func TestLoadGlobal_OneBoardTableIsUnknown(t *testing.T) {
+	for name, c := range map[string]struct {
+		doc  string
+		want []string
+	}{
+		"a section": {"[board]\npath = \"/ws/org/projects/.furrow\"\nscopes = [\"/ws/org\"]\n",
+			[]string{`:1: unknown key "board"; ignored`}},
+		"an inline table": {"board = { path = \"/ws/org/projects/.furrow\", scopes = [\"/ws/org\"] }\n",
+			[]string{`:1: unknown key "board"; ignored`}},
+		"dotted keys": {"board.path = \"/ws/org/projects/.furrow\"\nboard.scopes = [\"/ws/org\"]\n",
+			[]string{`:1: unknown key "board.path"; ignored`, `:2: unknown key "board.scopes"; ignored`}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := writeGlobal(t, c.doc)
+			global, warn, err := LoadGlobal(p)
+			if err != nil {
+				t.Fatalf("LoadGlobal: %v", err)
+			}
+			if global.Boards != nil || len(global.Entries) != 0 {
+				t.Errorf("global = %+v, want no board from a [board] table", global)
+			}
+			if len(warn) != len(c.want) {
+				t.Fatalf("warn = %q, want %d warnings", warn, len(c.want))
+			}
+			for i, w := range c.want {
+				if warn[i] != p+w {
+					t.Errorf("warn[%d] = %q, want %q", i, warn[i], p+w)
+				}
+			}
+		})
 	}
-	if global.Boards != nil {
-		t.Errorf("global.Boards = %+v, want nil for a legacy single [board] config", global.Boards)
-	}
-	if len(warn) == 0 {
-		t.Error("want a clamp warning for the legacy single-board config, got none")
+}
+
+// One table beside the array of tables names the one of the wrong shape, as
+// config.toml's [epic] beside [[epic]] does.
+func TestLoadGlobal_OneBoardTableBesideTheArray(t *testing.T) {
+	for name, c := range map[string]struct {
+		doc  string
+		line int
+	}{
+		"below": {"[[board]]\npath = \"/a\"\nscopes = [\"/a\"]\n\n[board]\npath = \"/b\"\n", 5},
+		"above": {"[board]\npath = \"/b\"\n\n[[board]]\npath = \"/a\"\n", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := writeGlobal(t, c.doc)
+			_, _, err := LoadGlobal(p)
+			want := fmt.Sprintf("%s:%d: [board] is one table, but board is an array of tables; write [[board]]", p, c.line)
+			if err == nil || err.Error() != want {
+				t.Errorf("err = %v\nwant  %s", err, want)
+			}
+		})
 	}
 }
 
 func TestLoadGlobal_MalformedErrors(t *testing.T) {
 	if _, _, err := LoadGlobal(writeGlobal(t, "[[board]]\npath = broken = toml\n")); err == nil {
 		t.Fatal("expected error for malformed TOML, got nil")
+	}
+}
+
+// The user config words its error as config.toml does: path:line.
+func TestLoadGlobal_MalformedErrorNamesItsLine(t *testing.T) {
+	for name, c := range map[string]struct {
+		doc  string
+		line int
+	}{
+		"a syntax error": {"[[board]]\npath = broken = toml\n", 2},
+		// Alone, the wrong type on line 2 drops one board: line 5 stops the file.
+		"a syntax error below a wrong-typed value": {"[[board]]\npath = 3\n\n[[board]]\npath = = 2\n", 5},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := writeGlobal(t, c.doc)
+			_, _, err := LoadGlobal(p)
+			if err == nil {
+				t.Fatal("want an error")
+			}
+			if want := fmt.Sprintf("%s:%d: toml: ", p, c.line); !strings.HasPrefix(err.Error(), want) {
+				t.Errorf("error = %q, want it to start with %q", err, want)
+			}
+		})
+	}
+}
+
+// The writer's strict read has no salvage: the first mistake stops it, in the
+// words config.toml has for the same one. They were go-toml's, which name the Go
+// struct (t-v66x).
+func TestUserBoardEntriesErrorSaysWhatToWrite(t *testing.T) {
+	for name, c := range map[string]struct{ doc, want string }{
+		"a wrong type": {
+			"[[board]]\npath = 3\n",
+			`config.toml:2: key "board.path" has the wrong type (path = 3); write a string`,
+		},
+		"a wrong type in the second entry": {
+			"[[board]]\npath = \"/a\"\n\n[[board]]\npath = \"/b\"\nscopes = \"/b\"\n",
+			`config.toml:6: key "board.scopes" has the wrong type (scopes = "/b"); write a flat list of strings`,
+		},
+		"a list in a list": {
+			"[[board]]\npath = \"/a\"\nscopes = [[\"/a\"]]\n",
+			`config.toml:3: key "board.scopes" has the wrong type (scopes = [["/a"]]); write a flat list of strings`,
+		},
+		"a value for the table": {
+			"board = 3\n",
+			`config.toml:1: key "board" has the wrong type (board = 3); write the table [[board]]`,
+		},
+		"a header for a key": {
+			"[[board]]\npath = \"/a\"\n\n[board.scopes]\n",
+			`config.toml:4: [board.scopes] is a table header, but board.scopes takes a flat list of strings; write scopes = ["...", "..."] under [[board]]`,
+		},
+		"a key twice": {
+			"[[board]]\npath = \"/a\"\npath = \"/b\"\n",
+			"config.toml:3: toml: key path is already defined on line 2; keep one of the two",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := UserBoardEntries([]byte(c.doc), "config.toml"); err == nil || err.Error() != c.want {
+				t.Errorf("error = %v\nwant    %s", err, c.want)
+			}
+		})
 	}
 }
 

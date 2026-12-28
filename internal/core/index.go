@@ -3,18 +3,76 @@ package core
 // Index operations. All pure: they mutate or query an in-memory *Index and never
 // touch the filesystem. The store loads/saves; these shape what is in memory.
 
-import "sort"
+import (
+	"cmp"
+	"slices"
+	"sort"
+	"strings"
+)
 
 // Find returns a pointer to the task with the given id and its slice position,
 // or (nil, -1). The pointer is into idx.Tasks, so mutating it mutates the index
-// (callers re-Save afterward).
+// (callers re-Save afterward). Where two tasks hold the id, it is the one read
+// from the shard named for it, else the later (Shards.Misfiled).
 func (idx *Index) Find(id string) (*Task, int) {
-	for i := range idx.Tasks {
-		if idx.Tasks[i].ID == id {
-			return &idx.Tasks[i], i
+	at := -1
+	for i := len(idx.Tasks) - 1; i >= 0; i-- {
+		if idx.Tasks[i].ID != id {
+			continue
+		}
+		if named := !TaskShards.Misfiled(&idx.Tasks[i]); at < 0 || named {
+			if at = i; named {
+				break
+			}
 		}
 	}
-	return nil, -1
+	if at < 0 {
+		return nil, -1
+	}
+	return &idx.Tasks[at], at
+}
+
+// ResolveID is the id of the task ref names: ref itself when a task holds it
+// as written, else the one task whose id is ref in another letter case — an
+// id is the same id in any letter case (CheckSave refuses a second spelling
+// of one, which a case-folding disk files as one shard), so `show T-ABC`
+// reads t-abc, as an epic's id typed in upper case names that epic (t-ywmf).
+// ref comes back as written when no task holds it, or when two spellings of
+// it are held (a hand edit lint reports as duplicate-id), so that a miss
+// names what was typed.
+//
+// A command resolves what it was given here, once, before the id keys
+// anything — a body, a dep edge, an envelope — so the board only ever holds
+// the id as the task does.
+func (idx *Index) ResolveID(ref string) string {
+	if _, i := idx.Find(ref); i >= 0 {
+		return ref
+	}
+	found := ""
+	for i := range idx.Tasks {
+		if id := idx.Tasks[i].ID; strings.EqualFold(id, ref) {
+			if found != "" && found != id {
+				return ref
+			}
+			found = id
+		}
+	}
+	if found == "" {
+		return ref
+	}
+	return found
+}
+
+// ResolveIDs is ResolveID over each of refs, in a new slice (nil for nil).
+func (idx *Index) ResolveIDs(refs []string) []string {
+	if refs == nil {
+		return nil
+	}
+	out := make([]string, len(refs))
+	for i, ref := range refs {
+		out[i] = idx.ResolveID(ref)
+	}
+	return out
 }
 
 // Has reports whether an id is present.
@@ -23,13 +81,16 @@ func (idx *Index) Has(id string) bool {
 	return i >= 0
 }
 
-// tasksByID maps each id to its task. The pointers are into idx.Tasks, so the
+// TasksByID maps each id to its task. The pointers are into idx.Tasks, so the
 // map is valid only until the slice is next grown or reordered; on a duplicate
-// id the later task wins.
-func (idx *Index) tasksByID() map[string]*Task {
+// id it holds the task Find hands out (Shards.Misfiled).
+func (idx *Index) TasksByID() map[string]*Task {
 	byID := make(map[string]*Task, len(idx.Tasks))
 	for i := range idx.Tasks {
-		byID[idx.Tasks[i].ID] = &idx.Tasks[i]
+		t := &idx.Tasks[i]
+		if held, ok := byID[t.ID]; !ok || !TaskShards.Misfiled(t) || TaskShards.Misfiled(held) {
+			byID[t.ID] = t
+		}
 	}
 	return byID
 }
@@ -86,20 +147,29 @@ func (idx *Index) SeenStems() []string {
 	return stems
 }
 
-// NextPriority returns a sparse priority that places a new task after every
-// existing task in the same lane: max(priority in lane) + step, or `base` when
-// the lane is empty. This is what keeps `add` from renumbering anything.
-func (idx *Index) NextPriority(lane string, base, step int) int {
-	max := -1
-	for _, t := range idx.Tasks {
-		if t.Lane == lane && t.Priority > max {
-			max = t.Priority
+// NextPriority returns the priority that places a task after every other task
+// of a lane: the largest there + step, or `base` when the lane is empty (or
+// holds only negative ones). id is the task being placed, left out of the count
+// when it is already in the lane; "" for one the index does not hold yet.
+//
+// It moves no other task until the sum would pass PriorityMax. Then it respaces
+// the lane and returns the other tasks' moves, which the caller applies in the
+// same write, as it does PlanRelativePriority's.
+func (idx *Index) NextPriority(lane, id string, base, step int) (int, []PriorityChange) {
+	last := -1
+	for i := range idx.Tasks {
+		if t := &idx.Tasks[i]; t.Lane == lane && t.ID != id && t.Priority > last {
+			last = t.Priority
 		}
 	}
-	if max < 0 {
-		return base
+	switch {
+	case last < 0:
+		return base, nil
+	case PriorityMax-last >= step:
+		return last + step, nil
 	}
-	return max + step
+	order := idx.laneSlots(lane, id)
+	return respace(order, len(order), base, step)
 }
 
 // PriorityPeers returns the ids of the OTHER tasks in lane that hold priority
@@ -132,11 +202,11 @@ type PriorityChange struct {
 // planning against a ref in another lane is a validation error, and id == ref
 // is too.
 //
-// When an integer strictly between the two neighbors exists, the plan is just
-// that midpoint and no other task moves. When the gap is exhausted (adjacent or
-// duplicate priorities), the plan respaces the WHOLE lane — id slotted at its
-// requested position, every lane member renumbered to base, base+step, … — so
-// one respace restores the sparse spacing for every future insert. The returned
+// When a priority inside PriorityMin..PriorityMax fits there — an integer
+// strictly between the two neighbors, or a step past the lane's first or last
+// task — the plan is just that number and no other task moves. When none does
+// (adjacent or duplicate priorities, or an end of the lane at or past an end of
+// the range), the plan respaces the WHOLE lane (see respace). The returned
 // changes list the OTHER tasks' moves (id's own target is the first return);
 // the caller applies target + changes in one write, all-or-nothing, so the
 // renumber can never half-land.
@@ -156,76 +226,81 @@ func (idx *Index) PlanRelativePriority(id, ref string, before bool, base, step i
 		return 0, nil, Validationf(id, "relative target %s is in lane %q, not %s's lane %q — relative order only exists within one lane", ref, rt.Lane, id, t.Lane)
 	}
 
-	// The lane's current display order, with id itself excluded: it is being
-	// re-slotted, so its old position must not influence the neighbors.
-	type slot struct {
-		id  string
-		pri int
-	}
-	var lane []slot
-	for j := range idx.Tasks {
-		tt := &idx.Tasks[j]
-		if tt.Lane == t.Lane && tt.ID != id {
-			lane = append(lane, slot{tt.ID, tt.Priority})
-		}
-	}
-	sort.Slice(lane, func(a, b int) bool {
-		if lane[a].pri != lane[b].pri {
-			return lane[a].pri < lane[b].pri
-		}
-		return lane[a].id < lane[b].id
-	})
-	r := 0
-	for j := range lane {
-		if lane[j].id == ref {
-			r = j
-			break
-		}
-	}
-	ins := r
+	lane := idx.laneSlots(t.Lane, id)
+	ins := slices.IndexFunc(lane, func(s laneSlot) bool { return s.id == ref })
 	if !before {
-		ins = r + 1
+		ins++
 	}
 
-	// Cheap path: a free integer strictly between the two neighbors.
-	var lo, hi *int
+	// Cheap path: a free number between the two neighbors. A side with no
+	// neighbor is bounded by the range, and so is one whose neighbor lies
+	// outside it: the difference of two bounded numbers cannot overflow.
+	lo, hi := PriorityMin-1, PriorityMax+1
 	if ins > 0 {
-		lo = &lane[ins-1].pri
+		lo = max(lo, lane[ins-1].pri)
 	}
 	if ins < len(lane) {
-		hi = &lane[ins].pri
+		hi = min(hi, lane[ins].pri)
 	}
 	switch {
-	case lo == nil: // ref is the lane's first task; hi != nil because ref exists
-		return *hi - step, nil, nil
-	case hi == nil: // ref is the lane's last task
-		return *lo + step, nil, nil
+	case ins == 0: // ref is the lane's first task
+		if hi-PriorityMin >= step {
+			return hi - step, nil, nil
+		}
+	case ins == len(lane): // ref is the lane's last task
+		if PriorityMax-lo >= step {
+			return lo + step, nil, nil
+		}
 	default:
-		if gap := *hi - *lo; gap >= 2 {
-			return *lo + gap/2, nil, nil
+		if gap := hi - lo; gap >= 2 {
+			return lo + gap/2, nil, nil
 		}
 	}
-
-	// Gap exhausted: respace the whole lane with id in its slot.
-	target := 0
-	var changes []PriorityChange
-	pri := base
-	for j := 0; j <= len(lane); j++ {
-		switch {
-		case j == ins:
-			target = pri
-		case j < ins:
-			if lane[j].pri != pri {
-				changes = append(changes, PriorityChange{ID: lane[j].id, From: lane[j].pri, To: pri})
-			}
-		default:
-			if lane[j-1].pri != pri {
-				changes = append(changes, PriorityChange{ID: lane[j-1].id, From: lane[j-1].pri, To: pri})
-			}
-		}
-		pri += step
-	}
+	target, changes := respace(lane, ins, base, step)
 	return target, changes, nil
+}
+
+// laneSlot is one task's place in its lane's order.
+type laneSlot struct {
+	id  string
+	pri int
+}
+
+// laneSlots is the lane's display order, (priority, then id), without task
+// except: that one is being placed, so its old position must not count.
+func (idx *Index) laneSlots(lane, except string) []laneSlot {
+	var slots []laneSlot
+	for i := range idx.Tasks {
+		if t := &idx.Tasks[i]; t.Lane == lane && t.ID != except {
+			slots = append(slots, laneSlot{t.ID, t.Priority})
+		}
+	}
+	slices.SortFunc(slots, func(a, b laneSlot) int {
+		return cmp.Or(cmp.Compare(a.pri, b.pri), strings.Compare(a.id, b.id))
+	})
+	return slots
+}
+
+// respace renumbers a whole lane to base, base+step, … with one more task put
+// in at ins, so that one respace restores the sparse spacing for every later
+// insert. It returns that task's priority and the moves of the tasks whose
+// number changes. A lane too long for those numbers to stay inside the range
+// is spread evenly over all of it instead.
+func respace(lane []laneSlot, ins, base, step int) (int, []PriorityChange) {
+	if n := len(lane) + 1; (PriorityMax-base)/step < n-1 {
+		base, step = PriorityMin, (PriorityMax-PriorityMin)/n
+	}
+	var changes []PriorityChange
+	for j, s := range lane {
+		at := j
+		if j >= ins {
+			at++
+		}
+		if to := base + at*step; s.pri != to {
+			changes = append(changes, PriorityChange{ID: s.id, From: s.pri, To: to})
+		}
+	}
+	return base + ins*step, changes
 }
 
 // Actionable reports the DEPENDENCY half of readiness: the task is not in a
@@ -237,18 +312,17 @@ func (idx *Index) PlanRelativePriority(id, ref string, before bool, base, step i
 // lane, which lives in app because the lane vocabulary is config. A task can be
 // Actionable here and still, correctly, never appear in `next`.
 func (idx *Index) Actionable(t *Task, terminal map[string]bool, doneIDs map[string]bool) bool {
-	if terminal[t.Lane] {
-		return false
-	}
-	for _, dep := range t.Deps {
-		// A dep that is unknown or not-yet-done blocks the task. (lint reports
-		// unknown deps separately; here an unknown dep is conservatively
-		// treated as unsatisfied so `next` never suggests a blocked task.)
-		if !doneIDs[dep] {
-			return false
-		}
-	}
-	return true
+	return !terminal[t.Lane] && DepsDone(t, doneIDs)
+}
+
+// DepsDone reports whether every dep t names is in doneIDs, the tasks in the
+// done lane; a task with no dep has them all. An unknown dep is not done: lint
+// reports it on its own, and `next` never hands out a task that names one.
+// Actionable and revisit's dep-done both ask here, and FindReadyBlocked lists
+// the deps that make it false, so a task revisit calls free is one a write may
+// put in a [next].lanes lane.
+func DepsDone(t *Task, doneIDs map[string]bool) bool {
+	return !slices.ContainsFunc(t.Deps, func(dep string) bool { return !doneIDs[dep] })
 }
 
 // Dependents returns the tasks that depend on id — those naming id in their

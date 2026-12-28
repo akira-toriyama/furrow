@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"reflect"
 	"slices"
 	"strings"
@@ -42,8 +43,6 @@ func TestChangedFieldsTracksEpic(t *testing.T) {
 // write never reports (the frozen id, the immutable created, the derived
 // updated) must be named when it alone differs.
 func TestChangedNamesEveryPersistedField(t *testing.T) {
-	n := 1
-	when := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	typ := reflect.TypeOf(core.Task{})
 	for i := 0; i < typ.NumField(); i++ {
 		f := typ.Field(i)
@@ -52,64 +51,36 @@ func TestChangedNamesEveryPersistedField(t *testing.T) {
 			continue
 		}
 		before, after := &core.Task{}, &core.Task{}
-		v := reflect.ValueOf(after).Elem().Field(i)
-		switch v.Interface().(type) {
-		case string:
-			v.SetString("x")
-		case int:
-			v.SetInt(7)
-		case *int:
-			v.Set(reflect.ValueOf(&n))
-		case []string:
-			v.Set(reflect.ValueOf([]string{"x"}))
-		case []core.ChecklistItem:
-			v.Set(reflect.ValueOf([]core.ChecklistItem{{Text: "x"}}))
-		case *time.Time:
-			v.Set(reflect.ValueOf(&when))
-		case *core.Claim:
-			v.Set(reflect.ValueOf(&core.Claim{By: "x", Until: when}))
-		default:
-			t.Errorf("core.Task.%s has type %s, which this test cannot set — teach it, and changedFields, the new type", f.Name, f.Type)
-			continue
-		}
+		setField(t, "core.Task."+f.Name, reflect.ValueOf(after).Elem().Field(i))
 		if got := changedFields(before, after); !slices.Equal(got, []string{key}) {
 			t.Errorf("only %s differs, changed = %v; want [%s] — add the field to changedFields", key, got, key)
 		}
 	}
 }
 
-// A flag that WAS passed but carried nothing pflag kept — a bare `--add ""` on
-// a StringSlice, or `--before ""` — used to fall through to the command's
-// "provide at least one …" guard, telling the caller to pass a flag they just
-// passed. The exit code was already 2; only the message was wrong, and a wrong
-// message is what sends an agent round the loop again.
-func TestEmptyFlagValueNamesTheFlag(t *testing.T) {
-	initStore(t)
-	id := addTask(t, "probe")
-
-	for _, tc := range []struct{ cmd, flag string }{
-		{"label", "--add"},
-		{"label", "--rm"},
-		{"ref", "--add"},
-		{"ref", "--rm"},
-		{"repo", "--add"},
-		{"repo", "--rm"},
-		{"set", "--before"},
-		{"set", "--after"},
-		{"set", "--add-label"},
-		{"set", "--rm-label"},
-	} {
-		t.Run(tc.cmd+tc.flag, func(t *testing.T) {
-			fe, _ := runErr(t, tc.cmd, id, tc.flag, "")
-			if fe == nil || fe.Code != core.CodeValidation {
-				t.Fatalf("%s %s '' should exit 2, got %+v", tc.cmd, tc.flag, fe)
-			}
-			if !strings.Contains(fe.Msg, tc.flag) {
-				t.Errorf("the message must name %s, got %q", tc.flag, fe.Msg)
-			}
-			if strings.Contains(fe.Msg, "provide at least one") {
-				t.Errorf("%s %s '' must not ask for a flag that WAS passed: %q", tc.cmd, tc.flag, fe.Msg)
-			}
-		})
+// setField gives one field of a stored record a value that is not its zero.
+func setField(t *testing.T, name string, v reflect.Value) {
+	t.Helper()
+	n := 1
+	when := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	switch v.Interface().(type) {
+	case string:
+		v.SetString("x")
+	case int:
+		v.SetInt(7)
+	case *int:
+		v.Set(reflect.ValueOf(&n))
+	case []string:
+		v.Set(reflect.ValueOf([]string{"x"}))
+	case core.MetaValues:
+		v.Set(reflect.ValueOf(core.MetaValues{"x": json.RawMessage(`"y"`)}))
+	case []core.ChecklistItem:
+		v.Set(reflect.ValueOf([]core.ChecklistItem{{Text: "x"}}))
+	case time.Time:
+		v.Set(reflect.ValueOf(when))
+	case *time.Time:
+		v.Set(reflect.ValueOf(&when))
+	default:
+		t.Fatalf("%s has type %s, which setField cannot set — teach it, and what it is testing, the new type", name, v.Type())
 	}
 }
