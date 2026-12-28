@@ -22,7 +22,7 @@ func TestCLIBulkAddErrorsNamePhysicalLine(t *testing.T) {
 			name:  "--batch record after a blank line",
 			stdin: "\n" + `{"title":"k5","repeat":"weekly"}` + "\n",
 			args:  []string{"add", "--batch", "-"},
-			want:  `--batch line 2 ("k5"): --repeat needs a --due`,
+			want:  `--batch line 2 ("k5"): repeat needs a due or a start`,
 		},
 		{
 			name:  "--batch duplicate key names both lines",
