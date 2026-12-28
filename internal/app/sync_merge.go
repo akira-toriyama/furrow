@@ -2,7 +2,8 @@
 // finished where the two sides do not really disagree — machine-written shards
 // merge at the field grain (core.MergeShard), a path the two branches' tips
 // hold alike is taken as they hold it, and an attached file both sides added
-// under one name is kept twice — and continued, commit by commit; anything
+// under one name is kept twice, or taken from the side that alone wrote over
+// it (movedAsset) — and continued, commit by commit; anything
 // else that conflicts — meta.json, a shard both sides changed in the same
 // field, a file one side deleted and the other changed — leaves the rebase to
 // the abort-and-report path. The merged bytes go down through fsstore's atomic
