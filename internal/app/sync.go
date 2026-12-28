@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	pathpkg "path"
 	"path/filepath"
@@ -1269,6 +1270,9 @@ func (s *syncRun) pull() error {
 	if err := s.refuseNewerUpstream(); err != nil {
 		return err
 	}
+	if err := s.refuseEpicClosesAcrossUpgrade(); err != nil {
+		return err
+	}
 	err = retryTransient(s.pullOnce, s.sleep, defaultConcurrentWait, s.r.Toplevel())
 	if s.stranded {
 		s.recordStranded()
@@ -1323,6 +1327,60 @@ func (s *syncRun) refuseNewerUpstream() error {
 		return &c
 	}
 	return nil
+}
+
+// refuseEpicClosesAcrossUpgrade stops the pull before its rebase when upstream
+// has been upgraded and this checkout holds an epic closed or reopened in the
+// older schema, not yet pushed. There `closed` is what says it; in this one
+// the epic's `lane` is, which the upgrade wrote upstream. The two are
+// different lines of the shard, so git merges them with no conflict, and the
+// epic came out as upstream has it: open with a `closed` stamp, or in a closed
+// lane with none, which not even lint reports (t-zdqh). Upgraded first, this
+// checkout has a lane of its own to set against upstream's. Every other epic
+// key the upgrade takes away conflicts by itself, and that stop says the same
+// (resolveRebaseStop).
+func (s *syncRun) refuseEpicClosesAcrossUpgrade() error {
+	if !s.upgradeArrived() {
+		return nil
+	}
+	fork, local := s.sides()
+	if fork == "" {
+		return nil
+	}
+	closed := func(rev, path string) (is, ok bool) {
+		e, err := core.UnmarshalEpic(s.r.FileAt(s.ctx, rev, path))
+		return err == nil && e.Closed != nil, err == nil
+	}
+	var paths, ids []string
+	for _, ch := range s.r.ChangedBlobs(s.ctx, fork, local, specJoin(s.spec, "epics/")) {
+		if ch.Status != 'M' {
+			continue
+		}
+		was, wasRead := closed(fork, ch.Path)
+		is, isRead := closed(local, ch.Path)
+		if wasRead && isRead && was != is {
+			paths, ids = append(paths, ch.Path), append(ids, ownerOf(s.spec, ch.Path))
+		}
+	}
+	if len(paths) == 0 {
+		return nil
+	}
+	sort.Strings(paths)
+	sort.Strings(ids)
+	s.p.Conflict = true
+	return &core.Error{Code: core.CodeInternal, Kind: core.KindSyncConflict, Details: map[string]any{"paths": paths},
+		Msg: fmt.Sprintf("this checkout closed or reopened %s and has not pushed that, and the rebase would lose it, so sync "+
+			"stopped before it; no rebase is in progress and nothing is stashed, and %s. %s",
+			strings.Join(ids, ", "), s.intactBeforeRebase(), s.upgradeHere())}
+}
+
+// upgradeHere is the way on from a stop of a pull that another machine's
+// `furrow upgrade` came with (upgradeArrived).
+func (s *syncRun) upgradeHere() string {
+	return "Upstream's board has been upgraded to this furrow's schema and this checkout's has not, so no furrow " +
+		"command can write here yet: run `furrow upgrade --yes` on this checkout, then " + s.again() + " again. " +
+		"That sync merges the shards that differ in other fields, and stops with its own steps if both sides " +
+		"still set one field differently"
 }
 
 // newerLayout is the refusal of the meta.json at path in the commit rev when it
@@ -1599,7 +1657,7 @@ func (s *syncRun) refuseSeriesFork() error {
 		settles + ": a field the two sides set differently on another task is found only by the rebase, and stops the " +
 		"next sync with its own message. "
 	if len(settable) > 0 {
-		msg += decideFirst(s.r.Toplevel(), s.spec, settable)
+		msg += decideFirst(s.r.Toplevel(), settable, s.takeUpstream(settable))
 	}
 	msg += closeRemedy(s.r.Toplevel(), ds, read, s.pullOnly)
 	if len(undecoded) > 0 {
@@ -1684,6 +1742,24 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 	// Read only now: the lineage is HEAD against upstream, and until the abort
 	// HEAD was detached mid-rebase (not the local tip).
 	disputes, read := closeDisputes(ctx, r, s.spec, localSide(ctx, r, s.spec, s.pullOnly), s.upstream, unresolved)
+	// A task both sides closed is settled whole, by closeRemedy (no command
+	// sets `closed`); every other shard gets the field-wise sentences.
+	settable := maps.Clone(fields)
+	for _, d := range disputes {
+		delete(settable, d.Path)
+	}
+	outdated, arrived := outdatedRemedy(r.Toplevel(), unresolved), s.upgradeArrived()
+	var take taking
+	if len(settable) > 0 && outdated == "" && !arrived {
+		take = s.takeUpstream(settable)
+	}
+	if minted, mintedRead := s.takeMinted(&take); len(minted) > 0 {
+		read = mintedRead && (read || len(disputes) == 0)
+		disputes = append(disputes, minted...)
+		for _, d := range minted {
+			delete(settable, d.Path)
+		}
+	}
 	if read {
 		details["occurrences"] = occurrencesDetail(disputes)
 	}
@@ -1704,31 +1780,24 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 	if fields != nil {
 		msg = "pull --rebase hit conflicts that no field-wise merge resolves (" + describeConflictValues(fields, conflictValues(unresolved)) +
 			"); the rebase was aborted and the board restored (" + s.intact() + "). "
-		// A task both sides closed is settled whole, by closeRemedy (no command
-		// sets `closed`); every other shard gets the field-wise sentence — and
-		// with no such task in the stop, the message is that sentence alone.
-		settable := make(map[string][]string, len(fields))
-		for path, fs := range fields {
-			settable[path] = fs
-		}
-		for _, d := range disputes {
-			delete(settable, d.Path)
-		}
-		switch outdated := outdatedRemedy(r.Toplevel(), unresolved); {
+		switch {
 		case outdated != "":
 			// Taking upstream whole settles every other path too: no other
 			// steps are named.
 			msg += outdated
 			rest = ""
 		case len(disputes) == 0:
-			msg += "Decide those fields: to take the other side's value, set it with a furrow command on this checkout " +
-				"(" + showUpstream(r.Toplevel(), fields) + " prints it) and re-run furrow sync — the merge then keeps your " +
-				"other fields; to keep yours, take theirs that way, then set yours again and sync once more. " +
-				unarchiveFirst(s.spec, fields) + "Shards that differ in other fields merge on their own"
+			msg += "Decide those fields (upstream's shard: " + showUpstream(r.Toplevel(), settable) + "). " +
+				take.steps(r.Toplevel()) + "Then re-run " + s.again()
+			if len(take.whole) == 0 {
+				msg += ": the merge keeps your other fields"
+			}
+			msg += ". To keep yours, take upstream's all the same, then set yours again and sync once more. " +
+				"Shards that differ in other fields merge on their own"
 		case len(settable) == 0:
 			msg += closeRemedy(r.Toplevel(), disputes, read, s.pullOnly)
 		default:
-			msg += decideFirst(r.Toplevel(), s.spec, settable) + closeRemedy(r.Toplevel(), disputes, read, s.pullOnly)
+			msg += decideFirst(r.Toplevel(), settable, take) + closeRemedy(r.Toplevel(), disputes, read, s.pullOnly)
 		}
 		if rest != "" {
 			msg += ". The other paths: " + rest
@@ -1737,16 +1806,13 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 	// On a board the arriving upgrade left behind, every step above is one
 	// this binary refuses here (schema-upgrade-required), so the way out is
 	// the upgrade itself.
-	if s.upgradeArrived() {
+	if arrived {
 		msg = "pull --rebase hit conflicts"
 		if fields != nil {
 			msg += " (" + describeConflictFields(fields) + ")"
 		}
 		msg += "; the rebase was aborted and the board restored (" + s.intact() + "). " +
-			"Upstream's board has been upgraded to this furrow's schema and this checkout's has not, so no furrow " +
-			"command can write here yet: run `furrow upgrade --yes` on this checkout, then `furrow sync` again. " +
-			"That sync merges the shards that differ in other fields, and stops with its own steps if both sides " +
-			"still set one field differently"
+			s.upgradeHere()
 	}
 	if s.stranded {
 		// The steps for the conflict come from the sync run after the pop, on a
@@ -1878,34 +1944,10 @@ func (p *SyncProgress) SyncSummary() string {
 
 // decideFirst is the field-wise instruction said in front of closeRemedy when
 // a stop also disputes fields the steps do not take from upstream. One
-// sentence for both stops (the rebase's mixed one, the fork check's).
-func decideFirst(top, spec string, settable map[string][]string) string {
-	return "Decide " + describeConflictFields(settable) + " first: to take the other side's value, set it with " +
-		"a furrow command on this checkout (" + showUpstream(top, settable) + " prints it); to keep yours, take " +
-		"theirs now and set yours again after the sync. " + unarchiveFirst(spec, settable)
-}
-
-// unarchiveFirst is the sentence for the shards of fields that are in the
-// archive, "" with none. Both sides had archived the task, and no furrow
-// command sets a field there (not-found), so "set it" alone was a dead end
-// (t-h455).
-func unarchiveFirst(spec string, fields map[string][]string) string {
-	var ids []string
-	for p := range fields {
-		if rel, ok := underSpec(spec, p); ok && strings.HasPrefix(rel, "archive/") && ownerOf(spec, p) != "" {
-			ids = append(ids, ownerOf(spec, p))
-		}
-	}
-	if len(ids) == 0 {
-		return ""
-	}
-	sort.Strings(ids)
-	is := " is"
-	if len(ids) > 1 {
-		is = " are"
-	}
-	return fmt.Sprintf("%s%s in the archive, where no furrow command sets a field: run `furrow unarchive %s` before you set "+
-		"it, and `furrow archive %s --yes` before the sync. ", strings.Join(ids, ", "), is, strings.Join(ids, " "), strings.Join(ids, " "))
+// wording for both stops (the rebase's mixed one, the fork check's).
+func decideFirst(top string, settable map[string][]string, take taking) string {
+	return "Decide " + describeConflictFields(settable) + " first (upstream's shard: " + showUpstream(top, settable) + "). " +
+		take.steps(top) + "To keep yours, take upstream's now and set yours again after the sync. "
 }
 
 // showUpstream is the command that prints upstream's copy of each refused

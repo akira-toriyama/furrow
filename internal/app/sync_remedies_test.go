@@ -16,8 +16,8 @@ import (
 
 // Both sides archived a task after setting one field differently. The stop
 // said "set it with a furrow command on this checkout", and no furrow command
-// sets a field of an archived task (not-found): a dead end (t-h455). It names
-// the way round, which the test then takes to the letter.
+// sets a field of an archived task (not-found): a dead end (t-h455). The
+// commands it prints go round by the board, and the test takes them.
 func TestSyncNamesUnarchiveForAFieldDisputedOnATaskBothSidesArchived(t *testing.T) {
 	t.Parallel()
 	git, cloneA, cloneB := setupClones(t)
@@ -35,7 +35,8 @@ func TestSyncNamesUnarchiveForAFieldDisputedOnATaskBothSidesArchived(t *testing.
 	syncGoesOn(t, git, cloneA)
 
 	fe := syncStops(t, git, cloneB)
-	for _, want := range []string{id + " is in the archive", "`furrow unarchive " + id + "`", "`furrow archive " + id + " --yes`"} {
+	for _, want := range []string{id + " is in the archive",
+		"`furrow unarchive " + id + "`, `furrow set " + id + " --effort 1`, `furrow archive " + id + " --yes`"} {
 		if !strings.Contains(fe.Msg, want) {
 			t.Errorf("the message must carry %q:\n%s", want, fe.Msg)
 		}
@@ -55,27 +56,6 @@ func TestSyncNamesUnarchiveForAFieldDisputedOnATaskBothSidesArchived(t *testing.
 		t.Fatal(err)
 	}
 	syncGoesOn(t, git, cloneB)
-}
-
-func TestUnarchiveFirstNamesOnlyTheArchivedShards(t *testing.T) {
-	t.Parallel()
-	hot := map[string][]string{".furrow/tasks/t-hot1.json": {"lane"}}
-	if got := unarchiveFirst(".furrow", hot); got != "" {
-		t.Errorf("unarchiveFirst for a task on the board = %q; want nothing", got)
-	}
-	both := map[string][]string{".furrow/tasks/t-hot1.json": {"lane"}, ".furrow/archive/tasks/t-old2.json": {"effort"}, ".furrow/archive/tasks/t-old1.json": {"value"}}
-	got := unarchiveFirst(".furrow", both)
-	for _, want := range []string{"t-old1, t-old2 are in the archive", "`furrow unarchive t-old1 t-old2`", "`furrow archive t-old1 t-old2 --yes`"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("unarchiveFirst lacks %q: %s", want, got)
-		}
-	}
-	if strings.Contains(got, "t-hot1") {
-		t.Errorf("unarchiveFirst names a task that is on the board: %s", got)
-	}
-	if first := decideFirst("/b", ".furrow", both); !strings.HasSuffix(first, got) {
-		t.Errorf("decideFirst must end on the sentence: %s", first)
-	}
 }
 
 // This checkout attached two files under one name, in two commits, and

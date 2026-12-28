@@ -343,7 +343,7 @@ These need a decision that the message cannot make for you:
 | `validation`, `no .furrow … found` | No board answers for this directory. | Run `furrow doctor .`: a central board may exist without this directory in its scope. Run `furrow init` only for a repo that gets a board of its own. |
 | `worktree-copy` | You are in a linked git worktree of the repo that holds the board. | Run the command with the `FURROW_DIR` the message names. |
 | `sync-no-upstream` | The branch that holds the board tracks no remote branch. | On a shared board, `git push -u origin <branch>` once. For a board on one machine alone, `furrow config set mode standalone`: its `furrow sync` commits and exits 0. |
-| `sync-conflict` | Both sides set one field of a task, or one side removed or archived what the other wrote to. | Your commit is kept and no rebase is left open. For a field, the message prints both values. To keep yours, run these in order: `furrow set <id> --<field> <the remote's value>`, `furrow sync`, `furrow set <id> --<field> <your value>`, `furrow sync`. To keep the remote's value, run only the first two. `--<field>` fits a field that holds one value: change a list with its pair of flags, such as `--add-label` and `--rm-label`, change the checklist with `furrow check`, and set `unset` with `--clear-<field>`. When both sides closed one repeating task, or one side removed or archived the task, run the steps the message prints. |
+| `sync-conflict` | Both sides set one field of a task, or one side removed or archived what the other wrote to. | Your commit is kept and no rebase is left open. The message prints the commands to run, in order. For a field, it prints both values and the command that takes the remote's: run it, then `furrow sync`. To keep your value, do the same, then set yours again and run `furrow sync` once more. Where no furrow command can write the remote's value yet, such as an epic, a dep or a lane that only the remote has, that command is a `git checkout` of the remote's whole shard. It also undoes your other changes to that task or epic: the message names them, so that you can set them again after the sync. |
 | `ready-blocked` | The write would leave a task in a lane that `furrow next` reads while a dep of the task is unfinished. | On a shared board, run `furrow sync` first: another clone may have closed the dep. If the dep is still open, leave the task where it is until the dep is done. Drop the dep only when the task no longer needs it. |
 | `stale-read` | The body changed after you read it. | Read it again, redo the edit, and pass that read's `updated` as `--expect-updated`. |
 
@@ -358,7 +358,7 @@ Afterwards no older furrow can use the board, pinned CI included, and there is n
 1. Release or install a furrow that writes the new schema.
 2. Raise the `sync-task-lane.yml@vX.Y.Z` pin in every repo that calls it.
 3. Run `furrow upgrade` for the preview, then `furrow upgrade --yes && furrow sync`.
-4. In every other clone with unpushed board work, run `furrow upgrade --yes` before its next `furrow sync`.
+4. In every other clone, run `furrow sync`. If it stops and asks for `furrow upgrade --yes` there, run that, then `furrow sync` again.
 
 On a standalone board only step 3 applies, and its `sync` only commits. What the conversion changes is in `furrow upgrade --help`; why it is never automatic is in [docs/non-goals.md](docs/non-goals.md#no-automatic-schema-migration).
 
