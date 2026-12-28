@@ -323,15 +323,15 @@ func (a *App) applyDirectives(text, ref string, mode ApplyMode, openLane string)
 
 // extraWordsErr refuses a directive line that goes on after its lane, or whose
 // lane is several words. Where the first of them is a lane, the line it would be
-// without the rest is spelled out.
+// without the rest is spelled out. Elsewhere the first word may name no task.
 func (a *App) extraWordsErr(d directive) *core.Error {
 	task, lane, rest := d.Words[0], d.Words[1], d.Words[2:]
 	if a.Cfg.IsLane(lane) {
 		return core.Validationf("", "%q is not a directive and moved no task: %q comes after the lane — write `%s: %s %s`, and the rest on a line of its own",
 			d.Raw, strings.Join(rest, " "), DirectiveKeyword, task, lane)
 	}
-	return core.Validationf("", "%q is not a directive and moved no task: %q is not one word, as the lane has to be — write `%s: %s [<lane>]`, and the rest on a line of its own",
-		d.Raw, strings.Join(d.Words[1:], " "), DirectiveKeyword, task)
+	return core.Validationf("", "%q is not a directive and moved no task: %q is not one word, as the lane has to be — a directive is `%s: <body URL or id> [<lane>]`, and the rest goes on a line of its own",
+		d.Raw, strings.Join(d.Words[1:], " "), DirectiveKeyword)
 }
 
 // applyOne performs the lane move (if any) and body annotation for a single

@@ -24,7 +24,8 @@ func TestApplyRefusesWordsAfterTheLane(t *testing.T) {
 			for _, c := range []struct{ text, says, write string }{
 				{line + " done but not yet", `"but not yet" comes after the lane`, "`" + line + " done`"},
 				{line + " done <!-- a comment --> but", `"but" comes after the lane`, "`" + line + " done`"},
-				{line + " please close", `"please close" is not one word`, "`" + line + " [<lane>]`"},
+				{line + " please close", `"please close" is not one word`, "`SetLane-task: <body URL or id> [<lane>]`"},
+				{"SetLane-task: see the task", `"the task" is not one word`, "`SetLane-task: <body URL or id> [<lane>]`"},
 			} {
 				fe, out := runErrIn(t, c.text+"\n", append([]string{"--json", "apply", "--on", on}, args...)...)
 				var report struct{ Outcomes []map[string]any }
