@@ -511,7 +511,7 @@ func closeRemedy(top string, ds []closeDispute, read, pullOnly bool) string {
 	for i, d := range ds {
 		ids[i] = d.ID
 		if d.Take {
-			paths = append(paths, core.ShellQuote(d.Path))
+			paths = append(paths, d.Path)
 			taken = append(taken, d.ID)
 		}
 		if d.Apart {

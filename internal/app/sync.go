@@ -1028,7 +1028,7 @@ func (s *syncRun) refuseLostMeta() error {
 			Msg: fmt.Sprintf("%s is missing in %s, and a sync would publish its removal, after which no clone "+
 				"could read the board, so nothing was committed, pulled or pushed — restore it from git (`git -C %s restore "+
 				"--source=HEAD --staged --worktree -- %s`), then re-run furrow sync",
-				path, top, core.ShellQuote(top), core.ShellQuote(path))}
+				path, top, core.ShellQuote(top), shellWords([]string{path}))}
 	}
 	return nil
 }
