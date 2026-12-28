@@ -131,10 +131,13 @@ type SyncProgress struct {
 // checkout: Commits, the branch's commits its upstream lacks once the pull has
 // rebased them, and Files, the changed files under the board a plain sync
 // would commit or list in PendingBodies (a file furrow does not own is not
-// counted, as it is never published).
+// counted, as it is never published). PendingBodies names the ones of Files
+// it would list there and leave: counted alone, a hand-edited body read as one
+// more file that the plain sync publishes (t-96t1). Omitted when empty.
 type Unpublished struct {
-	Commits int `json:"commits"`
-	Files   int `json:"files"`
+	Commits       int      `json:"commits"`
+	Files         int      `json:"files"`
+	PendingBodies []string `json:"pending_bodies,omitempty"`
 }
 
 // opRemedy names the exact way out of an in-progress git operation. The generic
@@ -1223,8 +1226,9 @@ func (s *syncRun) autocommit(opts SyncOpts) error {
 
 // unpublished counts what a pull-only sync leaves in this checkout that a
 // plain sync would publish (see Unpublished), nil when there is nothing. The
-// files are split by partitionSync, the rule the auto-commit itself uses, so
-// the count cannot drift from what a plain sync would then take or hold back.
+// files are split as the auto-commit splits them, by partitionSync with the
+// bodies the journal says furrow wrote (written), so the count cannot drift
+// from what a plain sync would then take or hold back.
 func (s *syncRun) unpublished() (*Unpublished, error) {
 	// A board with no upstream (syncRun.local) has no commit to send, and a
 	// plain sync's whole work there is the commit of the files.
@@ -1239,12 +1243,13 @@ func (s *syncRun) unpublished() (*Unpublished, error) {
 	if err != nil {
 		return nil, err
 	}
-	commitPaths, _, pendingBodies, _ := partitionSync(s.spec, changes, SyncOpts{})
+	written := s.written(readBodyJournal(s.a.Dir), changes)
+	commitPaths, _, pendingBodies, _ := partitionSync(s.spec, changes, SyncOpts{Bodies: written})
 	files := len(commitPaths) + len(pendingBodies)
 	if ahead == 0 && files == 0 {
 		return nil, nil
 	}
-	return &Unpublished{Commits: ahead, Files: files}, nil
+	return &Unpublished{Commits: ahead, Files: files, PendingBodies: pendingBodies}, nil
 }
 
 // pull rides out a concurrent writer's fetch/ref-lock race (transient in a

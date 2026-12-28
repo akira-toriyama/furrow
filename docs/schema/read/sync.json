@@ -77,7 +77,8 @@
       "required": ["commits","files"],
       "properties": {
         "commits": { "type": "integer" },
-        "files": { "type": "integer" }
+        "files": { "type": "integer" },
+        "pending_bodies": { "type": "array", "description": "there only when a plain sync would leave a changed body uncommitted", "items": { "type": "string" } }
       }
     },
     "revisit": {

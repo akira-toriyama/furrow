@@ -80,13 +80,13 @@ func TestEveryReportFitsItsSchema(t *testing.T) {
 			Switches:      []app.EpicSwitch{{Epic: "e-1", Title: "an epic", At: at}},
 			Incoming:      []app.IncomingChange{{ID: "t-1", Title: "a task", Kind: "moved", From: "ready", To: "done"}},
 			MergedShards:  []string{".furrow/tasks/t-1.json"},
-			Unpublished:   &app.Unpublished{Commits: 1, Files: 2},
+			Unpublished:   &app.Unpublished{Commits: 1, Files: 2, PendingBodies: []string{"t-2"}},
 		},
 		Revisit: &app.RevisitSummary{Stale: []string{"t-1"}, EpicAllDone: []string{"e-1"}, EpicStuck: []string{"e-2"}, EpicStale: []string{"e-3"}, EpicDepDone: []string{"e-4"}},
 		Lint:    &app.LintErrorSummary{Errors: 1, Codes: map[string]int{"epic-required": 1}},
 	}
 	sparse := syncOutput{
-		SyncProgress: &app.SyncProgress{ClearedRebase: &app.ClearedRebase{}, Incoming: []app.IncomingChange{{ID: "t-1", Kind: "created"}}},
+		SyncProgress: &app.SyncProgress{ClearedRebase: &app.ClearedRebase{}, Unpublished: &app.Unpublished{Commits: 1}, Incoming: []app.IncomingChange{{ID: "t-1", Kind: "created"}}},
 		Revisit:      &app.RevisitSummary{EpicStuck: []string{"e-2"}},
 	}
 	for _, v := range []syncOutput{full, sparse} {
