@@ -1,4 +1,4 @@
-module github.com/akira-toriyama/furrow/v11
+module github.com/akira-toriyama/furrow/v12
 
 go 1.27.0
 

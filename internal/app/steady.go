@@ -36,9 +36,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
-	"github.com/akira-toriyama/furrow/v11/internal/dirlock"
-	"github.com/akira-toriyama/furrow/v11/internal/store/fsstore"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/dirlock"
+	"github.com/akira-toriyama/furrow/v12/internal/store/fsstore"
 )
 
 // pullMark is the mark's name under localDir. Its text is pullRunning and a

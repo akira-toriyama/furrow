@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 // ONE rule for every mutating flag that takes a value list: a blank entry is

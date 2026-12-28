@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v11/internal/app"
-	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/app"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 // TestCLIArchiveByIDRefusesALiveDep pins t-tf56: archiving a done task a ready

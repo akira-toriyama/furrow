@@ -10,8 +10,8 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
-	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
-	"github.com/akira-toriyama/furrow/v11/internal/gittest"
+	"github.com/akira-toriyama/furrow/v12/internal/gitrepo"
+	"github.com/akira-toriyama/furrow/v12/internal/gittest"
 )
 
 // A directory whose name the disk holds decomposed (NFD: Finder writes

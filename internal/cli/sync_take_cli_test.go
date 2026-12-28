@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
-	"github.com/akira-toriyama/furrow/v11/internal/gittest"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/gittest"
 )
 
 // The tests below follow a sync-conflict's message to the letter, and nothing

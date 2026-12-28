@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/akira-toriyama/furrow/v11/internal/testutil"
+	"github.com/akira-toriyama/furrow/v12/internal/testutil"
 )
 
 func TestParseGitURL(t *testing.T) {

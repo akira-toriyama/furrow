@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v11/internal/app"
-	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/app"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 // epicView is one epic row/record in --json. The row is embedded for the same

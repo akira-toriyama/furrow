@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/akira-toriyama/furrow/v11/internal/config"
-	"github.com/akira-toriyama/furrow/v11/internal/testutil"
+	"github.com/akira-toriyama/furrow/v12/internal/config"
+	"github.com/akira-toriyama/furrow/v12/internal/testutil"
 )
 
 // mkRemovedBoard leaves in dir/.furrow what `git rm -r .furrow` leaves of a

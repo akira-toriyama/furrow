@@ -12,7 +12,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 // Every file of a store is reached through an os.Root opened on the store's

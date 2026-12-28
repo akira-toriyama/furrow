@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/akira-toriyama/furrow/v11/internal/app"
-	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/app"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 func vocabLines(t *testing.T, args ...string) []string {

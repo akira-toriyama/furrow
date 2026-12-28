@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/akira-toriyama/furrow/v11/internal/app"
-	"github.com/akira-toriyama/furrow/v11/internal/testutil"
+	"github.com/akira-toriyama/furrow/v12/internal/app"
+	"github.com/akira-toriyama/furrow/v12/internal/testutil"
 )
 
 // memberBlock is the `tasks (N):` block of `epic show`'s text: every line

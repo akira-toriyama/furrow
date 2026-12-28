@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
-	"github.com/akira-toriyama/furrow/v11/internal/store/fsstore"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/store/fsstore"
 )
 
 // The tests of a write that stops part-way (t-0b42, items 7 and 8). Each

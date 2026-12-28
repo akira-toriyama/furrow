@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 // EditPath ensures the body file of the entity ref names exists (creating an

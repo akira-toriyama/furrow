@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v11/internal/dirlock"
-	"github.com/akira-toriyama/furrow/v11/internal/gittest"
+	"github.com/akira-toriyama/furrow/v12/internal/dirlock"
+	"github.com/akira-toriyama/furrow/v12/internal/gittest"
 )
 
 // heldFetch makes the fetches of clone wait, from the moment the gate file

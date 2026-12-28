@@ -16,9 +16,9 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
-	"github.com/akira-toriyama/furrow/v11/internal/config"
-	"github.com/akira-toriyama/furrow/v11/internal/core"
-	"github.com/akira-toriyama/furrow/v11/internal/store/fsstore"
+	"github.com/akira-toriyama/furrow/v12/internal/config"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/store/fsstore"
 )
 
 // resolution is the outcome of discovery: which .furrow to open, and (only when

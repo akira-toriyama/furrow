@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/akira-toriyama/furrow/v11/internal/app"
+	"github.com/akira-toriyama/furrow/v12/internal/app"
 )
 
 // tidy through the CLI: a bare run previews both classes and writes nothing,

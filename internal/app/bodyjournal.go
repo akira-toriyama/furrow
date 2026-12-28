@@ -6,9 +6,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
-	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
-	"github.com/akira-toriyama/furrow/v11/internal/store/fsstore"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/gitrepo"
+	"github.com/akira-toriyama/furrow/v12/internal/store/fsstore"
 )
 
 // The touched-bodies journal makes "furrow itself wrote this body" durable

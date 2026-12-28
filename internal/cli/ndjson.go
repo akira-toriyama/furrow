@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 // ndjsonLineMax is the longest line an NDJSON input may have.

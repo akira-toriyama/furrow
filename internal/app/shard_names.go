@@ -1,7 +1,7 @@
 package app
 
 import (
-	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 // epicIDs refuses a store whose epic shards hold an id that every write of an

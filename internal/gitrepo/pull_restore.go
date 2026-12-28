@@ -40,7 +40,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 // PullStart is the checkout as a pull's rebase found it.

@@ -18,8 +18,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
-	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/gitrepo"
 )
 
 // heldTrailer starts the line that tells a reader of the log what the commit is

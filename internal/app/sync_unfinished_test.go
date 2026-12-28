@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
-	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
-	"github.com/akira-toriyama/furrow/v11/internal/gittest"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/gitrepo"
+	"github.com/akira-toriyama/furrow/v12/internal/gittest"
 )
 
 // tornClones is two clones of one board with two tasks: A has pushed a note on

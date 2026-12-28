@@ -3,7 +3,7 @@ package app
 import (
 	"fmt"
 
-	"github.com/akira-toriyama/furrow/v11/internal/config"
+	"github.com/akira-toriyama/furrow/v12/internal/config"
 )
 
 // BoardEntry is one configured board, as `furrow doctor` prints it

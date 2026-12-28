@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 // The words other trackers have for a lane, folded (foldLane), by the role the

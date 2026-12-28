@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/akira-toriyama/furrow/v11/internal/config"
-	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/config"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 // EpicLanes is the board's epic lane roles as core's type: the seam where

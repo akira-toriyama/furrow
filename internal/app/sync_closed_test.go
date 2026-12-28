@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
-	"github.com/akira-toriyama/furrow/v11/internal/gittest"
+	"github.com/akira-toriyama/furrow/v12/internal/gitrepo"
+	"github.com/akira-toriyama/furrow/v12/internal/gittest"
 )
 
 // The lineage is everything minted from the id down, a parent before what was

@@ -31,7 +31,7 @@
         # holds the pushed tag to it at release time and check-readme-parity.sh
         # holds README's pin to it, so `nix run/install` never reports a stale
         # version (audit F9).
-        version = "11.0.0";
+        version = "12.0.0";
         # The nix store src has no .git, so version.Resolve's VCS-stamp fallback
         # finds nothing; stamp Commit explicitly from the flake's own revision
         # (dirtyRev when the tree is uncommitted) so `furrow version` isn't blank.
@@ -45,8 +45,8 @@
           vendorHash = "sha256-UWEhXoJLFO+XZhcNrsDQtVK+5sBQLC2PjmXrl4/7H0A=";
           ldflags = [
             "-s" "-w"
-            "-X github.com/akira-toriyama/furrow/v11/internal/version.Version=${version}"
-            "-X github.com/akira-toriyama/furrow/v11/internal/version.Commit=${rev}"
+            "-X github.com/akira-toriyama/furrow/v12/internal/version.Version=${version}"
+            "-X github.com/akira-toriyama/furrow/v12/internal/version.Commit=${rev}"
           ];
           subPackages = [ "cmd/furrow" ];
           meta = with pkgs.lib; {

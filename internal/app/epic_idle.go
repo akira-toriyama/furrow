@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 // NextFocus is what the epics say about one `next` read: the scope it ran under

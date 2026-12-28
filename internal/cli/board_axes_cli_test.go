@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/akira-toriyama/furrow/v11/internal/app"
+	"github.com/akira-toriyama/furrow/v12/internal/app"
 )
 
 // boardAxes is the pair `furrow board` now reports beside `source`.

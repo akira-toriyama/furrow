@@ -25,7 +25,7 @@ furrow is a task tracker kept as plain text in a git repo and driven from the co
 
 ```sh
 brew install akira-toriyama/tap/furrow                              # Homebrew
-go install github.com/akira-toriyama/furrow/v11/cmd/furrow@latest   # Go 1.27 or newer
+go install github.com/akira-toriyama/furrow/v12/cmd/furrow@latest   # Go 1.27 or newer
 nix run github:akira-toriyama/furrow -- version                     # Nix, without installing it
 
 furrow version                                                      # confirms that it is on PATH
@@ -217,7 +217,7 @@ git config core.hooksPath <that directory>
 
 A footer in a pull request's body moves a task when the pull request opens and when it merges. It needs a board in a GitHub repo.
 
-1. In each code repo, add a caller of the [reusable workflow](.github/workflows/sync-task-lane.yml), pinned to a furrow release tag. A branch or a moving tag such as `@v11` fails.
+1. In each code repo, add a caller of the [reusable workflow](.github/workflows/sync-task-lane.yml), pinned to a furrow release tag. A branch or a moving tag such as `@v12` fails.
 
    ```yaml
    # .github/workflows/task-lane.yml
@@ -230,7 +230,7 @@ A footer in a pull request's body moves a task when the pull request opens and w
      pull-requests: write
    jobs:
      sync:
-       uses: akira-toriyama/furrow/.github/workflows/sync-task-lane.yml@v11.0.0
+       uses: akira-toriyama/furrow/.github/workflows/sync-task-lane.yml@v12.0.0
        with:
          tracker-owner: <owner>     # default: akira-toriyama
          tracker-repo: <tracker>    # default: projects
@@ -443,7 +443,7 @@ A bad key or value never stops a command: it falls back to the default, and `fur
 
 ## Change furrow itself
 
-Read [CLAUDE.md](CLAUDE.md) first: it has the rules for a change here. Run `sh scripts/check.sh` before you finish; among other things, it fails when the command table on this page is out of date. furrow is a Go module, `github.com/akira-toriyama/furrow/v11`.
+Read [CLAUDE.md](CLAUDE.md) first: it has the rules for a change here. Run `sh scripts/check.sh` before you finish; among other things, it fails when the command table on this page is out of date. furrow is a Go module, `github.com/akira-toriyama/furrow/v12`.
 
 | You changed | Also change |
 |---|---|

@@ -10,7 +10,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	"github.com/akira-toriyama/furrow/v11/internal/app"
+	"github.com/akira-toriyama/furrow/v12/internal/app"
 )
 
 // renameInConfig puts the lane name `to` in place of `from` on every line of the

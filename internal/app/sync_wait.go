@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
-	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/gitrepo"
 )
 
 // WaitNoteAfter is how long a wait of a sync lasts before it says so: one

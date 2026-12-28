@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 func epicSearchIDs(t *testing.T, a *App, o EpicSearchOpts, term string, regex bool) []string {
