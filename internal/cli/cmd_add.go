@@ -64,7 +64,7 @@ func newAddCmd() *cobra.Command {
 			"Epic: with no -e the task goes to the one active epic that uses the board\n" +
 			"repo, or else to the board's only active epic, while that uses no repo or when\n" +
 			"there is no board repo. stderr names the epic. With none or several, the task\n" +
-			"is in no epic, as with --unfiled.\n" +
+			"is in no epic, as with --unfiled, and stderr names the several.\n" +
 			"\n" +
 			"Dates: --due is the deadline. --start is the date before which `furrow next`\n" +
 			"leaves the task out; for work that another task holds back, use --dep. A bare\n" +

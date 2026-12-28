@@ -131,6 +131,24 @@ func (a *App) MoveMany(ids []string, lane string, note *string) ([]*core.Task, [
 	return a.moveMany(ids, lane, text)
 }
 
+// OnlyNoted reports whether this process's write gave t, one of the tasks it
+// returned, a note and nothing else: of its shard, only the stamp a note advances
+// differs. Unchanged's other half: a lane write with a note on a task that was in
+// the lane already moved nothing, and another session may be why.
+func (a *App) OnlyNoted(t *core.Task) bool {
+	if a.preWrite == nil || !a.bodiesTouched[t.ID] {
+		return false
+	}
+	was, i := a.preWrite.Find(t.ID)
+	if i < 0 {
+		return false
+	}
+	before := *was
+	before.Updated = t.Updated
+	same, err := sameShard(before, *t)
+	return err == nil && same
+}
+
 // DoneMany is MoveMany fixed to the done lane — the close path the CLI
 // renders series reports from; a `--note` rides in as note.
 func (a *App) DoneMany(ids []string, note *string) ([]*core.Task, []*RepeatReport, error) {
@@ -562,7 +580,7 @@ func (a *App) VetSet(o SetOpts) error {
 		return err
 	}
 	if o.Repeat != nil {
-		if _, err := a.compileRepeat("", *o.Repeat); err != nil {
+		if _, err := a.compileRepeat(byFlag, "", *o.Repeat); err != nil {
 			return err
 		}
 	}
@@ -800,7 +818,7 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, dates setDates, an
 		}
 		t.Meta = applyMeta(t.Meta, meta, o.RmMeta)
 	}
-	if err := applySetDeps(idx, t, o); err != nil {
+	if err := a.applySetDeps(idx, t, o); err != nil {
 		return nil, nil, nil, err
 	}
 	// The assignee resolves as a repo does and against the same universe, read
@@ -941,7 +959,7 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, dates setDates, an
 // in idx itself, so the cycle check of a later dep — and of a later row of the
 // same batch — reads the graph as this write has grown it. A refusal leaves
 // nothing behind: the index is saved only after every row passed.
-func applySetDeps(idx *core.Index, t *core.Task, o SetOpts) error {
+func (a *App) applySetDeps(idx *core.Index, t *core.Task, o SetOpts) error {
 	if len(o.RmDeps) > 0 {
 		// A dep no task holds any more (resolveSetRefs left it as typed) is
 		// named in any letter case too, unless the task holds that spelling.
@@ -963,7 +981,7 @@ func applySetDeps(idx *core.Index, t *core.Task, o SetOpts) error {
 			return core.Validationf(t.ID, "a task cannot depend on itself")
 		}
 		if !idx.Has(dep) {
-			return core.Validationf(t.ID, "dependency %q does not exist", dep)
+			return a.depMissErr(t.ID, dep, "does not exist")
 		}
 		if idx.DependsOn(dep, t.ID) {
 			return core.Validationf(t.ID, "adding dep %q would create a cycle (%s already depends on %s)", dep, dep, t.ID)
@@ -973,6 +991,20 @@ func applySetDeps(idx *core.Index, t *core.Task, o SetOpts) error {
 		}
 	}
 	return nil
+}
+
+// depMissErr refuses a dep that is no task of the board: none is what a dep that
+// exists nowhere is told. An archived task's id and an epic's are real, so the
+// refusal says which it is instead: read as a typo, they sent the operator to
+// look for another id (batchMissErr's reason, for an id a flag names).
+func (a *App) depMissErr(subject, dep, none string) *core.Error {
+	if len(a.otherKind([]string{dep}, true)) > 0 {
+		return core.Validationf(subject, "dependency %q is not a task: it is an epic, and a dep names one task (`furrow epic show %s` lists its tasks)", dep, dep)
+	}
+	if arch, unread := a.ArchivedContains([]string{dep}); len(arch) > 0 {
+		return core.Validationf(subject, "dependency %q is archived%s", arch[0], archivedWay(unread, fmt.Sprintf(": the task is done, so nothing has to wait for it — leave the dep out, or bring the task back first with `furrow unarchive %s`", arch[0])))
+	}
+	return core.Validationf(subject, "dependency %q %s", dep, none)
 }
 
 // stageSetProse gathers every body a set writes — the generated occurrences'
@@ -1075,7 +1107,7 @@ func (a *App) applySetSchedule(t *core.Task, o SetOpts, dates setDates, anchor s
 		return err
 	}
 	if o.movesDates() && t.StartAfterDue() {
-		return a.startAfterDueErr(t)
+		return a.startAfterDueErr(byFlag, t)
 	}
 	return a.applySetSeries(t, o, anchor, counted)
 }
@@ -1246,7 +1278,8 @@ func (a *App) resolveAnchor(o SetOpts) (id string, dated bool, err error) {
 	if err != nil {
 		return "", false, err
 	}
-	return a.resolveAnchorRef(*o.Follows, epics)
+	id, dated, err = a.resolveAnchorRef(*o.Follows, epics)
+	return id, dated, a.epicRefMiss(*o.Follows, err)
 }
 
 // resolveBatch is the batch mutators' id resolution: the ids deduped to their

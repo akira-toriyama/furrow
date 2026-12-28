@@ -519,13 +519,19 @@ func resetChecklist(items []core.ChecklistItem) []core.ChecklistItem {
 // an import — the id is minted before the rule is checked, and a refusal that
 // named it handed a tool an id no shard or body would ever carry (t-qps2).
 func (a *App) bindRepeat(subject string, t *core.Task, spec string) error {
-	line, err := a.compileRepeat(subject, spec)
+	return a.bindRepeatAs(byFlag, subject, t, spec)
+}
+
+// bindRepeatAs is bindRepeat with its refusals naming the fields as say does.
+func (a *App) bindRepeatAs(say naming, subject string, t *core.Task, spec string) error {
+	line, err := a.compileRepeat(say, subject, spec)
 	if err != nil {
 		return err
 	}
 	date, field := seriesDate(t)
 	if date == nil {
-		return core.Validationf(subject, "--repeat needs a --due or a --start: the date of the FIRST occurrence is what the rule counts from")
+		return core.Validationf(subject, "%s needs a %s or a %s: the date of the FIRST occurrence is what the rule counts from",
+			say.of("repeat"), say.of(dueField.name), say.of(startField.name))
 	}
 	if err := recur.Bindable(line, *date, field.edge, a.loc()); err != nil {
 		// An UNTIL on a day before the date's ends the series before it begins,
@@ -559,7 +565,7 @@ func (a *App) bindRepeat(subject string, t *core.Task, spec string) error {
 // lane shape, judged without a task — so a selection's preview can refuse a
 // rule the apply would refuse (VetSet), and the single-id path reports the
 // same error.
-func (a *App) compileRepeat(subject, spec string) (string, error) {
+func (a *App) compileRepeat(say naming, subject, spec string) (string, error) {
 	if strings.TrimSpace(spec) == "" {
 		return "", core.Validationf(subject, "--repeat needs a rule (e.g. `monthly on 15`, `every 2 weeks on mon,thu`); use --clear-repeat to remove one")
 	}
@@ -570,7 +576,7 @@ func (a *App) compileRepeat(subject, spec string) (string, error) {
 		return "", core.Validationf(subject, "this board's default lane (%q) is its done lane, so a generated occurrence would be closed at birth — recurrence needs a board whose [lanes].default is open", a.Cfg.DefaultLane)
 	}
 	line, err := recur.Compile(spec, func(text string) (time.Time, error) {
-		return parseDueAt(text, a.Clock.Now(), a.loc())
+		return untilField.parseAs(say, text, a.Clock.Now(), a.loc())
 	})
 	if err != nil {
 		return "", core.Validationf(subject, "%v", err)

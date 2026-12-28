@@ -36,10 +36,10 @@ func newApplyCmd() *cobra.Command {
 			"failure: `kept_reason` is task-terminal, target-before-open-lane or\n" +
 			"target-parked.\n\n" +
 			"A line whose first word starts with `Set` and holds `-task`, with a colon after\n" +
-			"it, fails when it is not spelled as above. Any other line is prose, so a worse\n" +
-			"misspelling goes unreported: --dry-run shows what was read. A directive in a\n" +
-			"code block or an HTML comment is an example, listed in `unread`. It fails if the\n" +
-			"block or the comment never ends.\n\n" +
+			"it, fails when it is not spelled as above, or goes on after <lane>. Any other\n" +
+			"line is prose, so a worse misspelling goes unreported: --dry-run shows what was\n" +
+			"read. A directive in a code block or an HTML comment is an example, listed in\n" +
+			"`unread`. It fails if the block or the comment never ends.\n\n" +
 			"One failed directive does not stop the others. In --json each is in `outcomes`:\n" +
 			"`action` is moved, annotated, skipped or error, and an error has the `kind`,\n" +
 			"`message` and `exit` of a failed command. The run is then exit 1, kind\n" +

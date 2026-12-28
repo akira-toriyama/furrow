@@ -99,11 +99,11 @@ func TestALaneOrFieldWriteThatChangedNothingSaysUnchanged(t *testing.T) {
 		{"move " + id + " " + other + " in-progress", "unchanged " + id + "  x\nmoved " + other + "  y\n"},
 		{"set " + id + " --lane in-progress --value 3", "unchanged " + id + "  x\n"},
 		{"set " + id + " --value 4", "set " + id + "  x\n"},
-		// The body is part of the task: a note is a change with no field.
-		{"move " + id + " in-progress --note again", "moved " + id + "  x\n"},
+		// The body is part of the task: a note is a change with no field, and no move.
+		{"move " + id + " in-progress --note again", "noted " + id + "  x\n"},
 		{"done " + id, "done " + id + "  x\n"},
 		{"done " + id, "unchanged " + id + "  x\n"},
-		{"done " + id + " --note why", "done " + id + "  x\n"},
+		{"done " + id + " --note why", "noted " + id + "  x\n"},
 	} {
 		if out := mustRun(t, strings.Fields(c.args)...); out != c.want {
 			t.Errorf("%s = %q, want %q", c.args, out, c.want)
