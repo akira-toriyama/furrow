@@ -91,7 +91,11 @@ func ownedBy(spec, path, id string) bool {
 // this checkout changes what upstream holds. The operator's own intent is
 // redone after the sync, on a board that has both sides' work.
 //
-// It reads HEAD and @{u}, so it is called after the rebase was aborted.
+// It reads this checkout's side and @{u}, so it is called after the rebase was
+// aborted. That side is localSide's: in the HEAD of a pull-only sync, which
+// commits only what upstream changed too (hold), a removed task still has its
+// body and an archived one is in no archive/. Steps read from there restored
+// the shard alone, and the next plain sync published the body's removal.
 func (s *syncRun) wayOut(cs []shardConflict) string {
 	top := core.ShellQuote(s.r.Toplevel())
 	config := specJoin(s.spec, "config.toml")
@@ -117,7 +121,8 @@ func (s *syncRun) wayOut(cs []shardConflict) string {
 	for id := range ids {
 		probe = append(probe, spotPaths(s.spec, id)...)
 	}
-	here := s.r.TreeBlobs(s.ctx, "HEAD", probe...)
+	fork, mine := s.sides()
+	here := s.r.TreeBlobs(s.ctx, mine, probe...)
 	theirs := s.r.TreeBlobs(s.ctx, "@{upstream}", probe...)
 	var remove, removeEpic, archive, unarchive, restore []string
 	settled := map[string]bool{}
@@ -178,10 +183,20 @@ func (s *syncRun) wayOut(cs []shardConflict) string {
 		// only the ones upstream changed. Into the working tree alone: a body
 		// that is new there is one a plain sync commits, and one added to the
 		// index is left pending as an edit (partitionSync).
+		//
+		// A pull-only sync commits no such file, and git begins no rebase over an
+		// untracked one, so what upstream added since the two sides parted is left
+		// out for it: the pull that follows brings that.
+		arrives := map[string]bool{}
+		if s.pullOnly && fork != "" {
+			for _, ch := range s.r.ChangedFiles(s.ctx, fork, "@{upstream}", s.spec) {
+				arrives[ch.Path] = ch.Status == 'A'
+			}
+		}
 		var files []string
-		for _, ch := range s.r.ChangedFiles(s.ctx, "HEAD", "@{upstream}", s.spec) {
+		for _, ch := range s.r.ChangedFiles(s.ctx, mine, "@{upstream}", s.spec) {
 			for _, id := range restore {
-				if ch.Status == 'A' && ownedBy(s.spec, ch.Path, id) {
+				if ch.Status == 'A' && !arrives[ch.Path] && ownedBy(s.spec, ch.Path, id) {
 					files = append(files, ch.Path)
 					break
 				}
