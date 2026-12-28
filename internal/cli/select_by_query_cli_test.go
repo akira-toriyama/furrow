@@ -98,18 +98,22 @@ func TestAWriteHasNoLOrR(t *testing.T) {
 			if w[0] != "set" {
 				wants = wants[:1] // done and move write no label and no repo
 			}
-			for _, args := range [][]string{
-				append(slices.Clone(w), flag, "bug"),                      // as a selection
-				append(append([]string{w[0], id}, w[1:]...), flag, "bug"), // beside an id
+			besideID := wants
+			if flag == "-r" || flag == "--repo" { // an id needs no selection by repo
+				besideID = append([]string{dropRepoFlag}, wants[1:]...)
+			}
+			for _, c := range []struct{ args, wants []string }{
+				{append(slices.Clone(w), flag, "bug"), wants}, // as a selection
+				{append(append([]string{w[0], id}, w[1:]...), flag, "bug"), besideID},
 			} {
-				fe, _ := runErr(t, args...)
+				fe, _ := runErr(t, c.args...)
 				if fe == nil || exitOf(fe) != 2 || !strings.Contains(fe.Msg, "unknown") {
-					t.Errorf("%v: want exit 2 for an unknown flag, got %+v", args, fe)
+					t.Errorf("%v: want exit 2 for an unknown flag, got %+v", c.args, fe)
 					continue
 				}
-				for _, want := range wants {
+				for _, want := range c.wants {
 					if !strings.Contains(fe.Msg, want) {
-						t.Errorf("%v: the refusal must name %q, got %q", args, want, fe.Msg)
+						t.Errorf("%v: the refusal must name %q, got %q", c.args, want, fe.Msg)
 					}
 				}
 			}
