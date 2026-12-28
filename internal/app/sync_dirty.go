@@ -30,9 +30,10 @@ const heldTrailer = "Furrow-held: "
 // dirtyMeetsUpstream lists the uncommitted files under the board that meet a
 // change of upstream's since the two sides parted. machine is the ones furrow
 // writes (machineSyncPath): the tracked ones upstream changed too, and the
-// archive's ones nothing tracks yet where upstream has a file. removed is every
-// other tracked one that upstream deleted while this checkout still has it.
-// Both sorted.
+// archive's ones nothing tracks yet where upstream has a file. So is the body
+// that went with its shard, by an rm or an archive. removed is every other
+// tracked one that upstream deleted while this checkout still has it. Both
+// sorted.
 //
 // That is all the autostash can get wrong, and all git refuses that a commit
 // settles. The autostash re-applies each dirty file onto what the rebase made
@@ -74,6 +75,10 @@ func (s *syncRun) dirtyMeetsUpstream() (machine, removed []string, err error) {
 	if base == "" {
 		return nil, nil, nil
 	}
+	droppedBody := func(path string) bool {
+		id := ownerOf(s.spec, path)
+		return gone[path] && id != "" && (gone[specJoin(s.spec, core.TaskPath(id))] || gone[specJoin(s.spec, core.EpicPath(id))])
+	}
 	for _, up := range s.r.ChangedFiles(s.ctx, base, s.upstream, s.spec) {
 		switch {
 		case untracked[up.Path]:
@@ -81,7 +86,7 @@ func (s *syncRun) dirtyMeetsUpstream() (machine, removed []string, err error) {
 				machine = append(machine, up.Path)
 			}
 		case !dirty[up.Path]:
-		case machineSyncPath(s.spec, up.Path):
+		case machineSyncPath(s.spec, up.Path) || up.Status != 'D' && droppedBody(up.Path):
 			machine = append(machine, up.Path)
 		case up.Status == 'D' && !gone[up.Path]:
 			removed = append(removed, up.Path)
@@ -201,7 +206,11 @@ func itOrThem(n int) string {
 // would have committed anyway, under a plain sync's message. That is why only
 // machine-written files are held. A body is not: left behind, a commit of one
 // would publish prose its author has not finished. A body in the archive is
-// machine-written: `furrow archive` alone moves one there.
+// machine-written: `furrow archive` alone moves one there. And the removal of
+// one that went with its shard is no prose (partitionSync): left to the
+// autostash where upstream had written to that body alone, it stopped as a
+// stranded stash whose first step, a `git rm` of the body, dropped upstream's
+// text.
 func (s *syncRun) hold(machine []string) (mark string, err error) {
 	if !s.pullOnly || len(machine) == 0 {
 		return "", nil
