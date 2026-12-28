@@ -77,7 +77,7 @@ func TestQueryTaskRefsAcrossStores(t *testing.T) {
 	// A live id nothing archived carries is unknown to the archive snapshot:
 	// exit 2 saying the live board holds it, as `show --archived` would.
 	fe, _ = runErr(t, "ls", "--archived", "-q", "depends-on:"+live)
-	if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "the live board holds") {
+	if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "the board holds") {
 		t.Fatalf("--archived depends-on:<live, uncarried> should be exit 2 naming the live board, got %+v", fe)
 	}
 	if d, _ := fe.Details.(map[string]any); d["missing"] == nil || d["live"] == nil {

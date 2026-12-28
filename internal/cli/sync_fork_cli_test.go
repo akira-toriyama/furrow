@@ -90,7 +90,7 @@ func TestSyncSameSecondDoubleCloseStopsBeforeTheRebase(t *testing.T) {
 		"so sync stopped before it; no rebase is in progress and nothing is stashed, and your local sync commit is intact. " +
 			"The steps settle the fork: a field the two sides set differently on another task is found only by the " +
 			"rebase, and stops the next sync with its own message. Settle " + id + " on upstream's side. In this order: (1) ",
-		"redo the work on " + theirs + ", the live task that carries " + id + "'s series upstream",
+		"redo the work on " + theirs + ", the open task that carries " + id + "'s series upstream",
 	} {
 		if !strings.Contains(fe.Msg, want) {
 			t.Errorf("message lacks %q:\n%s", want, fe.Msg)

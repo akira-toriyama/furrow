@@ -118,7 +118,7 @@ func TestCLIArchiveSweepHoldsLiveDeps(t *testing.T) {
 	}
 
 	out, _ := run(t, "archive", "--all-repos")
-	if !strings.Contains(out, "would be held in the hot store: t-mid0  t-mid0 — still a dep of t-open") {
+	if !strings.Contains(out, "would be held on the board: t-mid0  t-mid0 — still a dep of t-open") {
 		t.Errorf("the preview should name the held task and its dependent:\n%s", out)
 	}
 
