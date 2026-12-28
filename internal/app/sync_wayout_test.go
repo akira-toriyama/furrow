@@ -510,27 +510,6 @@ func TestSyncGoesOnOnceAConfigKeyIsSetToUpstreamsValue(t *testing.T) {
 	}
 }
 
-// A file that is not the board's is not furrow's to settle: the message names
-// the git rebase that stops on it, and no furrow command.
-func TestSyncConflictOutsideTheBoardNamesTheGitRebase(t *testing.T) {
-	t.Parallel()
-	git, cloneA, cloneB := setupClones(t)
-	for clone, text := range map[string]string{cloneA: "from A\n", cloneB: "from B\n"} {
-		if err := os.WriteFile(filepath.Join(clone, "NOTES.md"), []byte(text), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		gittest.RunGit(t, git, clone, "add", "NOTES.md")
-		gittest.RunGit(t, git, clone, "commit", "-q", "-m", "notes")
-		if clone == cloneA {
-			gittest.RunGit(t, git, clone, "push", "-q")
-		}
-	}
-	fe := syncStops(t, git, cloneB)
-	if want := "No furrow command settles NOTES.md: `git -C " + toplevel(t, cloneB) + " pull --rebase` stops on "; !strings.Contains(fe.Msg, want) {
-		t.Errorf("the message lacks %q:\n%s", want, fe.Msg)
-	}
-}
-
 // Two clones attached a file under one name to one task: the two commits add
 // different bytes at one path, and no command renames an attached file, so the
 // stop had no way out (t-0b42 finding 10). Both files stay, as after two

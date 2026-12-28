@@ -205,9 +205,23 @@ func settledWhole(path, tipRev string, st gitrepo.Stages, tip, onto string, know
 // nil when fork is "" or holds no such shard. A read that failed is an error,
 // not that answer: it is the one that merges against the empty shard.
 func ancestorShard(ctx context.Context, r *gitrepo.Repo, fork, spec, p string) ([]byte, error) {
+	at, _, err := ancestorOf(ctx, r, fork, spec, p)
+	if at == "" || err != nil {
+		return nil, err
+	}
+	data := r.FileAt(ctx, fork, at)
+	if len(data) == 0 {
+		return nil, core.Internalf("", "git show %s:%s: the shard both sides diverged from could not be read", fork, at)
+	}
+	return data, nil
+}
+
+// ancestorOf is where fork holds the board file at p, there or in the other
+// half of the board, and its blob; "" for both when fork is "" or has neither.
+func ancestorOf(ctx context.Context, r *gitrepo.Repo, fork, spec, p string) (at, blob string, err error) {
 	rel, board := underSpec(spec, p)
 	if fork == "" || !board {
-		return nil, nil
+		return "", "", nil
 	}
 	twin, archived := strings.CutPrefix(rel, "archive/")
 	if !archived {
@@ -216,25 +230,37 @@ func ancestorShard(ctx context.Context, r *gitrepo.Repo, fork, spec, p string) (
 	twin = specJoin(spec, twin)
 	held, err := r.BlobsAt(ctx, fork, p, twin)
 	if err != nil {
-		return nil, err
+		return "", "", err
 	}
 	for _, at := range []string{p, twin} {
-		if held[at] == "" {
-			continue
+		if held[at] != "" {
+			return at, held[at], nil
 		}
-		data := r.FileAt(ctx, fork, at)
-		if len(data) == 0 {
-			return nil, core.Internalf("", "git show %s:%s: the shard both sides diverged from could not be read", fork, at)
-		}
-		return data, nil
 	}
-	return nil, nil
+	return "", "", nil
+}
+
+// movedAsset settles a stop bothAddedAsset accepted where the two files are one
+// that was moved, and only one side wrote over it: that side's file is taken.
+// The steps wayOut prints for a task one side archived end here. Kept as two
+// attached files, the version from before the write had a name of its own, and
+// the body linked that one (t-x3tx). was is ancestorOf's blob for the path.
+func movedAsset(path, was string, st gitrepo.Stages) (settlement, bool) {
+	switch was {
+	case "":
+	case st.Theirs:
+		return settlement{path, "HEAD", true}, true
+	case st.Ours:
+		return settlement{path, "REBASE_HEAD", true}, true
+	}
+	return settlement{}, false
 }
 
 // resolveShardConflicts drives a rebase that RebaseUpstream left stopped on
 // conflicts to completion, one stop at a time: every conflicted path must be a
 // board file this file's rules settle — a shard whose two sides merge cleanly,
-// a path settledWhole decides, an attached file to keep twice — or the whole
+// a path settledWhole decides, an attached file to keep twice or one that only
+// one side wrote over (movedAsset) — or the whole
 // attempt is given up (the caller aborts the rebase, restoring the pre-pull
 // board — a merge is all-or-nothing per sync, never a half-resolved stop left
 // for a human).
@@ -274,9 +300,16 @@ func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec s
 	if ends, ok := r.MidwayRebaseEnds(ctx); ok {
 		tipRev, ontoRev = ends.Tip, ends.Onto
 	}
-	// The commit the two branches share (ancestorShard), read at the first
-	// stop that needs it.
+	// The commit the two branches share (ancestorOf), read at the first stop
+	// that needs it.
 	fork, forkRead := "", false
+	forkOnce := func() string {
+		if !forkRead && ontoRev != "" {
+			fork = r.MergeBase(ctx, tipRev, ontoRev)
+		}
+		forkRead = true
+		return fork
+	}
 	for first := true; r.RebaseInProgress(ctx); first = false {
 		if ctx.Err() != nil {
 			return merged, nil, ctx.Err()
@@ -325,7 +358,15 @@ func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec s
 				case ok:
 					whole = append(whole, w)
 				case bothAddedAsset(spec, p, st):
-					assets = append(assets, p)
+					_, was, aerr := ancestorOf(ctx, r, forkOnce(), spec, p)
+					if aerr != nil {
+						return merged, nil, aerr
+					}
+					if w, ok := movedAsset(p, was, st); ok {
+						whole = append(whole, w)
+					} else {
+						assets = append(assets, p)
+					}
 				case st.Ours == "" && st.Theirs != "":
 					unresolved = append(unresolved, shardConflict{Path: p, Gone: goneUpstream})
 				case st.Theirs == "" && st.Ours != "":
@@ -342,11 +383,7 @@ func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec s
 			}
 			merge := core.MergeShard
 			if len(base) == 0 {
-				if !forkRead && ontoRev != "" {
-					fork = r.MergeBase(ctx, tipRev, ontoRev)
-				}
-				forkRead = true
-				if base, rerr = ancestorShard(ctx, r, fork, spec, p); rerr != nil {
+				if base, rerr = ancestorShard(ctx, r, forkOnce(), spec, p); rerr != nil {
 					return merged, nil, rerr
 				}
 				merge = core.MergeAddedShard
