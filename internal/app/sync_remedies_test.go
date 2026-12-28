@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
-	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
 	"github.com/akira-toriyama/furrow/v11/internal/gittest"
 )
 
@@ -140,7 +139,9 @@ func TestAutoCommitNamesSyncForARebaseThatDied(t *testing.T) {
 // with git stash pop" and "that entry is a copy to drop, not to pop" — and
 // that git had been writing upstream's files, which it had not (t-v565's
 // review). It says the one thing that is so, and keeps the steps for the
-// conflict.
+// conflict. The entry git left is dropped with the files back: named as one
+// to drop by hand, it was `stash@{0}` in a message whose sync went on to drop
+// it, and that number is then another entry's.
 func TestSyncSaysOneThingOfAStashItBroughtBackAfterAnAbort(t *testing.T) {
 	t.Parallel()
 	git, cloneA, cloneB := setupClones(t)
@@ -170,18 +171,21 @@ func TestSyncSaysOneThingOfAStashItBroughtBackAfterAnAbort(t *testing.T) {
 	if _, serr := os.Stat(failed); serr != nil {
 		t.Fatalf("the filter never failed, so git put the autostash back itself: %v", serr)
 	}
-	if out := gittest.RunGit(t, git, cloneB, "stash", "list"); !strings.Contains(out, gitrepo.AutostashSubject) {
-		t.Fatalf("git stash list = %q; want the autostash git could not put back", out)
+	if out := gittest.RunGit(t, git, cloneB, "stash", "list"); out != "" || len(p.PendingStash) != 0 {
+		t.Fatalf("git stash list = %q, pending_stash = %+v; want the autostash git could not put back dropped", out, p.PendingStash)
+	}
+	if d, _ := fe.Details.(map[string]any); d["pending_stash"] != nil {
+		t.Errorf("details = %v; want no pending_stash", fe.Details)
 	}
 	if got := readFile(t, cloneB, DirName+"/bodies/"+id+".md"); !strings.Contains(got, "edited by hand") {
 		t.Fatalf("the body = %q; want the edit back in the working tree", got)
 	}
-	for _, want := range []string{"Decide those fields", "stash drop 'stash@{0}'`", "in the working tree again"} {
+	for _, want := range []string{"Decide those fields", "in the working tree again, and the stash entry that held the same changes is dropped (commit "} {
 		if !strings.Contains(fe.Msg, want) {
 			t.Errorf("the message must carry %q:\n%s", want, fe.Msg)
 		}
 	}
-	for _, not := range []string{"stash pop", "NOT in your working tree", "git had begun to write upstream's files"} {
+	for _, not := range []string{"stash pop", "stash drop", "stash@{", "NOT in your working tree", "git had begun to write upstream's files"} {
 		if strings.Contains(fe.Msg, not) {
 			t.Errorf("the message must not say %q:\n%s", not, fe.Msg)
 		}

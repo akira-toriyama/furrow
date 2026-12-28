@@ -1174,10 +1174,12 @@ const AutostashSubject = "autostash"
 // StashEntry is one entry of `git stash list`: its ref spelling at the time of the
 // listing (stash@{N} — an index that SHIFTS as entries are pushed and dropped), the
 // stash commit oid (the stable handle), and the reflog subject that says where it
-// came from (AutostashSubject for one git stored on our behalf).
+// came from (AutostashSubject for one git stored on our behalf). Tree is the
+// commit's tree: the tracked files as the entry holds them.
 type StashEntry struct {
 	Ref     string
 	Commit  string
+	Tree    string
 	Subject string
 }
 
@@ -1194,8 +1196,9 @@ func (r *Repo) StashEntries(ctx context.Context) []StashEntry {
 // StashList is StashEntries for a caller that has to tell an empty stash from
 // one git could not list.
 func (r *Repo) StashList(ctx context.Context) ([]StashEntry, error) {
-	// %gd = the stash@{N} selector, %H = the commit, %gs = the reflog subject.
-	out, _, err := runGit(ctx, r.git, r.top, "stash", "list", "--format=%gd%x09%H%x09%gs")
+	// %gd = the stash@{N} selector, %H = the commit, %T = its tree, %gs = the
+	// reflog subject.
+	out, _, err := runGit(ctx, r.git, r.top, "stash", "list", "--format=%gd%x09%H%x09%T%x09%gs")
 	if err != nil {
 		return nil, err
 	}
@@ -1204,11 +1207,11 @@ func (r *Repo) StashList(ctx context.Context) ([]StashEntry, error) {
 		if l = strings.TrimSpace(l); l == "" {
 			continue
 		}
-		parts := strings.SplitN(l, "\t", 3)
-		if len(parts) < 3 {
+		parts := strings.SplitN(l, "\t", 4)
+		if len(parts) < 4 {
 			continue
 		}
-		entries = append(entries, StashEntry{Ref: parts[0], Commit: parts[1], Subject: parts[2]})
+		entries = append(entries, StashEntry{Ref: parts[0], Commit: parts[1], Tree: parts[2], Subject: parts[3]})
 	}
 	return entries, nil
 }

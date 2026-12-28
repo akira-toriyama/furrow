@@ -98,7 +98,7 @@ var readSchemas = []readSchema{
 		"local_only":                 "there only when the board is standalone and its branch tracks no upstream, so nothing was pulled or pushed",
 		"committed_bodies":           "there only when the sync committed a body",
 		"pending_bodies":             "there only when the sync left a changed body uncommitted",
-		"pending_stash":              "there only when a stash the sync made could not be put back",
+		"pending_stash":              "there only when the stash holds an entry that git made for a rebase (autostash)",
 		"cleared_rebase":             "there only when the sync cleared a dead rebase",
 		"cleared_rebase.autostash":   "there only when the dead rebase held an autostash",
 		"foreign_files":              "there only when .furrow/ holds a changed file that furrow does not own",

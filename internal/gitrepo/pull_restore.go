@@ -39,6 +39,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
 // PullStart is the checkout as a pull's rebase found it.
@@ -162,6 +164,120 @@ func (r *Repo) stashHolding(ctx context.Context, snapshot string) (ref, commit s
 		}
 	}
 	return "", ""
+}
+
+// DropHeldStash drops the autostash entries of the stash that hold the tracked
+// files as snapshot does, and returns their commits. It is for the moment a
+// pull that did not happen has been undone (RestorePull): the files are back
+// from the snapshot, and the entry git or sync made of the same changes is a
+// second copy of them. Left in the stash, it was told of as changes to pop back
+// and as a copy to drop in one output, and no later sync can tell it from
+// changes that are nowhere else: the pull that follows merges upstream's lines
+// into the same files.
+//
+// An entry goes only while the index and the working tree hold all of it, which
+// the files answer and nothing remembered does (holdsStash). One that has
+// untracked files as well stays, since that does not look at them, and so does
+// an entry an operator made of the same content (`WIP on …`). Whatever cannot
+// be told, and whatever fails, leaves the entry where it is.
+//
+// git takes an entry by its number, which is the repository's: a `git stash` in
+// any worktree moves it. So the number is read last, git's answer says which
+// commit went, and another one than was meant is stored again (dropStash). err
+// is for that entry alone, when it could not be.
+func (r *Repo) DropHeldStash(ctx context.Context, snapshot string) (dropped []string, err error) {
+	if snapshot == "" {
+		return nil, nil
+	}
+	tree, _, terr := runGit(ctx, r.git, r.top, "rev-parse", "--verify", "-q", snapshot+"^{tree}")
+	if terr != nil {
+		return nil, nil
+	}
+	want := strings.TrimSpace(tree)
+	// Each turn drops an entry or sets one aside, so the list runs out. A commit
+	// that `git stash store` took twice is two entries, and is asked twice.
+	stays := map[string]bool{}
+	for {
+		commit := ""
+		for _, e := range r.StashEntries(ctx) {
+			if e.Tree == want && e.Subject == AutostashSubject && !stays[e.Commit] {
+				commit = e.Commit
+				break
+			}
+		}
+		if commit == "" {
+			return dropped, nil
+		}
+		// "<parent> <parent>": a third is the commit of the untracked files.
+		parents, _, perr := runGit(ctx, r.git, r.top, "log", "-1", "--no-show-signature", "--format=%P", commit)
+		if perr != nil || len(strings.Fields(parents)) != 2 || !r.holdsStash(ctx, commit) {
+			stays[commit] = true
+			continue
+		}
+		went, derr := r.dropStash(ctx, commit)
+		if derr != nil {
+			return dropped, derr
+		}
+		if !went {
+			stays[commit] = true
+			continue
+		}
+		dropped = append(dropped, commit)
+	}
+}
+
+// dropStash drops the entry of the stash that is commit, and reports whether
+// that commit is the one that went.
+//
+// Between the list and the drop another git can push an entry or drop one, and
+// the number then names another commit. git prints the commit it dropped, and
+// one that is not commit is stored again, under the subject the list had for
+// it or its own (what `git stash push` gives both). The store is not cut short
+// with ctx: until it is done, no ref names that commit.
+func (r *Repo) dropStash(ctx context.Context, commit string) (bool, error) {
+	entries, err := r.StashList(ctx)
+	if err != nil {
+		return false, nil
+	}
+	i := slices.IndexFunc(entries, func(e StashEntry) bool { return e.Commit == commit })
+	if i < 0 {
+		return false, nil
+	}
+	ref := entries[i].Ref
+	out, _, err := runGit(ctx, r.git, r.top, "stash", "drop", ref)
+	if err != nil {
+		return false, nil
+	}
+	// "Dropped stash@{0} (<commit>)", in the words of the LC_ALL=C gitEnv pins.
+	went := ""
+	if open, end := strings.LastIndex(out, "("), strings.LastIndex(out, ")"); open >= 0 && end > open {
+		went = out[open+1 : end]
+	}
+	if went == commit {
+		return true, nil
+	}
+	if went == "" {
+		return false, gitFailed("`git stash drop %s` was to remove the stash entry of commit %s, a copy of changes the working tree has, "+
+			"and answered %q, which names no commit: `git -C %s stash list --format='%%gd %%H'` says whether that entry is gone",
+			ref, commit, strings.TrimSpace(out), core.ShellQuote(r.top))
+	}
+	back := context.WithoutCancel(ctx)
+	subject := ""
+	if j := slices.IndexFunc(entries, func(e StashEntry) bool { return e.Commit == went }); j >= 0 {
+		subject = entries[j].Subject
+	} else if own, _, lerr := runGit(back, r.git, r.top, "log", "-1", "--no-show-signature", "--format=%s", went); lerr == nil {
+		subject = strings.TrimSpace(own)
+	}
+	if subject == "" {
+		subject = "stash" // unknown, and the entry has to be listed under one
+	}
+	if _, stderr, serr := runGit(back, r.git, r.top, "stash", "store", "-q", "-m", subject, went); serr != nil {
+		return false, gitFailed("`git stash drop %s` was to remove the stash entry of commit %s, a copy of changes the working tree has, "+
+			"but another git renumbered the stash in that moment and it removed the entry of commit %s, which could not be stored "+
+			"again (%s): `git -C %s stash store -m %s %s` makes it an entry of the stash again",
+			ref, commit, went, whyFailed(stderr, serr), core.ShellQuote(r.top), core.ShellQuote(subject), went)
+	}
+	return false, nil
 }
 
 // SnapshotMissing lists the files whose uncommitted change, which start's

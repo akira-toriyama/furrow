@@ -399,22 +399,27 @@ func namesStash(err error) bool {
 // stashWarning is the stderr warning of a sync that found autostash entries in
 // the stash and whose own result does not tell of them: left by an earlier
 // sync or another tool's rebase, or by this sync as it failed over something
-// else. It does not know which, nor where the changes are now, so it names
-// both ways on. Each names the entry and the repository (dir is the board's
-// directory in it): without them git takes the newest entry, which can be the
-// operator's own, of whatever repository the reader is in (t-hqp5).
+// else. Where their changes are now is not known here: sync drops the entry
+// whose changes it has just put back itself, and of any other it would have to
+// guess from the files and the history, and a wrong guess has the reader drop
+// the only copy. So it names the command that shows them, then both ways on,
+// and what git does about a pop it cannot make. Each command names the entry
+// and the repository (dir is the board's directory in it): without them git
+// takes the newest entry, which can be the operator's own, of whatever
+// repository the reader is in (t-hqp5).
 func stashWarning(dir string, entries []app.StashEntry) string {
 	git := "git -C " + core.ShellQuote(dir) + " stash"
-	holds, ways := "1 autostash entry holds", ""
+	are, entry, renumbered := "1 autostash entry is", "<entry>", "; after a pop or a drop, the entries below it have new numbers"
 	if len(entries) == 1 {
-		entry := core.ShellQuote(entries[0].Ref)
-		ways = fmt.Sprintf("`%s pop %s` puts them back; `%s drop %s` is for changes the working tree already has", git, entry, git, entry)
+		entry, renumbered = core.ShellQuote(entries[0].Ref), ""
 	} else {
-		holds = fmt.Sprintf("%d autostash entries hold", len(entries))
-		ways = fmt.Sprintf("`%s pop <entry>` puts an entry's changes back; `%s drop <entry>` is for one whose changes the working tree "+
-			"already has; after either, the entries below it have new numbers", git, git)
+		are = fmt.Sprintf("%d autostash entries are", len(entries))
 	}
-	return fmt.Sprintf("%s uncommitted changes that git stashed for a rebase and did not put back — %s\n  %s", holds, stashNote(entries), ways)
+	return fmt.Sprintf("%s in the stash, uncommitted changes that git set aside for a rebase — %s\n"+
+		"  `%s show -p %s` prints them. If some are missing from this checkout, `%s pop %s` merges them in: git refuses that "+
+		"while a file it names has uncommitted changes (commit those first), and keeps the entry when it stops on a conflict. "+
+		"If all are here already, `%s drop %s` removes the entry%s",
+		are, stashNote(entries), git, entry, git, entry, git, entry, renumbered)
 }
 
 // incomingLine renders what the pull brought in as one line, grouped by kind:
@@ -478,14 +483,15 @@ func mergedLine(paths []string) string {
 }
 
 // clearedRebaseNote says what sync cleared out of its way, and where the dead
-// rebase's stashed changes are now.
+// rebase's stashed changes are as the sync ends: an entry it stored and then
+// dropped, with the files back, is one the stash does not have.
 func clearedRebaseNote(c app.ClearedRebase) string {
 	where := "it had stashed nothing"
 	switch {
 	case c.Stashed:
 		where = "the changes it had stashed are not all in the working tree, so they are now in the stash (the entry is named below)"
 	case c.Autostash != "":
-		where = "the working tree still has every change it had stashed, so nothing was added to the stash (commit " + c.Autostash + ")"
+		where = "every change it had stashed is in the working tree, so the stash has no entry for them (commit " + c.Autostash + ")"
 	}
 	return "cleared a git rebase that had died before it began, and that would have stopped every sync here — " + where
 }

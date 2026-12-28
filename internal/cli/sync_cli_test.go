@@ -335,8 +335,10 @@ func TestSyncWarnsOfAStashItsErrorDoesNotName(t *testing.T) {
 	gitAt(clone, "checkout", "HEAD", "--", "notes.md")
 	stdout, stderr := mustSplit(t, "sync")
 	stash := "`git -C " + core.ShellQuote(os.Getenv(app.EnvDir)) + " stash "
-	want := "warning: 1 autostash entry holds uncommitted changes that git stashed for a rebase and did not put back — stash@{0}: notes.md\n" +
-		"  " + stash + "pop 'stash@{0}'` puts them back; " + stash + "drop 'stash@{0}'` is for changes the working tree already has\n"
+	want := "warning: 1 autostash entry is in the stash, uncommitted changes that git set aside for a rebase — stash@{0}: notes.md\n" +
+		"  " + stash + "show -p 'stash@{0}'` prints them. If some are missing from this checkout, " + stash + "pop 'stash@{0}'` merges them in: " +
+		"git refuses that while a file it names has uncommitted changes (commit those first), and keeps the entry when it stops on a conflict. " +
+		"If all are here already, " + stash + "drop 'stash@{0}'` removes the entry\n"
 	if stderr != want || !strings.HasSuffix(stdout, " pending_stash=1\n") {
 		t.Errorf("sync with a leftover entry: stdout %q, stderr:\n%s\nwant:\n%s", stdout, stderr, want)
 	}
@@ -345,7 +347,8 @@ func TestSyncWarnsOfAStashItsErrorDoesNotName(t *testing.T) {
 	// with none took the operator's.
 	write(notes, "the operator's\n")
 	gitAt(clone, "stash", "push", "-q")
-	if _, stderr := mustSplit(t, "sync"); !strings.Contains(stderr, stash+"pop 'stash@{1}'`") || !strings.Contains(stderr, stash+"drop 'stash@{1}'`") {
+	if _, stderr := mustSplit(t, "sync"); !strings.Contains(stderr, stash+"show -p 'stash@{1}'`") ||
+		!strings.Contains(stderr, stash+"pop 'stash@{1}'`") || !strings.Contains(stderr, stash+"drop 'stash@{1}'`") {
 		t.Errorf("sync with a leftover entry under the operator's:\n%s", stderr)
 	}
 	gitAt(clone, "stash", "drop", "-q", "stash@{0}")
@@ -355,8 +358,9 @@ func TestSyncWarnsOfAStashItsErrorDoesNotName(t *testing.T) {
 	entry := strings.TrimSpace(gitAt(clone, "stash", "create"))
 	gitAt(clone, "stash", "store", "-m", "autostash", entry)
 	gitAt(clone, "checkout", "HEAD", "--", "notes.md")
-	if _, stderr := mustSplit(t, "sync"); !strings.HasPrefix(stderr, "warning: 2 autostash entries hold uncommitted changes that git stashed") ||
-		!strings.Contains(stderr, stash+"pop <entry>`") || !strings.Contains(stderr, stash+"drop <entry>`") {
+	if _, stderr := mustSplit(t, "sync"); !strings.HasPrefix(stderr, "warning: 2 autostash entries are in the stash, uncommitted changes that git set aside for a rebase — stash@{0}: notes.md; stash@{1}: notes.md\n") ||
+		!strings.Contains(stderr, stash+"show -p <entry>`") || !strings.Contains(stderr, stash+"pop <entry>`") ||
+		!strings.HasSuffix(stderr, stash+"drop <entry>` removes the entry; after a pop or a drop, the entries below it have new numbers\n") {
 		t.Errorf("sync with two leftover entries:\n%s", stderr)
 	}
 }
@@ -401,7 +405,7 @@ func TestSyncWarnsOfAnOlderStashBesideAConflict(t *testing.T) {
 	if d, _ := fe.Details.(map[string]any); d["pending_stash"] == nil || !strings.Contains(stdout, "pending_stash=1") {
 		t.Errorf("details = %v, stdout %q; want the entry in both", fe.Details, stdout)
 	}
-	if n := strings.Count(stderr, "warning: 1 autostash entry holds"); n != 1 || !strings.Contains(stderr, "stash@{0}: notes.md") {
+	if n := strings.Count(stderr, "warning: 1 autostash entry is in the stash"); n != 1 || !strings.Contains(stderr, "stash@{0}: notes.md") {
 		t.Errorf("stderr warns %d times of the older entry, want once:\n%s", n, stderr)
 	}
 }
