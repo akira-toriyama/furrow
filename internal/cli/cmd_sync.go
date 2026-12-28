@@ -3,7 +3,6 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"sort"
 	"strings"
 
@@ -135,8 +134,7 @@ func newSyncCmd() *cobra.Command {
 			"pushed, conflict, complete, local_only, committed_bodies, pending_bodies,\n" +
 			"pending_stash, cleared_rebase, foreign_files, switches, incoming,\n" +
 			"merged_shards, unpublished}, with `revisit` and `lint` when they hold\n" +
-			"something. `furrow schema sync` says when each key is there. An entry of\n" +
-			"`pending_stash` with `copy` true is one to drop, not to pop.\n" +
+			"something. `furrow schema sync` says when each key is there.\n" +
 			"\n" +
 			"Exit 0 is not yet \"published\". `complete` is true only for a sync that\n" +
 			"succeeded and left no body or stash pending and nothing unpublished. `pushed`\n" +
@@ -246,7 +244,6 @@ func newSyncCmd() *cobra.Command {
 			// after it: a wait of minutes once printed nothing at all.
 			a.Waiting = stderrNote
 			prog, syncErr := a.Sync(cmd.Context(), app.SyncOpts{Message: message, Bodies: bodies, AllBodies: allBodies, PullOnly: pullOnly})
-			a.MarkStashCopies(cmd.Context(), prog)
 
 			// The revisit summary rides on a fully-successful sync (a fresh,
 			// consistent, freshly-pulled board), and in the JSON alone: as two
@@ -315,7 +312,7 @@ func newSyncCmd() *cobra.Command {
 			// (the -n cap note, the respace note, the hidden-drafts hint). stderr
 			// only, so `sync --json`'s stdout stays pure JSON.
 			if c := prog.ClearedRebase; c != nil {
-				stderrNote(clearedRebaseNote(*c, prog.PendingStash))
+				stderrNote(clearedRebaseNote(*c))
 			}
 			if len(prog.PendingBodies) > 0 {
 				stderrNote(pendingBodiesNote(prog.PendingBodies))
@@ -336,16 +333,8 @@ func newSyncCmd() *cobra.Command {
 			// says where the changes are and the way out for that place, and this
 			// line said `git stash pop` beside it for every one of them, which git
 			// refuses over the conflict a failed re-apply leaves.
-			// An entry this checkout has every change of is a note: there is
-			// nothing to bring back, and only the entry to drop.
-			if !namesStash(syncErr) {
-				lost, copies := stashWarnings(a.Dir, prog.PendingStash)
-				if lost != "" {
-					stderrWarn(lost)
-				}
-				if copies != "" {
-					stderrNote(copies)
-				}
+			if len(prog.PendingStash) > 0 && !namesStash(syncErr) {
+				stderrWarn(stashWarning(a.Dir, prog.PendingStash))
 			}
 			// What the git command of a failed sync printed, verbatim and BEFORE the
 			// envelope: where a hook refused, these lines are the block reason
@@ -407,55 +396,25 @@ func namesStash(err error) bool {
 	return ok && m["pending_stash"] != nil && strings.Contains(fe.Msg, "stash@{")
 }
 
-// stashWarnings words the autostash entries a sync found in the stash and whose
-// own result does not tell of them: left by an earlier sync or another tool's
-// rebase, or by this sync as it failed over something else. lost is for the
-// ones with a change this checkout does not have, and copies for the rest
-// (app.StashEntry's Copy), each "" for none.
-//
-// Where the changes of a lost one are now is not known, so it has both ways on.
-// Each command names the entry and the repository (dir is the board's directory
-// in it): without them git takes the newest entry, which can be the operator's
-// own, of whatever repository the reader is in (t-hqp5).
-func stashWarnings(dir string, entries []app.StashEntry) (lost, copies string) {
+// stashWarning is the stderr warning of a sync that found autostash entries in
+// the stash and whose own result does not tell of them: left by an earlier
+// sync or another tool's rebase, or by this sync as it failed over something
+// else. It does not know which, nor where the changes are now, so it names
+// both ways on. Each names the entry and the repository (dir is the board's
+// directory in it): without them git takes the newest entry, which can be the
+// operator's own, of whatever repository the reader is in (t-hqp5).
+func stashWarning(dir string, entries []app.StashEntry) string {
 	git := "git -C " + core.ShellQuote(dir) + " stash"
-	const renumbered = "the entries below it have new numbers"
-	var away, here []app.StashEntry
-	for _, e := range entries {
-		if e.Copy {
-			here = append(here, e)
-		} else {
-			away = append(away, e)
-		}
+	holds, ways := "1 autostash entry holds", ""
+	if len(entries) == 1 {
+		entry := core.ShellQuote(entries[0].Ref)
+		ways = fmt.Sprintf("`%s pop %s` puts them back; `%s drop %s` is for changes the working tree already has", git, entry, git, entry)
+	} else {
+		holds = fmt.Sprintf("%d autostash entries hold", len(entries))
+		ways = fmt.Sprintf("`%s pop <entry>` puts an entry's changes back; `%s drop <entry>` is for one whose changes the working tree "+
+			"already has; after either, the entries below it have new numbers", git, git)
 	}
-	one := len(entries) == 1
-	if len(away) > 0 {
-		holds, ways := "1 autostash entry holds", ""
-		if len(away) > 1 {
-			holds = fmt.Sprintf("%d autostash entries hold", len(away))
-		}
-		if one {
-			entry := core.ShellQuote(away[0].Ref)
-			ways = fmt.Sprintf("`%s pop %s` puts them back; `%s drop %s` is for changes the working tree already has", git, entry, git, entry)
-		} else {
-			ways = fmt.Sprintf("`%s pop <entry>` puts an entry's changes back; `%s drop <entry>` is for one whose changes the working tree "+
-				"already has; after either, %s", git, git, renumbered)
-		}
-		lost = fmt.Sprintf("%s uncommitted changes that git stashed for a rebase and did not put back — %s\n  %s", holds, stashNote(away), ways)
-	}
-	if len(here) > 0 {
-		are, ways := "1 autostash entry is a copy", ""
-		if len(here) > 1 {
-			are = fmt.Sprintf("%d autostash entries are copies", len(here))
-		}
-		if one {
-			ways = fmt.Sprintf("`%s drop %s` removes it", git, core.ShellQuote(here[0].Ref))
-		} else {
-			ways = fmt.Sprintf("`%s drop <entry>` removes one; after it, %s", git, renumbered)
-		}
-		copies = fmt.Sprintf("%s of changes this checkout has already — %s\n  %s", are, stashNote(here), ways)
-	}
-	return lost, copies
+	return fmt.Sprintf("%s uncommitted changes that git stashed for a rebase and did not put back — %s\n  %s", holds, stashNote(entries), ways)
 }
 
 // incomingLine renders what the pull brought in as one line, grouped by kind:
@@ -519,13 +478,10 @@ func mergedLine(paths []string) string {
 }
 
 // clearedRebaseNote says what sync cleared out of its way, and where the dead
-// rebase's stashed changes are now, which the entries of the stash tell: the
-// sync that cleared it may have put them back since.
-func clearedRebaseNote(c app.ClearedRebase, entries []app.StashEntry) string {
+// rebase's stashed changes are now.
+func clearedRebaseNote(c app.ClearedRebase) string {
 	where := "it had stashed nothing"
 	switch {
-	case c.Stashed && slices.ContainsFunc(entries, func(e app.StashEntry) bool { return e.Commit == c.Autostash && e.Copy }):
-		where = "the changes it had stashed are in this checkout again, and the stash has a copy of them (the entry is named below)"
 	case c.Stashed:
 		where = "the changes it had stashed are not all in the working tree, so they are now in the stash (the entry is named below)"
 	case c.Autostash != "":

@@ -91,8 +91,8 @@ func TestClearedRebaseNoteSaysWhereTheChangesAre(t *testing.T) {
 		{app.ClearedRebase{Autostash: "abc123"}, "the working tree still has every change it had stashed, so nothing was added to the stash (commit abc123)"},
 		{app.ClearedRebase{Autostash: "abc123", Stashed: true}, "they are now in the stash"},
 	} {
-		if got := clearedRebaseNote(tc.c, nil); !strings.HasPrefix(got, "cleared a git rebase") || !strings.Contains(got, tc.want) {
-			t.Errorf("clearedRebaseNote(%+v, nil) = %q; want it to say %q", tc.c, got, tc.want)
+		if got := clearedRebaseNote(tc.c); !strings.HasPrefix(got, "cleared a git rebase") || !strings.Contains(got, tc.want) {
+			t.Errorf("clearedRebaseNote(%+v) = %q; want it to say %q", tc.c, got, tc.want)
 		}
 	}
 }

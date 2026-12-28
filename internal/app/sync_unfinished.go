@@ -237,7 +237,7 @@ func (s *syncRun) endPull(start *gitrepo.PullStart, err error) error {
 		return err
 	}
 	msg := fmt.Sprintf(". git had begun to write upstream's files into the working tree when it stopped: %s",
-		putBackClause(s.r, put, *start, s.r.StashHolding(ctx, start.Snapshot)))
+		putBackClause(put, *start, s.r.StashHolding(ctx, start.Snapshot)))
 	if len(put.Kept) == 0 {
 		msg += ", and nothing this checkout wrote is changed"
 	}
@@ -410,7 +410,7 @@ func (a *App) settlePullOf(ctx context.Context, whose, next string, outcome func
 	}
 	if len(put.Restored)+len(put.Kept) > 0 {
 		a.note("%s stopped while git was writing upstream's files into the working tree (%s): %s — %s",
-			whose, at.UTC().Format(time.RFC3339), putBackClause(r, put, start, r.StashHolding(ctx, start.Snapshot)), next)
+			whose, at.UTC().Format(time.RFC3339), putBackClause(put, start, r.StashHolding(ctx, start.Snapshot)), next)
 	}
 	return nil
 }
@@ -466,7 +466,7 @@ func leftRebasing(top, whose, outcome string) *core.Error {
 // there when it could not bring them back, or sync did when it cleared a
 // rebase that had died, and the entry is a second copy of what is in the
 // working tree again.
-func putBackClause(r *gitrepo.Repo, put gitrepo.PutBack, start gitrepo.PullStart, stored string) string {
+func putBackClause(put gitrepo.PutBack, start gitrepo.PullStart, stored string) string {
 	var parts []string
 	if n := len(put.Restored); n > 0 {
 		parts = append(parts, fmt.Sprintf("%s (%s)", plural(n, "the file it had changed is back as this checkout had it",
@@ -484,8 +484,7 @@ func putBackClause(r *gitrepo.Repo, put gitrepo.PutBack, start gitrepo.PullStart
 	if stored != "" {
 		stash := fmt.Sprintf("what this checkout held uncommitted is in the stash as well (%s)", stored)
 		if len(put.Kept) == 0 {
-			stash += fmt.Sprintf(", and in the working tree again: that entry is a copy to drop (`git -C %s stash drop %s`), not to pop",
-				core.ShellQuote(r.Toplevel()), core.ShellQuote(stored))
+			stash += fmt.Sprintf(", and in the working tree again: that entry is a copy to drop (`git stash drop %s`), not to pop", core.ShellQuote(stored))
 		}
 		parts = append(parts, stash)
 	}

@@ -218,105 +218,6 @@ func (r *Repo) SnapshotMissing(ctx context.Context, start PullStart) ([]string, 
 	return missing, nil
 }
 
-// StashedFile is a file of a stash entry: its content in the commit it was
-// stashed on (Base) and in the entry (Stashed), nil where there is no file.
-type StashedFile struct {
-	Path          string
-	Base, Stashed []byte
-}
-
-// StashUnmatched lists the files of the stash entry commit whose content there
-// this checkout has nowhere as it is: not in the working tree, nor from a
-// commit HEAD has got since that made the entry's change to the file
-// (madeChange). A version that was staged alone is asked of the index and
-// those commits. Such a change may be here all the same, merged with another,
-// which the caller can tell from Base and Stashed; a removal that is not here,
-// or a changed mode, comes with Stashed nil. Sorted by path.
-func (r *Repo) StashUnmatched(ctx context.Context, commit string) ([]StashedFile, error) {
-	base := commit + "^1"
-	files, err := r.treeChanges(ctx, base, commit)
-	if err != nil {
-		return nil, err
-	}
-	staged, err := r.treeChanges(ctx, base, commit+"^2")
-	if err != nil {
-		return nil, err
-	}
-	for p, ch := range staged {
-		if file, ok := files[p]; ok && file.New == ch.New {
-			delete(staged, p) // the file is asked, which has that content too
-		}
-	}
-	type side struct{ old, new string }
-	var left []StashedFile
-	var blobs []side
-	for _, look := range []struct {
-		changes map[string]treeChange
-		diff    []string
-	}{{files, []string{commit}}, {staged, []string{"--cached", commit + "^2"}}} {
-		if len(look.changes) == 0 {
-			continue
-		}
-		within := make(map[string][]string, len(look.changes))
-		for p := range look.changes {
-			within[p] = nil
-		}
-		differ, err := r.differing(ctx, within, look.diff...)
-		if err != nil {
-			return nil, err
-		}
-		for _, p := range differ {
-			ch := look.changes[p]
-			if ch.Mode {
-				ch.New = ""
-			} else if ch.New != "" && r.madeChange(ctx, base+"..HEAD", p, ch) && !r.madeChange(ctx, "HEAD.."+base, p, ch) {
-				// Unless a commit the entry was stashed on, one HEAD lacks, made
-				// it too: a rebase has made that commit again, and the entry
-				// does over what a later commit of the branch took back.
-				continue
-			}
-			left, blobs = append(left, StashedFile{Path: p}), append(blobs, side{ch.Old, ch.New})
-		}
-	}
-	var names []string
-	for _, b := range blobs {
-		names = append(names, b.old, b.new)
-	}
-	texts := r.Blobs(ctx, slices.DeleteFunc(names, func(id string) bool { return id == "" }))
-	for i, b := range blobs {
-		left[i].Base, left[i].Stashed = texts[b.old], texts[b.new]
-	}
-	sort.SliceStable(left, func(i, j int) bool { return left[i].Path < left[j].Path })
-	return left, nil
-}
-
-// madeChange reports whether one of the commits revs names made the change ch
-// to the file at path: took it from the blob ch.Old to the blob ch.New. A
-// failure to tell is a no.
-//
-// --find-object alone also names a commit that took the blob away, and one
-// that put it there in place of another. Where a stash entry takes back a
-// local commit that was rebased since, upstream's edit of the file is the
-// first. The second is an older commit that had written the same text: one of
-// the branch's, rebased with it, or one of upstream's that put the text back.
-// The entry's change is in none of them.
-func (r *Repo) madeChange(ctx context.Context, revs, path string, ch treeChange) bool {
-	out, _, err := runGit(ctx, r.git, r.top, "--literal-pathspecs", "log", "--format=", "--raw", "--no-abbrev", "--no-renames",
-		"--find-object="+ch.New, revs, "--", path)
-	if err != nil {
-		return false
-	}
-	// ":<mode> <mode> <blob before> <blob after> <status>", TAB, "<path>", and
-	// zeros for the blob of no file.
-	for line := range strings.Lines(out) {
-		f := strings.Fields(line)
-		if len(f) > 4 && f[3] == ch.New && (f[2] == ch.Old || ch.Old == "" && strings.Trim(f[2], "0") == "") {
-			return true
-		}
-	}
-	return false
-}
-
 // Sides says which sides of a merge have a file at a path it left unmerged:
 // Ours is the commit that was merged onto (stage 2 of the index), and Theirs
 // what was merged in (stage 3), which is the stash when one did not apply.
@@ -577,12 +478,10 @@ func (r *Repo) tornFiles(ctx context.Context, within map[string][]string, want m
 func (r *Repo) abs(p string) string { return filepath.Join(r.top, filepath.FromSlash(p)) }
 
 // treeChange is one path two trees differ in: the blob on each side ("" where
-// a side has no file), git's one-letter status, and whether a file both sides
-// have changed its mode.
+// a side has no file) and git's one-letter status.
 type treeChange struct {
 	Old, New string
 	Status   byte
-	Mode     bool
 }
 
 // treeChanges lists what differs between two commits' trees, by path, with
@@ -607,7 +506,6 @@ func (r *Repo) treeChanges(ctx context.Context, from, to string) (map[string]tre
 		if strings.Trim(ch.New, "0") == "" {
 			ch.New = ""
 		}
-		ch.Mode = ch.Old != "" && ch.New != "" && meta[0] != meta[1]
 		changes[filepath.ToSlash(fields[i+1])] = ch
 	}
 	return changes, nil
