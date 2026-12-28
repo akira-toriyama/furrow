@@ -6,7 +6,9 @@
 // else that conflicts — meta.json, a shard both sides changed in the same
 // field, a file one side deleted and the other changed — leaves the rebase to
 // the abort-and-report path. The merged bytes go down through fsstore's atomic
-// write; a file taken whole from one side is checked out by git.
+// write; a file taken whole from one side is checked out by git. The rebase
+// stops on every shard both sides changed, not only where their lines touch
+// (keepGitOffShards): git merges no shard by itself.
 
 package app
 
@@ -42,6 +44,48 @@ func shardKindOf(spec, path string) (core.ShardKind, bool) {
 		return core.ShardEpic, true
 	}
 	return 0, false
+}
+
+// shardRule is the comment the rule of keepGitOffShards is written under, for
+// whoever finds it in the clone's info/attributes.
+const shardRule = "furrow sync: git is not to merge a board's shards line by line. Sync merges them field by field"
+
+// shardGlobs names for git the files shardKindOf calls a shard: its two
+// directories, on the board and in archive/.
+func shardGlobs(spec string) []gitrepo.FileGlob {
+	var globs []gitrepo.FileGlob
+	for _, dir := range []string{"tasks", "epics", "archive/tasks", "archive/epics"} {
+		globs = append(globs, gitrepo.FileGlob{Dir: specJoin(spec, dir), Name: "*.json"})
+	}
+	return globs
+}
+
+// keepGitOffShards makes the rebase stop on every shard both sides wrote, at
+// each commit it replays, so that what merges one is resolveShardConflicts and
+// never git (gitrepo.NoLineMerge has how, and why the rule is the clone's).
+//
+// By itself git stops only where the two sides' LINES touch. Every write
+// changes the line of `updated`, which is why most commits did stop. One whose
+// stamp the other side's equals has no such line, and neither has a commit
+// that follows one the resolver settled: its `updated` is then the stamp the
+// commit starts from. git merged those as text, which knows no field:
+//
+//   - a list written at both ends became one that neither clone had written,
+//     at exit 0, where core.MergeShard stops: a list is one value.
+//   - so did two checklists both clones had added to. The commit after it then
+//     disputed that list, a value no remedy produces, and the steps sync
+//     printed ended in the same stop for good.
+//   - a close met a repeat rule set upstream without the conflict
+//     core.MergeShard makes of the two (repeatCloseConflict): a done task that
+//     carries a rule, at exit 0.
+//
+// A checkout met these with two commits or more that had not been pushed,
+// which a board synced after every write has whenever it was offline, and the
+// first with one commit written in the second upstream's write carries
+// (t-z812). With the rule a shard is merged by core.MergeShard, or the rebase
+// is aborted over it.
+func (s *syncRun) keepGitOffShards() error {
+	return s.r.NoLineMerge(s.ctx, shardRule, shardGlobs(s.spec)...)
 }
 
 // shardConflict is one conflicted path the resolver could not settle: a

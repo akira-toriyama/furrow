@@ -548,6 +548,14 @@ func TestAShardThatDoesNotParseMidRebaseNamesTheWayOutOfTheRebase(t *testing.T) 
 		t.Parallel()
 		git, cloneB := killedMidRebase(t)
 		archived(t, cloneB)
+		// The shard the rebase stands on holds upstream's text, not git's
+		// markers, since a sync was here (keepGitOffShards). The markers of a
+		// rebase run in a clone that no sync was in are written by hand.
+		shard := strings.TrimSpace(gittest.RunGit(t, git, cloneB, "diff", "--name-only", "--diff-filter=U"))
+		if _, err := openBoard(t, cloneB).load(); err != nil {
+			t.Fatalf("load while the rebase stands on %s = %v; want the board read, with upstream's shard there", shard, err)
+		}
+		writeFiles(t, cloneB, map[string]string{shard: "<<<<<<< Updated upstream\n"})
 		top, _ := rebaseIn(filepath.Join(cloneB, DirName))
 		check(t, cloneB, []string{"`git -C " + core.ShellQuote(top) + " rebase --abort` ends it", "Then run furrow sync"}, []string{own})
 		// A sync may be running it while somebody is at the lock.

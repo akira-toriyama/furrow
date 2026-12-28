@@ -978,7 +978,10 @@ func sameFile(a, b string) bool {
 // sides instead — a body never has a meaningful textual conflict to hand a
 // human. Shards stay OUT: union on JSON would corrupt it. Their resolver is
 // sync's own (resolveShardConflicts) — field-wise, so only two writers setting
-// the SAME field differently is left as a conflict.
+// the SAME field differently is left as a conflict. The rule that hands it
+// every shard both sides changed is not here either, but in each clone
+// (keepGitOffShards): git reads this file from the commits it merges, and a
+// board whose commits lack the line would go without the rule.
 const gitAttributesTemplate = `# machine-written by furrow init — see 'multi-machine sync' in the README.
 # Bodies are append-mostly prose; let git fold concurrent appends together
 # (the task-lane marker × local note race) instead of conflicting.
