@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
@@ -51,15 +52,21 @@ func (a *App) MarkStashCopies(ctx context.Context, p *SyncProgress) {
 // hasStashed reports whether this checkout has every change in the stash entry
 // commit: each file as the entry has it, in the working tree or in a commit
 // made since, or one that has the entry's change among others, merged with it or
-// written since. Any failure to tell is a no.
+// written since. An unmerged file has it only between conflict markers, and the
+// way out of those takes the entry's version by its name (unmergedSteps), so it
+// counts as without. Any failure to tell is a no.
 func hasStashed(ctx context.Context, r *gitrepo.Repo, commit string) bool {
 	left, err := r.StashUnmatched(ctx, commit)
 	if err != nil {
 		return false
 	}
+	if len(left) == 0 {
+		return true
+	}
+	unmerged := r.ConflictedPaths(ctx)
 	paths := make([]string, len(left))
 	for i, f := range left {
-		if f.Stashed == nil {
+		if f.Stashed == nil || slices.Contains(unmerged, f.Path) {
 			return false
 		}
 		paths[i] = f.Path
@@ -86,9 +93,10 @@ func hasStashed(ctx context.Context, r *gitrepo.Repo, commit string) bool {
 
 // changedToo reports whether have holds the change from base to stashed among
 // its own: every line stashed took out of base is out of it, and every line
-// stashed wrote is among those it has beyond base's, in their order. Blank lines
-// do not count, since the rewrite of a merged body moves them, and a change of
-// nothing else is not found.
+// stashed wrote is among those it has beyond base's, in their order and between
+// the same lines of base (the same words under another heading are another
+// change). Blank lines do not count, since the rewrite of a merged body moves
+// them, and a change of nothing else is not found.
 //
 // git's own merge does not answer it. A line that both sides wrote after
 // different neighbours is a conflict to it, and twice in the file for a union
@@ -100,7 +108,8 @@ func changedToo(base, stashed, have []byte) bool {
 		return false
 	}
 	outHere, writtenHere, ok := lineChange(from, textLines(have))
-	return ok && hasInOrder(out, outHere) && hasInOrder(written, writtenHere)
+	return ok && hasInOrder(out, outHere, func(a, b int) bool { return a == b }) &&
+		hasInOrder(written, writtenHere, writtenLine.isAt)
 }
 
 func textLines(text []byte) []string {
@@ -114,19 +123,32 @@ func textLines(text []byte) []string {
 }
 
 // hasInOrder reports whether whole has the items of part, in their order.
-func hasInOrder[T comparable](part, whole []T) bool {
+func hasInOrder[T any](part, whole []T, same func(a, b T) bool) bool {
 	for _, v := range whole {
-		if len(part) > 0 && part[0] == v {
+		if len(part) > 0 && same(part[0], v) {
 			part = part[1:]
 		}
 	}
 	return len(part) == 0
 }
 
+// writtenLine is a line a change wrote, and where: from[after:before] is what
+// the text it changed had between the two lines around it that the change kept.
+type writtenLine struct {
+	text          string
+	after, before int
+}
+
+// isAt reports whether both are the same line, written where the two can be one
+// place.
+func (l writtenLine) isAt(o writtenLine) bool {
+	return l.text == o.text && l.after <= o.before && o.after <= l.before
+}
+
 // lineChange is what takes from to to, by their longest common subsequence: the
 // places in from of the lines taken out, and the lines written. ok is false for
 // two texts too far apart to be compared in the memory it allows itself.
-func lineChange(from, to []string) (out []int, written []string, ok bool) {
+func lineChange(from, to []string) (out []int, written []writtenLine, ok bool) {
 	at := 0
 	for at < len(from) && at < len(to) && from[at] == to[at] {
 		at++
@@ -152,18 +174,27 @@ func lineChange(from, to []string) (out []int, written []string, ok bool) {
 		}
 	}
 	i, j := 0, 0
+	kept, placed := 0, 0 // a[:kept] and written[:placed] are before the last common line
+	place := func() {
+		for ; placed < len(written); placed++ {
+			written[placed].after, written[placed].before = at+kept, at+i
+		}
+	}
 	for i < len(a) || j < len(b) {
 		switch {
 		case i < len(a) && j < len(b) && a[i] == b[j]:
+			place()
 			i, j = i+1, j+1
+			kept = i
 		case j == len(b) || i < len(a) && common[(i+1)*wide+j] >= common[i*wide+j+1]:
 			out = append(out, at+i)
 			i++
 		default:
-			written = append(written, b[j])
+			written = append(written, writtenLine{text: b[j]})
 			j++
 		}
 	}
+	place()
 	return out, written, true
 }
 

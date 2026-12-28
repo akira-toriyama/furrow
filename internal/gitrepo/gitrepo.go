@@ -562,12 +562,7 @@ func (r *Repo) TreeBlobs(ctx context.Context, rev string, paths ...string) map[s
 // HadBlob reports whether a commit HEAD reaches put blob at path (`git log
 // --find-object`). A failure to tell is a no.
 func (r *Repo) HadBlob(ctx context.Context, path, blob string) bool {
-	return r.hadBlob(ctx, "HEAD", path, blob)
-}
-
-// hadBlob is HadBlob over the commits revs names.
-func (r *Repo) hadBlob(ctx context.Context, revs, path, blob string) bool {
-	out, _, err := runGit(ctx, r.git, r.top, "--literal-pathspecs", "log", "-1", "--format=%H", "--find-object="+blob, revs, "--", path)
+	out, _, err := runGit(ctx, r.git, r.top, "--literal-pathspecs", "log", "-1", "--format=%H", "--find-object="+blob, "HEAD", "--", path)
 	return err == nil && strings.TrimSpace(out) != ""
 }
 

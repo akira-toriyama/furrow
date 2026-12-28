@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -156,6 +157,8 @@ func TestStashCopyIsNeverClaimedForAChangeThatIsNotHere(t *testing.T) {
 		{name: "a file it removed, still here", base: "a\n", now: "a\n"},
 		{name: "a line it removed", base: "a\nb\n", stashed: "a\n", now: "a\n", want: true},
 		{name: "a line it removed, still here beside a new one", base: "a\nb\n", stashed: "a\n", now: "a\nb\nc\n"},
+		{name: "a line it wrote, here in another place", base: "# a\nx\n# b\ny\n", stashed: "# a\nx\nnew\n# b\ny\n", now: "# a\nx\n# b\ny\nnew\n"},
+		{name: "a line it wrote, with the one before it gone since", base: "# a\nx\n# b\n", stashed: "# a\nx\nnew\n# b\n", now: "# a\nnew\n# b\n", want: true},
 		{name: "lines it put in another order, not here", base: "a\nb\nc\n", stashed: "c\na\nb\n", now: "a\nb\nc\n"},
 		{name: "a version that was staged alone", base: "a\n", staged: "staged\n", stashed: "a\nb\n", now: "a\nb\n"},
 		{name: "a staged part of what is here", base: "a\n", staged: "a\nb\n", stashed: "a\nb\nc\n", now: "a\nb\nc\n", want: true},
@@ -209,14 +212,87 @@ func TestStashCopyIsNeverClaimedForAChangeThatIsNotHere(t *testing.T) {
 				gittest.RunGit(t, git, clone, "add", "-A")
 			}
 
-			r, err := gitrepo.Open(context.Background(), clone)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := hasStashed(context.Background(), r, entry); got != tc.want {
+			if got := isCopy(t, clone, entry); got != tc.want {
 				t.Errorf("hasStashed = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// notesRepo is a repository with notes.md in one commit, and what writes the
+// file, commits it, and makes a stash entry of it and resets.
+func notesRepo(t *testing.T, base string) (git, clone string, hold, commit func(text string), stash func(text string) string) {
+	t.Helper()
+	git, clone = gittest.GitOrSkip(t), t.TempDir()
+	gittest.RunGit(t, git, clone, "init", "-q", "-b", "main")
+	hold = func(text string) {
+		t.Helper()
+		writeFiles(t, clone, map[string]string{"notes.md": text})
+	}
+	commit = func(text string) {
+		t.Helper()
+		hold(text)
+		gittest.RunGit(t, git, clone, "add", "-A")
+		gittest.RunGit(t, git, clone, "commit", "-q", "-m", "notes")
+	}
+	stash = func(text string) string {
+		t.Helper()
+		hold(text)
+		entry := strings.TrimSpace(gittest.RunGit(t, git, clone, "stash", "create"))
+		gittest.RunGit(t, git, clone, "reset", "-q", "--hard")
+		return entry
+	}
+	commit(base)
+	return git, clone, hold, commit, stash
+}
+
+func isCopy(t *testing.T, clone, entry string) bool {
+	t.Helper()
+	r, err := gitrepo.Open(context.Background(), clone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return hasStashed(context.Background(), r, entry)
+}
+
+// The entry takes back what a local commit did, and that commit was rebased
+// since. Upstream's commit took the file away from what the entry puts it back
+// to, which is not to have it.
+func TestAStashedRevertOfARebasedCommitIsNotHere(t *testing.T) {
+	t.Parallel()
+	git, clone, _, commit, stash := notesRepo(t, "top\n1\n2\n3\nend\n")
+	gittest.RunGit(t, git, clone, "branch", "up")
+	commit("top\n1\n2\n3\nmine\n")
+	entry := stash("top\n1\n2\n3\nend\n")
+	gittest.RunGit(t, git, clone, "switch", "-q", "up")
+	commit("theirs\n1\n2\n3\nend\n")
+	gittest.RunGit(t, git, clone, "switch", "-q", "main")
+	gittest.RunGit(t, git, clone, "rebase", "-q", "up")
+	if isCopy(t, clone, entry) {
+		t.Error("the commit the entry takes back is on the branch, and the entry is called a copy")
+	}
+}
+
+// The conflict of an entry git could not re-apply has its lines, between the
+// markers, and the steps out of it name the entry: it is a copy once they are
+// done, and not before.
+func TestAStashInAnUnresolvedConflictIsNoCopyYet(t *testing.T) {
+	t.Parallel()
+	git, clone, hold, commit, stash := notesRepo(t, "a\nb\nc\n")
+	entry := stash("a\nmine\nc\n")
+	commit("a\ntheirs\nc\n")
+	apply := exec.Command(git, "stash", "apply", "-q", entry)
+	apply.Dir = clone
+	if out, err := apply.CombinedOutput(); err == nil {
+		t.Fatalf("git stash apply went through: %s; want a conflict", out)
+	}
+	if isCopy(t, clone, entry) {
+		t.Error("notes.md is unmerged, and the entry is called a copy")
+	}
+	hold("a\ntheirs\nmine\nc\n")
+	gittest.RunGit(t, git, clone, "add", "notes.md")
+	if !isCopy(t, clone, entry) {
+		t.Error("the conflict is resolved with both lines, and the entry is called no copy")
 	}
 }
 

@@ -268,7 +268,7 @@ func (r *Repo) StashUnmatched(ctx context.Context, commit string) ([]StashedFile
 			ch := look.changes[p]
 			if ch.Mode {
 				ch.New = ""
-			} else if ch.New != "" && r.hadBlob(ctx, base+"..HEAD", p, ch.New) {
+			} else if ch.New != "" && r.gotBlob(ctx, base+"..HEAD", p, ch.New) {
 				continue
 			}
 			left, blobs = append(left, StashedFile{Path: p}), append(blobs, side{ch.Old, ch.New})
@@ -284,6 +284,27 @@ func (r *Repo) StashUnmatched(ctx context.Context, commit string) ([]StashedFile
 	}
 	sort.SliceStable(left, func(i, j int) bool { return left[i].Path < left[j].Path })
 	return left, nil
+}
+
+// gotBlob reports whether one of the commits revs names put blob at path. A
+// failure to tell is a no.
+//
+// --find-object alone also names a commit that took blob away. Where a stash
+// entry reverts a local commit that was rebased since, upstream's edit of the
+// file is such a commit, and the revert is in none.
+func (r *Repo) gotBlob(ctx context.Context, revs, path, blob string) bool {
+	out, _, err := runGit(ctx, r.git, r.top, "--literal-pathspecs", "log", "--format=", "--raw", "--no-abbrev", "--no-renames",
+		"--find-object="+blob, revs, "--", path)
+	if err != nil {
+		return false
+	}
+	// ":<mode> <mode> <blob before> <blob after> <status>", TAB, "<path>".
+	for line := range strings.Lines(out) {
+		if f := strings.Fields(line); len(f) > 4 && f[3] == blob {
+			return true
+		}
+	}
+	return false
 }
 
 // Sides says which sides of a merge have a file at a path it left unmerged:
