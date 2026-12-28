@@ -43,7 +43,7 @@ func TestLsListsOpenTasksUnlessTheReadNamesClosedOnes(t *testing.T) {
 
 	const (
 		open   = "iced,ready,waited"
-		hidden = "note: 1 closed task(s) hidden — furrow ls ... --all\n"
+		hidden = "note: 1 closed task(s) hidden — furrow ls --all\n"
 	)
 	cases := []struct {
 		name   string
@@ -63,8 +63,8 @@ func TestLsListsOpenTasksUnlessTheReadNamesClosedOnes(t *testing.T) {
 		{"-q has:closed", []string{"-q", "has:closed"}, "shipped", ""},
 		{"-q is:open hides nothing the read asked for", []string{"-q", "is:open"}, open, ""},
 		{"-q id: names its task", []string{"-q", "id:" + shipped}, "shipped", ""},
-		{"-q -id: names the rest of the board", []string{"-q", "-id:" + ready}, "iced,waited", hidden},
-		{"a filter that names no closed task", []string{"-q", "shipped"}, "", hidden},
+		{"-q -id: names the rest of the board", []string{"-q", "-id:" + ready}, "iced,waited", strings.Replace(hidden, "ls ", "ls -q -id:"+ready+" ", 1)},
+		{"a filter that names no closed task", []string{"-q", "shipped"}, "", strings.Replace(hidden, "ls ", "ls -q shipped ", 1)},
 		{"another lane's filter hides nothing", []string{"--lane", "ready"}, "ready", ""},
 		{"--archived reads closed tasks", []string{"--archived"}, "retired", ""},
 		{"--sort keeps the default", []string{"--sort", "updated"}, open, hidden},
@@ -99,18 +99,20 @@ func TestLsNotesCountWhatEachFlagAdds(t *testing.T) {
 	mustRun(t, "done", "--all-repos", "-q", "otter demo", "--yes")
 	mustRun(t, "done", "--all-repos", "-q", "otter other one", "--yes")
 	const drafts = "note: 1 draft(s) hidden — " + lsDraftsRemedy + draftRepoRemedy + "\n"
-	outside := func(n string) string {
-		return "note: " + n + " task(s) outside me/demo hidden — furrow ls ... --all-repos\n"
+	outside := func(n, filters string) string {
+		return "note: " + n + " task(s) outside me/demo hidden — furrow ls " + filters + "--all-repos\n"
 	}
-	closed := func(n string) string { return "note: " + n + " closed task(s) hidden — furrow ls ... --all\n" }
+	closed := func(n, filters string) string {
+		return "note: " + n + " closed task(s) hidden — furrow ls " + filters + "--all\n"
+	}
 	cases := []struct {
 		args   []string
 		titles string
 		stderr string
 	}{
-		{nil, "", drafts + outside("2") + closed("1")},
-		{[]string{"--all"}, "otter demo", strings.Replace(drafts, "furrow ls", "furrow ls --all", 1) + outside("3")},
-		{[]string{"--all-repos"}, "only on board,otter draft,otter other two", closed("2")},
+		{nil, "", drafts + outside("2", "") + closed("1", "")},
+		{[]string{"--all"}, "otter demo", strings.Replace(drafts, "furrow ls", "furrow ls --all", 1) + outside("3", "--all ")},
+		{[]string{"--all-repos"}, "only on board,otter draft,otter other two", closed("2", "--all-repos ")},
 		{[]string{"--all", "--all-repos"}, "only on board,otter demo,otter draft,otter other one,otter other two", ""},
 		{[]string{"-q", "is:draft", "--all-repos"}, "otter draft", ""},
 	}

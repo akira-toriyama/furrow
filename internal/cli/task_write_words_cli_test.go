@@ -170,6 +170,7 @@ func TestAFlagsRefSaysWhatTheIdIs(t *testing.T) {
 		{gone, archived(gone), archived(gone)},
 		{strings.ToUpper(gone), archived(gone), archived(gone)},
 		{boxOne, epic(boxOne), epic(boxOne)},
+		{strings.ToUpper(boxOne), epic(boxOne), epic(boxOne)},
 		{"t-nope0", `dependency "t-nope0" does not exist`, `dependency "t-nope0" is neither an existing task id nor a key in this batch`},
 	} {
 		for _, call := range []struct {
@@ -189,6 +190,7 @@ func TestAFlagsRefSaysWhatTheIdIs(t *testing.T) {
 
 	for _, c := range []struct{ ref, clause string }{
 		{task, " (it is a task)"},
+		{strings.ToUpper(task), " (it is a task)"},
 		{gone, " (it is an archived task)"},
 		{"t-nope0", ""},
 	} {
@@ -203,6 +205,11 @@ func TestAFlagsRefSaysWhatTheIdIs(t *testing.T) {
 			{"", []string{"epic", "set", boxOne, "--add-dep", c.ref}},
 			{"", []string{"epic", "set", boxOne, "--rm-dep", c.ref}},
 			{"", []string{"epic", "set", boxOne, "--successor", c.ref}},
+			{"", []string{"epic", "done", boxOne, "--activate", c.ref}},
+			{"", []string{"epic", "move", boxOne, "someday", "--activate", c.ref}},
+			{"", []string{"ls", "-q", "epic:" + c.ref}},
+			{"", []string{"ls", "-q", "epic:'" + c.ref + "'"}},
+			{"", []string{"ls", "-q", "follows:" + c.ref}},
 			{batch("epic", `"`+c.ref+`"`), []string{"add", "--batch", "-"}},
 			{batch("follows", `"`+c.ref+`"`), []string{"add", "--batch", "-"}},
 		} {
