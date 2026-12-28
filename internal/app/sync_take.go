@@ -28,6 +28,8 @@ type taking struct {
 	// them that are in the archive, and so are taken out for the write.
 	commands []string
 	archived []string
+	// undone is what the commands take back besides, "<fields> of <id>" each.
+	undone []string
 	// whole are the shards to take as upstream has them.
 	whole []wholeShard
 }
@@ -75,8 +77,11 @@ func (s *syncRun) takeUpstream(fields map[string][]string) taking {
 			d.base, err = ancestorShard(s.ctx, s.r, fork, s.spec, path)
 			baseRead = baseRead && err == nil
 		}
-		if cmds, ok := try.take(d, d.fields); ok {
+		if cmds, data, ok := try.take(d, d.fields); ok {
 			t.commands = append(t.commands, cmds...)
+			if keys := d.undone(data, baseRead); len(keys) > 0 {
+				t.undone = append(t.undone, strings.Join(keys, ", ")+" of "+d.id)
+			}
 			if d.archived {
 				t.archived = append(t.archived, d.id)
 			}
@@ -107,8 +112,7 @@ func (s *syncRun) sides() (fork, local string) {
 }
 
 // reverts are the keys this checkout changed since base and holds at a value
-// other than upstream's, but for the disputed ones and what no one sets: the
-// clocks, and the instant a repeat rule counts from.
+// other than upstream's, but for the disputed ones and notSettable.
 func (d dispute) reverts() (keys []string, read bool) {
 	if len(d.base) == 0 {
 		return nil, false
@@ -120,8 +124,32 @@ func (d dispute) reverts() (keys []string, read bool) {
 	}
 	return slices.DeleteFunc(changed, func(k string) bool {
 		return !slices.Contains(differs, k) || slices.Contains(d.fields, k) ||
-			slices.Contains([]string{"updated", "activated", "closed", "repeat_anchor"}, k)
+			notSettable[k]
 	}), true
+}
+
+// notSettable are the keys no one sets: the clocks, and the instant a repeat
+// rule counts from.
+var notSettable = map[string]bool{"updated": true, "activated": true, "closed": true, "repeat_anchor": true}
+
+// undone are the fields, other than the disputed ones, that this checkout
+// changed and the commands leaving data moved off its value: one that a later
+// commit of this checkout disputes, which the rebase had not come to when it
+// stopped, or one that goes with a disputed one, as `follows` does with the
+// task's last date.
+func (d dispute) undone(data []byte, baseRead bool) []string {
+	moved, err := core.ChangedShardFields(d.mine, data)
+	if err != nil {
+		return nil
+	}
+	mine, read := d.reverts()
+	return slices.DeleteFunc(moved, func(k string) bool {
+		if baseRead && read {
+			// `closed` is taken with a lane, and says so.
+			return !slices.Contains(mine, k) || k == "lane" && slices.Contains(d.fields, "closed")
+		}
+		return slices.Contains(d.fields, k) || notSettable[k]
+	})
 }
 
 // takeMinted moves out of t.whole the tasks this checkout closed, minting the
@@ -177,6 +205,10 @@ func (t taking) steps(top string) string {
 			}
 			fmt.Fprintf(&b, "(%s %s in the archive, where no furrow command sets a field, so the commands bring %s back for the "+
 				"write.) ", strings.Join(t.archived, ", "), is, itOrThem(n))
+		}
+		if len(t.undone) > 0 {
+			fmt.Fprintf(&b, "This also undoes what this checkout changed in %s: after the sync, set again what should stay. ",
+				strings.Join(t.undone, "; "))
 		}
 	}
 	if len(t.whole) == 0 {
@@ -298,10 +330,11 @@ func (tr *trial) mark() (back func()) {
 }
 
 // take tries the commands that give d's shard upstream's value of fields, and
-// returns them with their writes kept when the sync after them would find
-// nothing to dispute. A field they move on the way (a lane can bring another
-// priority) is then set to upstream's as well, once.
-func (tr *trial) take(d dispute, fields []string) (cmds []string, ok bool) {
+// returns them, with the shard they leave and their writes kept, when the sync
+// after them would find nothing to dispute. A field they move on the way (a
+// lane can bring another priority), or that a later commit disputes, is then
+// set to upstream's as well, once.
+func (tr *trial) take(d dispute, fields []string) (cmds []string, data []byte, ok bool) {
 	back := tr.mark()
 	want := slices.Clone(fields)
 	for range 2 {
@@ -314,13 +347,13 @@ func (tr *trial) take(d dispute, fields []string) (cmds []string, ok bool) {
 			break
 		}
 		if len(left) == 0 {
-			return cmds, true
+			return cmds, data, true
 		}
 		back()
 		want = slices.Compact(slices.Sorted(slices.Values(append(want, left...))))
 	}
 	back()
-	return nil, false
+	return nil, nil, false
 }
 
 // can says whether a command gives d's shard upstream's value of field alone.

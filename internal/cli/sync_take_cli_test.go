@@ -228,6 +228,49 @@ func TestSyncPrintsTheCommandsThatTakeUpstreamsValues(t *testing.T) {
 	})
 }
 
+// The commands can take more than the field the stop names: one that a later
+// commit of this checkout disputes, which the rebase had not come to, or one
+// that goes with the disputed value. The message said that the merge keeps the
+// other fields, and these were lost without a word.
+func TestSyncNamesTheOtherFieldsItsCommandsUndo(t *testing.T) {
+	t.Run("a field a later commit disputes", func(t *testing.T) {
+		c := newCloseBoards(t)
+		c.on(c.a)
+		id := addTask(t, "one")
+		c.level()
+		mustRun(t, "set", id, "--title", "theirs", "--add-label", "up")
+		mustRun(t, "sync")
+		c.on(c.b)
+		mustRun(t, "set", id, "--title", "mine")
+		gittest.RunGit(t, c.git, c.b, "commit", "-qam", "the title")
+		mustRun(t, "set", id, "--add-label", "own", "--value", "2")
+
+		fe := c.stop()
+		wantIn(t, fe.Msg, "This also undoes what this checkout changed in labels of "+id+": after the sync, set again what should stay. ")
+		c.follow(fe.Msg, c.show(closedShard(id)), "furrow set "+id+" --add-label up --rm-label own --title theirs", "furrow sync")
+		c.wantSettled(nil)
+		if got := c.tasks(c.a)[id]; got.Value == nil || *got.Value != 2 {
+			t.Errorf("value = %v, want this checkout's 2, which the message does not name", got.Value)
+		}
+	})
+
+	t.Run("a pointer that goes with its date", func(t *testing.T) {
+		c := newCloseBoards(t)
+		c.on(c.a)
+		id, epic := addTask(t, "one", "--due", "2026-12-01"), addEpic(t, "trip", "--anchor", "2026-12-10")
+		c.level()
+		mustRun(t, "set", id, "--clear-due")
+		mustRun(t, "sync")
+		c.on(c.b)
+		mustRun(t, "set", id, "--due", "2026-12-08", "--follows", epic)
+
+		fe := c.stop()
+		wantIn(t, fe.Msg, "This also undoes what this checkout changed in follows of "+id+": ")
+		c.follow(fe.Msg, c.show(closedShard(id)), "furrow set "+id+" --clear-due", "furrow sync")
+		c.wantSettled(nil)
+	})
+}
+
 // One stop with a value this checkout can write on one task and one it cannot
 // on another: a command for the first, the whole shard for the second alone.
 func TestSyncTakesOnlyTheShardsNoCommandWrites(t *testing.T) {
