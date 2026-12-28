@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
 // FileGlob names the files of one directory for a git attribute: Dir is the
@@ -82,7 +84,7 @@ func (r *Repo) NoLineMerge(ctx context.Context, why string, globs ...FileGlob) e
 	}
 	held, err := os.ReadFile(file) // #nosec G304 -- the path git names for the clone's attributes
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return gitFailed("read %s: %v", file, err)
+		return noRule(file, "read", "readable", err)
 	}
 	if hasLines(string(held), lines) {
 		if kept, _, err := r.mergeUnset(ctx, probes); err != nil || kept {
@@ -94,7 +96,7 @@ func (r *Repo) NoLineMerge(ctx context.Context, why string, globs ...FileGlob) e
 		block = "\n" + block
 	}
 	if err := appendFile(file, block); err != nil {
-		return gitFailed("write %s: %v", file, err)
+		return noRule(file, "write", "writable", err)
 	}
 	kept, said, err := r.mergeUnset(ctx, probes)
 	if err != nil {
@@ -105,6 +107,21 @@ func (r *Repo) NoLineMerge(ctx context.Context, why string, globs ...FileGlob) e
 			"outranks the rule", file, strings.Join(probes, ", "), said)
 	}
 	return nil
+}
+
+// noRule is the error of an attributes file that could not be read, or could
+// not be written (able is the word for what it has to be). The message has to
+// carry the way on: nothing else tells the operator that a sync writes into the
+// git directory. The pull has not begun, so the sync after the repair goes
+// through.
+func noRule(file, verb, able string, err error) *core.Error {
+	// An *fs.PathError that names the file itself says the path a second time.
+	var at *fs.PathError
+	if errors.As(err, &at) && at.Path == file {
+		err = at.Err
+	}
+	return gitFailed("cannot %s %s (%v): sync keeps a rule there that stops git's line-by-line merge of the files sync merges "+
+		"itself, and pulls nothing without that rule. Make the file %s for this user, then re-run furrow sync", verb, file, err, able)
 }
 
 // hasLines reports whether text holds every one of lines as a line of its own.

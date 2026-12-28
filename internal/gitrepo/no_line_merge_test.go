@@ -4,9 +4,11 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/gittest"
 )
 
@@ -228,5 +230,76 @@ func TestNoLineMergeDoesNotRelyOnTheTreesAttributes(t *testing.T) {
 	}
 	if err := r.RebaseUpstream(ctx, "main"); err == nil {
 		t.Error("the rebase must stop on the file both sides changed")
+	}
+}
+
+// An attributes file the call may not read or write stops it: the caller would
+// go on to a rebase that merges by line. Its error is all the operator hears
+// of a file sync keeps in the git directory, so it names that file, once, and
+// what to do before the next sync, which then goes through. It said `write
+// <file>: open <file>: permission denied` and no more (t-z812's review).
+func TestNoLineMergeSaysTheWayOnWhenItMayNotWriteTheRule(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("a file's mode refuses nothing here")
+	}
+	git := gittest.GitOrSkip(t)
+	ctx := context.Background()
+	for _, c := range []struct {
+		name string
+		mode os.FileMode
+		want string
+	}{
+		{"no write", 0o444, "cannot write "},
+		{"no read", 0, "cannot read "},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			dir := twoSided(t, git, "board/tasks/t-1.json")
+			r, err := Open(ctx, dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			info := filepath.Join(dir, ".git", "info")
+			if err := os.MkdirAll(info, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			file := filepath.Join(info, "attributes")
+			if err := os.WriteFile(file, []byte("*.png binary\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(file, c.mode); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(file, 0o644) })
+
+			glob := FileGlob{Dir: "board/tasks", Name: "*.json"}
+			fe := core.AsError(r.NoLineMerge(ctx, "why", glob))
+			if fe == nil || fe.Kind != core.KindGitFailed {
+				t.Fatalf("NoLineMerge = %+v, want git-failed", fe)
+			}
+			named := filepath.Join(".git", "info", "attributes")
+			for _, want := range []string{c.want, "permission denied", "for this user, then re-run furrow sync"} {
+				if !strings.Contains(fe.Msg, want) {
+					t.Errorf("the message must carry %q: %s", want, fe.Msg)
+				}
+			}
+			if n := strings.Count(fe.Msg, named); n != 1 {
+				t.Errorf("the message names %s %d times, want once: %s", named, n, fe.Msg)
+			}
+
+			if err := os.Chmod(file, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.NoLineMerge(ctx, "why", glob); err != nil {
+				t.Fatalf("NoLineMerge after the repair = %v", err)
+			}
+			if got := attributesOf(t, git, dir); !strings.HasPrefix(got, "*.png binary\n# why\n") {
+				t.Errorf("info/attributes = %q, want what it held and the rule below", got)
+			}
+			if err := r.RebaseUpstream(ctx, "main"); err == nil {
+				t.Error("the rebase must stop on the file both sides changed")
+			}
+		})
 	}
 }
