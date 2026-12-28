@@ -975,7 +975,7 @@ func TestAFailureWithoutStderrStillHasItsReason(t *testing.T) {
 			t.Fatal(err)
 		}
 		write(t, dir, "other", "unstaged\n")
-		says(t, r.ContinueRebase(ctx), "git rebase --continue: You must edit all merge conflicts and then mark them as resolved using git add")
+		says(t, r.ContinueRebase(ctx, nil), "git rebase --continue: You must edit all merge conflicts and then mark them as resolved using git add")
 	})
 	t.Run("git does not start", func(t *testing.T) {
 		r, dir := open(t)

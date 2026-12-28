@@ -1,18 +1,16 @@
-// The one thing app.Sync writes into the git directory: the rule that keeps
-// git from merging a machine-written file line by line. Same contract as the
-// rest of the adapter — which files those are is the caller's to say.
+// The rule app.Sync runs its own rebase under: git is to merge no
+// machine-written file line by line there. Same contract as the rest of the
+// adapter — which files those are is the caller's to say.
 
 package gitrepo
 
 import (
 	"context"
 	"errors"
-	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
-
-	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
 // FileGlob names the files of one directory for a git attribute: Dir is the
@@ -47,132 +45,168 @@ func (g FileGlob) probe() string {
 	return g.Dir + "/" + strings.ReplaceAll(g.Name, "*", "x")
 }
 
-// NoLineMerge makes git stop on every file under globs that both sides of a
-// merge changed, where it would otherwise merge the two line by line: the
-// attribute `-merge`, which leaves the file as the side merged INTO has it and
-// reports a conflict (gitattributes(5), "Unset"). A rebase then hands each such
-// file to its caller at every commit it replays, also where the two sides'
-// lines do not touch.
-//
-// The rule goes into the repository's info/attributes, appended once under the
-// comment why, and stays: it is the place git gives a rule of one clone, read
-// by every linked worktree, and it outranks every .gitattributes. The other
-// places a rule can be in do not hold through a rebase. A .gitattributes is
-// read from the tree the rebase stands on — upstream's, then each replayed
-// commit's — so a remote that lacks the line, or a commit that drops it, leaves
-// the commits before it unguarded with nothing to say so. core.attributesFile
-// given for the one command would replace the operator's own file of that name.
-//
-// What git answers afterwards is asked, not assumed (`git check-attr`): a rule
-// written later into the same file can set `merge` again, and the lines are
-// then appended once more, below it. A file that still answers otherwise is an
-// error, since the caller would go on to a rebase that merges by line.
-func (r *Repo) NoLineMerge(ctx context.Context, why string, globs ...FileGlob) error {
-	if len(globs) == 0 {
+// NoLineMerge is the rule one rebase runs under (Repo.NoLineMerge): the file
+// its git commands read the rule from. nil is no rule, git as it is.
+type NoLineMerge struct{ file string }
+
+// config is what a git command carries ahead of its name to run under the
+// rule.
+func (n *NoLineMerge) config() []string {
+	if n == nil {
 		return nil
 	}
-	paths := r.gitPaths(ctx, "info/attributes")
-	if paths == nil {
-		return gitFailed("git rev-parse --git-path info/attributes: git did not name the file")
+	return []string{"-c", "core.attributesFile=" + n.file}
+}
+
+// Close ends the rule: its file is removed. A rebase the rule's holder left
+// midway goes on as git's own from there.
+func (n *NoLineMerge) Close() {
+	if n != nil {
+		_ = os.Remove(n.file)
 	}
-	file := paths[0]
-	lines := make([]string, len(globs))
-	probes := make([]string, len(globs))
-	for i, g := range globs {
-		lines[i] = g.pattern() + " -merge"
-		probes[i] = g.probe()
+}
+
+// NoLineMerge makes the rule that has a rebase onto the commit onto stop on
+// every file under globs that both sides changed, where git would otherwise
+// merge the two line by line: the attribute `-merge`, which leaves the file as
+// the side merged INTO has it and reports a conflict (gitattributes(5),
+// "Unset"). The rebase commands that are given the rule (RebaseUpstream,
+// ContinueRebase, SkipRebase) then hand each such file to their caller at every
+// commit they replay, also where the two sides' lines do not touch. The caller
+// closes the rule when its rebase is over.
+//
+// The rule holds for those commands alone, and nothing of it stays in the
+// clone. A rule the clone kept (info/attributes) also met the operator's own
+// `git pull --rebase`: the file it stopped on held upstream's text whole, with
+// no conflict markers, and `git add` there dropped what this checkout had
+// written to it, where git's own stop leaves markers that no reader takes for a
+// shard (t-z812's review). The other place a rule can be in does not hold
+// through a rebase. A .gitattributes is read from the tree the rebase stands on
+// — upstream's, then each replayed commit's — so a remote that lacks the line
+// leaves every commit unguarded with nothing to say so.
+//
+// What carries it is core.attributesFile, set for the one command: the
+// operator's own file of that name, which the setting replaces, is copied into
+// the rule's, above the rule's lines. Both places above are read after it and
+// outrank it. So git is asked what it answers at onto, the tree the rebase
+// replays the commits in (`git check-attr --source`), and a rule there that
+// sets `merge` for one of the files is an error: the caller would go on to a
+// rebase that merges by line. Two rules pass unseen. One that a commit being
+// replayed adds holds for the commits after it. And a git older than 2.40 has
+// no `--source` to be asked with.
+func (r *Repo) NoLineMerge(ctx context.Context, onto string, globs ...FileGlob) (*NoLineMerge, error) {
+	if len(globs) == 0 {
+		return nil, nil
 	}
-	held, err := os.ReadFile(file) // #nosec G304 -- the path git names for the clone's attributes
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return noRule(file, "read", "readable", err)
-	}
-	if hasLines(string(held), lines) {
-		if kept, _, err := r.mergeUnset(ctx, probes); err != nil || kept {
-			return err
+	var text strings.Builder
+	// What git cannot read there holds no rule for git either.
+	if own, err := os.ReadFile(r.ownAttributesFile(ctx)); err == nil && len(own) > 0 {
+		text.Write(own)
+		if own[len(own)-1] != '\n' {
+			text.WriteByte('\n')
 		}
 	}
-	block := "# " + why + "\n" + strings.Join(lines, "\n") + "\n"
-	if len(held) > 0 && !strings.HasSuffix(string(held), "\n") {
-		block = "\n" + block
+	text.WriteString("# furrow sync, for the git commands of one rebase: git is not to merge these files line by line.\n")
+	probes := make([]string, len(globs))
+	for i, g := range globs {
+		text.WriteString(g.pattern() + " -merge\n")
+		probes[i] = g.probe()
 	}
-	if err := appendFile(file, block); err != nil {
-		return noRule(file, "write", "writable", err)
-	}
-	kept, said, err := r.mergeUnset(ctx, probes)
+	rule, err := writeRule(text.String())
 	if err != nil {
-		return err
+		return nil, gitFailed("cannot write the rule that keeps git's rebase from merging line by line the files sync merges itself "+
+			"(%v): sync pulls nothing without it. Make %s writable for this user, then re-run furrow sync", err, os.TempDir())
 	}
-	if !kept {
-		return gitFailed("git check-attr: %s gives the rule `-merge` for %s, and git still answers %s; something in that file "+
-			"outranks the rule", file, strings.Join(probes, ", "), said)
+	if err := r.unsetAt(ctx, rule, onto, globs, probes); err != nil {
+		rule.Close()
+		return nil, err
+	}
+	return rule, nil
+}
+
+// writeRule puts text into a file of its own, outside the repository: a rule
+// that is one process's leaves nothing in the clone when the process dies.
+func writeRule(text string) (*NoLineMerge, error) {
+	f, err := os.CreateTemp("", "furrow-sync-attributes-*")
+	if err != nil {
+		return nil, err
+	}
+	rule := &NoLineMerge{file: f.Name()}
+	if _, err := f.WriteString(text); err != nil {
+		_ = f.Close()
+		rule.Close()
+		return nil, err
+	}
+	if err := f.Close(); err != nil {
+		rule.Close()
+		return nil, err
+	}
+	return rule, nil
+}
+
+// ownAttributesFile is the file git reads the operator's own attributes from:
+// core.attributesFile where a config sets it, and else git's default,
+// $XDG_CONFIG_HOME/git/attributes, with $HOME/.config for an XDG_CONFIG_HOME
+// that is unset or empty (git-config(1)). "" when there is none to name.
+func (r *Repo) ownAttributesFile(ctx context.Context) string {
+	if out, _, err := runGit(ctx, r.git, r.top, "config", "--type=path", "--get", "core.attributesFile"); err == nil {
+		file := strings.TrimRight(out, "\r\n")
+		if file != "" && !filepath.IsAbs(file) {
+			file = filepath.Join(r.top, file) // git opens it from the toplevel
+		}
+		return file
+	}
+	if dir := os.Getenv("XDG_CONFIG_HOME"); dir != "" {
+		return filepath.Join(dir, "git", "attributes")
+	}
+	home := os.Getenv("HOME")
+	if home == "" {
+		home, _ = os.UserHomeDir()
+	}
+	if home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".config", "git", "attributes")
+}
+
+// unsetAt reports as an error a file of probes, one per glob, for which git
+// under rule does not hold the attribute `merge` unset in the tree of rev.
+func (r *Repo) unsetAt(ctx context.Context, rule *NoLineMerge, rev string, globs []FileGlob, probes []string) error {
+	args := append(rule.config(), "check-attr", "--source="+rev, "-z", "--stdin", "merge")
+	out, stderr, err := runGitStdin(ctx, r.git, r.top, nulList(probes)+"\x00", args...)
+	if err != nil {
+		// git's exit for an option it does not know: `--source`, before 2.40.
+		if exit := (*exec.ExitError)(nil); errors.As(err, &exit) && exit.ExitCode() == 129 {
+			return nil
+		}
+		return gitFailed("git check-attr: %s", whyFailed(stderr, err))
+	}
+	// "<path>", "merge", "<value>", each ended by a NUL.
+	answers := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
+	if len(answers) != 3*len(probes) {
+		return gitFailed("git check-attr: %d answers for %d paths", len(answers)/3, len(probes))
+	}
+	for i, g := range globs {
+		if said := answers[3*i+2]; said != "unset" {
+			info := "the repository's info/attributes"
+			if paths := r.gitPaths(ctx, "info/attributes"); paths != nil {
+				info = paths[0]
+			}
+			return gitFailed("git check-attr: the attribute `merge` is `%s` for %s/%s in %s, the commit this sync rebases onto, "+
+				"so git would merge those files line by line there, and sync merges them itself. A rule in a .gitattributes of that "+
+				"commit, or in %s, outranks the one sync gives git. Remove that rule, or narrow it to leave those files out. One "+
+				"in a .gitattributes has to be gone upstream: commit its removal and push that with git itself. Then re-run "+
+				"furrow sync", said, g.Dir, g.Name, abbreviated(rev), info)
+		}
 	}
 	return nil
 }
 
-// noRule is the error of an attributes file that could not be read, or could
-// not be written (able is the word for what it has to be). The message has to
-// carry the way on: nothing else tells the operator that a sync writes into the
-// git directory. The pull has not begun, so the sync after the repair goes
-// through.
-func noRule(file, verb, able string, err error) *core.Error {
-	// An *fs.PathError that names the file itself says the path a second time.
-	var at *fs.PathError
-	if errors.As(err, &at) && at.Path == file {
-		err = at.Err
+// abbreviated is rev at the length git prints a commit id in a hint, where
+// rev is a whole one.
+func abbreviated(rev string) string {
+	if len(rev) < 40 || strings.Trim(rev, "0123456789abcdef") != "" {
+		return rev
 	}
-	return gitFailed("cannot %s %s (%v): sync keeps a rule there that stops git's line-by-line merge of the files sync merges "+
-		"itself, and pulls nothing without that rule. Make the file %s for this user, then re-run furrow sync", verb, file, err, able)
-}
-
-// hasLines reports whether text holds every one of lines as a line of its own.
-func hasLines(text string, lines []string) bool {
-	have := map[string]bool{}
-	for _, l := range strings.Split(text, "\n") {
-		have[strings.TrimSuffix(l, "\r")] = true
-	}
-	for _, l := range lines {
-		if !have[l] {
-			return false
-		}
-	}
-	return true
-}
-
-// appendFile adds text to the end of the file at path, which it creates with
-// its directory when there is none. O_APPEND, not a rewrite: two processes
-// that add their lines at once both keep them.
-func appendFile(path, text string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	// #nosec G302 G304 -- git's own file inside the git directory, at the path git names, with the mode git gives it.
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		return err
-	}
-	if _, err := f.WriteString(text); err != nil {
-		_ = f.Close()
-		return err
-	}
-	return f.Close()
-}
-
-// mergeUnset reports whether git holds the attribute `merge` unset for every
-// one of paths, and, when not, what it answers for the first that differs.
-func (r *Repo) mergeUnset(ctx context.Context, paths []string) (unset bool, said string, err error) {
-	out, stderr, err := runGitStdin(ctx, r.git, r.top, nulList(paths)+"\x00", "check-attr", "-z", "--stdin", "merge")
-	if err != nil {
-		return false, "", gitFailed("git check-attr: %s", whyFailed(stderr, err))
-	}
-	// "<path>", "merge", "<value>", each ended by a NUL.
-	answers := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
-	if len(answers) != 3*len(paths) {
-		return false, "", gitFailed("git check-attr: %d answers for %d paths", len(answers)/3, len(paths))
-	}
-	for i := 0; i < len(answers); i += 3 {
-		if answers[i+2] != "unset" {
-			return false, "`merge: " + answers[i+2] + "` for " + answers[i], nil
-		}
-	}
-	return true, "", nil
+	return rev[:12]
 }

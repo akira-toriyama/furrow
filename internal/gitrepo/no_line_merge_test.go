@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,33 +13,72 @@ import (
 	"github.com/akira-toriyama/furrow/v11/internal/gittest"
 )
 
+// writeFile writes content to path, relative to dir, with its directory.
+func writeFile(t *testing.T, dir, path, content string) {
+	t.Helper()
+	p := filepath.Join(dir, filepath.FromSlash(path))
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// commitFiles writes files, by path relative to dir, and commits them.
+func commitFiles(t *testing.T, git, dir, message string, files map[string]string) {
+	t.Helper()
+	for path, content := range files {
+		writeFile(t, dir, path, content)
+	}
+	gittest.RunGit(t, git, dir, "add", "-A")
+	gittest.RunGit(t, git, dir, "commit", "-q", "-m", message)
+}
+
+// fields is a file of seven lines between its braces, one for each letter of
+// "abcdefg", with the value 2 at the letters of changed and 1 at the others.
+// Two such files that differ from a third in letters with one between them are
+// what git merges by line.
+func fields(changed string) string {
+	var b strings.Builder
+	b.WriteString("{\n")
+	for _, c := range "abcdefg" {
+		v := "1"
+		if strings.ContainsRune(changed, c) {
+			v = "2"
+		}
+		b.WriteString(` "` + string(c) + `": ` + v + ",\n")
+	}
+	b.WriteString(" \"z\": 0\n}\n")
+	return b.String()
+}
+
 // twoSided commits, in a new repository, a file at path that `main` and the
 // branch `side` then change in lines that do not touch, and leaves `side`
-// checked out: the rebase of it onto main is one git merges by itself.
-func twoSided(t *testing.T, git, path string) string {
+// checked out: the rebase of it onto main is one git merges by itself. Each
+// file of clash is one line that the two change differently, which git stops
+// on.
+func twoSided(t *testing.T, git, path string, clash ...string) string {
 	t.Helper()
 	dir := initRepo(t, git)
-	write := func(content, message string) {
+	write := func(message, changed string) {
 		t.Helper()
-		p := filepath.Join(dir, filepath.FromSlash(path))
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			t.Fatal(err)
+		files := map[string]string{path: fields(changed)}
+		for _, c := range clash {
+			files[c] = message + "\n"
 		}
-		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		gittest.RunGit(t, git, dir, "add", "-A")
-		gittest.RunGit(t, git, dir, "commit", "-q", "-m", message)
+		commitFiles(t, git, dir, message, files)
 	}
-	write("{\n \"a\": 1,\n \"b\": 1,\n \"c\": 1\n}\n", "base")
+	write("base", "")
 	gittest.RunGit(t, git, dir, "branch", "side")
-	write("{\n \"a\": 1,\n \"b\": 1,\n \"c\": 2\n}\n", "main")
+	write("main", "g")
 	gittest.RunGit(t, git, dir, "checkout", "-q", "side")
-	write("{\n \"a\": 2,\n \"b\": 1,\n \"c\": 1\n}\n", "side")
+	write("side", "a")
 	return dir
 }
 
-func attributesOf(t *testing.T, git, dir string) string {
+// infoAttributes is what the repository's info/attributes holds, "" for none.
+func infoAttributes(t *testing.T, git, dir string) string {
 	t.Helper()
 	at := strings.TrimSpace(gittest.RunGit(t, git, dir, "rev-parse", "--git-path", "info/attributes"))
 	if !filepath.IsAbs(at) {
@@ -51,9 +91,24 @@ func attributesOf(t *testing.T, git, dir string) string {
 	return string(data)
 }
 
-// The rule makes a rebase stop on a file both sides changed in different
-// lines, which git merges by itself without it, and leaves every other file
-// to git. It is written once: a second call finds it and adds nothing.
+// ruleFor is the rule for a rebase of dir onto main, closed when the test ends.
+func ruleFor(t *testing.T, r *Repo, globs ...FileGlob) *NoLineMerge {
+	t.Helper()
+	rule, err := r.NoLineMerge(context.Background(), "main", globs...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rule == nil {
+		t.Fatal("NoLineMerge gave no rule")
+	}
+	t.Cleanup(rule.Close)
+	return rule
+}
+
+// Under the rule a rebase stops on a file both sides changed in different
+// lines, which git merges by itself without it. The rule is that rebase's: the
+// clone holds nothing of it, and a rebase without it merges by line as before,
+// which is what the operator's own git does after a sync (t-z812's review).
 func TestNoLineMergeStopsTheRebaseOnAFileBothSidesChanged(t *testing.T) {
 	t.Parallel()
 	git := gittest.GitOrSkip(t)
@@ -61,47 +116,47 @@ func TestNoLineMergeStopsTheRebaseOnAFileBothSidesChanged(t *testing.T) {
 	for _, dirName := range []string{".furrow/tasks", "tasks", "a b[1]/#x/tasks", "プロジェクト/tasks"} {
 		t.Run(dirName, func(t *testing.T) {
 			t.Parallel()
-			dir := twoSided(t, git, dirName+"/t-1.json")
+			path := dirName + "/t-1.json"
+			dir := twoSided(t, git, path)
 			r, err := Open(ctx, dir)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := r.RebaseUpstream(ctx, "main"); err != nil {
-				t.Fatalf("without the rule git merges the two sides by line, got %v", err)
-			}
-			gittest.RunGit(t, git, dir, "reset", "-q", "--hard", "ORIG_HEAD")
-
-			globs := []FileGlob{{Dir: dirName, Name: "*.json"}}
-			if err := r.NoLineMerge(ctx, "why it is here", globs...); err != nil {
+			rule, err := r.NoLineMerge(ctx, "main", FileGlob{Dir: dirName, Name: "*.json"})
+			if err != nil {
 				t.Fatal(err)
 			}
-			first := attributesOf(t, git, dir)
-			if !strings.HasPrefix(first, "# why it is here\n") || strings.Count(first, " -merge\n") != 1 {
-				t.Fatalf("info/attributes = %q, want the comment and one rule", first)
+			if err := r.RebaseUpstream(ctx, "main", rule); err == nil {
+				t.Fatal("under the rule the rebase must stop on the file both sides changed")
 			}
-			if err := r.NoLineMerge(ctx, "why it is here", globs...); err != nil {
-				t.Fatal(err)
-			}
-			if again := attributesOf(t, git, dir); again != first {
-				t.Errorf("a second call rewrote info/attributes:\n%q\nwas\n%q", again, first)
-			}
-
-			if err := r.RebaseUpstream(ctx, "main"); err == nil {
-				t.Fatal("with the rule the rebase must stop on the file both sides changed")
-			}
-			if paths := r.ConflictedPaths(ctx); len(paths) != 1 || paths[0] != dirName+"/t-1.json" {
+			if paths := r.ConflictedPaths(ctx); len(paths) != 1 || paths[0] != path {
 				t.Errorf("conflicted paths = %v, want the one file", paths)
 			}
-			base, ours, theirs := r.IndexStages(ctx, dirName+"/t-1.json")
-			if !strings.Contains(string(base), `"a": 1`) || !strings.Contains(string(ours), `"c": 2`) || !strings.Contains(string(theirs), `"a": 2`) {
+			base, ours, theirs := r.IndexStages(ctx, path)
+			if string(base) != fields("") || string(ours) != fields("g") || string(theirs) != fields("a") {
 				t.Errorf("the stop must hold the three sides in the index, got base %q ours %q theirs %q", base, ours, theirs)
 			}
-			held, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(dirName), "t-1.json"))
-			if err != nil || strings.Contains(string(held), "<<<<<<<") || string(held) != string(ours) {
+			held, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(path)))
+			if err != nil || string(held) != string(ours) {
 				t.Errorf("the working tree must hold upstream's file with no conflict markers, got %q (%v)", held, err)
 			}
 			if err := r.AbortRebase(ctx); err != nil {
 				t.Fatal(err)
+			}
+
+			rule.Close()
+			if _, err := os.Stat(rule.file); !os.IsNotExist(err) {
+				t.Errorf("the rule's file after Close: %v, want none", err)
+			}
+			if got := infoAttributes(t, git, dir); got != "" {
+				t.Errorf("the clone's info/attributes holds %q, want nothing of the rule", got)
+			}
+			if err := r.RebaseUpstream(ctx, "main", nil); err != nil {
+				t.Fatalf("without the rule git merges the two sides by line, got %v", err)
+			}
+			merged, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(path)))
+			if err != nil || string(merged) != fields("ag") {
+				t.Errorf("the file after the rebase without the rule = %q (%v), want both sides' lines", merged, err)
 			}
 		})
 	}
@@ -121,18 +176,82 @@ func TestNoLineMergeLeavesOtherFilesToGit(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := r.NoLineMerge(ctx, "why", FileGlob{Dir: "board/tasks", Name: "*.json"}); err != nil {
-				t.Fatal(err)
-			}
-			if err := r.RebaseUpstream(ctx, "main"); err != nil {
+			rule := ruleFor(t, r, FileGlob{Dir: "board/tasks", Name: "*.json"})
+			if err := r.RebaseUpstream(ctx, "main", rule); err != nil {
 				t.Errorf("%s is outside the rule and must merge by line, got %v", path, err)
 			}
 		})
 	}
 }
 
-// A linked worktree reads the info/attributes of the repository it belongs
-// to: the rule written from one holds in every other.
+// git keeps nothing of the rule between two commands of one rebase: the step
+// on from a stop carries it again, and the commits after the stop are stopped
+// on as the first was. A step without it hands them to git.
+func TestNoLineMergeHoldsThroughTheStepsOfARebase(t *testing.T) {
+	t.Parallel()
+	git := gittest.GitOrSkip(t)
+	ctx := context.Background()
+	const path = "board/tasks/t-1.json"
+	// Three commits on side, each one line of the file, onto a main that
+	// changed a fourth.
+	threeCommits := func(t *testing.T) (string, *Repo, *NoLineMerge) {
+		t.Helper()
+		dir := twoSided(t, git, path)
+		commitFiles(t, git, dir, "side, again", map[string]string{path: fields("ac")})
+		commitFiles(t, git, dir, "side, a third time", map[string]string{path: fields("ace")})
+		r, err := Open(ctx, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rule := ruleFor(t, r, FileGlob{Dir: "board/tasks", Name: "*.json"})
+		if err := r.RebaseUpstream(ctx, "main", rule); err == nil {
+			t.Fatal("under the rule the rebase must stop on the first commit")
+		}
+		return dir, r, rule
+	}
+	// settle resolves the stop as a caller does: the file it merged, staged.
+	settle := func(t *testing.T, dir string, r *Repo, changed string) {
+		t.Helper()
+		writeFile(t, dir, path, fields(changed))
+		if err := r.Stage(ctx, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stoppedOn := func(t *testing.T, r *Repo, step string, err error, theirs string) {
+		t.Helper()
+		if err == nil || !r.RebaseInProgress(ctx) {
+			t.Fatalf("%s under the rule = %v; want the rebase stopped on the next commit", step, err)
+		}
+		if _, _, got := r.IndexStages(ctx, path); string(got) != fields(theirs) {
+			t.Fatalf("%s stopped on a commit that holds %q, want %q", step, got, fields(theirs))
+		}
+	}
+
+	t.Run("under the rule", func(t *testing.T) {
+		t.Parallel()
+		dir, r, rule := threeCommits(t)
+		settle(t, dir, r, "ag")
+		stoppedOn(t, r, "ContinueRebase", r.ContinueRebase(ctx, rule), "ac")
+		stoppedOn(t, r, "SkipRebase", r.SkipRebase(ctx, rule), "ace")
+		if err := r.AbortRebase(ctx); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("without it", func(t *testing.T) {
+		t.Parallel()
+		dir, r, _ := threeCommits(t)
+		settle(t, dir, r, "ag")
+		if err := r.ContinueRebase(ctx, nil); err != nil || r.RebaseInProgress(ctx) {
+			t.Fatalf("ContinueRebase without the rule = %v; want git to merge the other two commits by line", err)
+		}
+		merged, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(path)))
+		if err != nil || string(merged) != fields("aceg") {
+			t.Errorf("the file after the rebase = %q (%v), want every side's lines", merged, err)
+		}
+	})
+}
+
+// A linked worktree runs its rebase under the rule as the main checkout does.
 func TestNoLineMergeHoldsInALinkedWorktree(t *testing.T) {
 	t.Parallel()
 	git := gittest.GitOrSkip(t)
@@ -146,160 +265,228 @@ func TestNoLineMergeHoldsInALinkedWorktree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.NoLineMerge(ctx, "why", FileGlob{Dir: "board/tasks", Name: "*.json"}); err != nil {
-		t.Fatal(err)
-	}
-	if got := attributesOf(t, git, dir); !strings.Contains(got, " -merge\n") {
-		t.Errorf("the rule must be in the main checkout's info/attributes, which holds %q", got)
-	}
-	if err := r.RebaseUpstream(ctx, "main"); err == nil {
+	rule := ruleFor(t, r, FileGlob{Dir: "board/tasks", Name: "*.json"})
+	if err := r.RebaseUpstream(ctx, "main", rule); err == nil {
 		t.Error("the rebase in the linked worktree must stop on the file both sides changed")
 	}
 }
 
-// A rule written later into info/attributes outranks the lines above it. The
-// call sees that git no longer answers `unset` and appends its lines again,
-// below that rule, and keeps what the file held.
-func TestNoLineMergeAppendsAgainBelowALaterRule(t *testing.T) {
-	t.Parallel()
+// The rule is handed to git as its core.attributesFile, which takes the place
+// of the operator's own file of that name. That file's rules hold in the rebase
+// all the same, wherever git finds the file, and the rule's lines outrank them
+// where the two name one file.
+func TestNoLineMergeKeepsTheOperatorsOwnAttributes(t *testing.T) {
 	git := gittest.GitOrSkip(t)
 	ctx := context.Background()
-	dir := twoSided(t, git, "board/tasks/t-1.json")
-	r, err := Open(ctx, dir)
-	if err != nil {
-		t.Fatal(err)
+	const shard, notes = "board/tasks/t-1.json", "notes.txt"
+	// No newline at its end: the rule's lines must not join the last one.
+	const own = "*.txt merge=union\n*.json merge=union"
+	conflicted := func(t *testing.T, place func(t *testing.T, dir string)) []string {
+		t.Helper()
+		// A home with no attributes file, whatever this machine's has.
+		t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+		dir := twoSided(t, git, shard, notes)
+		place(t, dir)
+		r, err := Open(ctx, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rule := ruleFor(t, r, FileGlob{Dir: "board/tasks", Name: "*.json"})
+		if err := r.RebaseUpstream(ctx, "main", rule); err == nil {
+			t.Fatal("the rebase must stop")
+		}
+		paths := r.ConflictedPaths(ctx)
+		slices.Sort(paths)
+		return paths
 	}
-	info := filepath.Join(dir, ".git", "info")
-	if err := os.MkdirAll(info, 0o755); err != nil {
-		t.Fatal(err)
+	write := func(t *testing.T, file string) {
+		t.Helper()
+		writeFile(t, filepath.Dir(file), filepath.Base(file), own)
 	}
-	if err := os.WriteFile(filepath.Join(info, "attributes"), []byte("*.png binary"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	glob := FileGlob{Dir: "board/tasks", Name: "*.json"}
-	if err := r.NoLineMerge(ctx, "why", glob); err != nil {
-		t.Fatal(err)
-	}
-	if got := attributesOf(t, git, dir); !strings.HasPrefix(got, "*.png binary\n# why\n") {
-		t.Fatalf("the rule must follow what the file held, on a line of its own, got %q", got)
-	}
-	f, err := os.OpenFile(filepath.Join(info, "attributes"), os.O_APPEND|os.O_WRONLY, 0o644)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.WriteString("*.json merge=union\n"); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.NoLineMerge(ctx, "why", glob); err != nil {
-		t.Fatal(err)
-	}
-	got := attributesOf(t, git, dir)
-	if strings.Count(got, " -merge\n") != 2 || !strings.HasSuffix(got, " -merge\n") || !strings.Contains(got, "*.json merge=union\n") {
-		t.Errorf("the rule must be appended again below the later one, got %q", got)
-	}
-	if err := r.RebaseUpstream(ctx, "main"); err == nil {
-		t.Error("the rebase must stop on the file both sides changed")
-	}
-}
-
-// A rule in a .gitattributes of the tree is not what the call relies on: the
-// rebase reads that file from upstream's tree, which may not have the line.
-// The clone's own rule is written all the same.
-func TestNoLineMergeDoesNotRelyOnTheTreesAttributes(t *testing.T) {
-	t.Parallel()
-	git := gittest.GitOrSkip(t)
-	ctx := context.Background()
-	dir := twoSided(t, git, "board/tasks/t-1.json")
-	if err := os.WriteFile(filepath.Join(dir, "board", ".gitattributes"), []byte("tasks/*.json -merge\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	gittest.RunGit(t, git, dir, "add", "-A")
-	gittest.RunGit(t, git, dir, "commit", "-q", "-m", "the rule, on this side alone")
-	r, err := Open(ctx, dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := r.NoLineMerge(ctx, "why", FileGlob{Dir: "board/tasks", Name: "*.json"}); err != nil {
-		t.Fatal(err)
-	}
-	if got := attributesOf(t, git, dir); !strings.Contains(got, " -merge\n") {
-		t.Errorf("info/attributes = %q, want the rule though the tree has one", got)
-	}
-	if err := r.RebaseUpstream(ctx, "main"); err == nil {
-		t.Error("the rebase must stop on the file both sides changed")
-	}
-}
-
-// An attributes file the call may not read or write stops it: the caller would
-// go on to a rebase that merges by line. Its error is all the operator hears
-// of a file sync keeps in the git directory, so it names that file, once, and
-// what to do before the next sync, which then goes through. It said `write
-// <file>: open <file>: permission denied` and no more (t-z812's review).
-func TestNoLineMergeSaysTheWayOnWhenItMayNotWriteTheRule(t *testing.T) {
-	t.Parallel()
-	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
-		t.Skip("a file's mode refuses nothing here")
-	}
-	git := gittest.GitOrSkip(t)
-	ctx := context.Background()
 	for _, c := range []struct {
-		name string
-		mode os.FileMode
-		want string
+		name  string
+		place func(t *testing.T, dir string)
 	}{
-		{"no write", 0o444, "cannot write "},
-		{"no read", 0, "cannot read "},
+		{"core.attributesFile", func(t *testing.T, dir string) {
+			file := filepath.Join(t.TempDir(), "my attributes")
+			write(t, file)
+			gittest.RunGit(t, git, dir, "config", "core.attributesFile", file)
+		}},
+		{"core.attributesFile, relative", func(t *testing.T, dir string) {
+			write(t, filepath.Join(dir, ".git", "mine"))
+			gittest.RunGit(t, git, dir, "config", "core.attributesFile", ".git/mine")
+		}},
+		{"$XDG_CONFIG_HOME/git/attributes", func(t *testing.T, _ string) {
+			write(t, filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "git", "attributes"))
+		}},
+		{"$HOME/.config/git/attributes", func(t *testing.T, _ string) {
+			home := t.TempDir()
+			t.Setenv("XDG_CONFIG_HOME", "")
+			t.Setenv("HOME", home)
+			write(t, filepath.Join(home, ".config", "git", "attributes"))
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			dir := twoSided(t, git, "board/tasks/t-1.json")
-			r, err := Open(ctx, dir)
-			if err != nil {
-				t.Fatal(err)
-			}
-			info := filepath.Join(dir, ".git", "info")
-			if err := os.MkdirAll(info, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			file := filepath.Join(info, "attributes")
-			if err := os.WriteFile(file, []byte("*.png binary\n"), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Chmod(file, c.mode); err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = os.Chmod(file, 0o644) })
-
-			glob := FileGlob{Dir: "board/tasks", Name: "*.json"}
-			fe := core.AsError(r.NoLineMerge(ctx, "why", glob))
-			if fe == nil || fe.Kind != core.KindGitFailed {
-				t.Fatalf("NoLineMerge = %+v, want git-failed", fe)
-			}
-			named := filepath.Join(".git", "info", "attributes")
-			for _, want := range []string{c.want, "permission denied", "for this user, then re-run furrow sync"} {
-				if !strings.Contains(fe.Msg, want) {
-					t.Errorf("the message must carry %q: %s", want, fe.Msg)
-				}
-			}
-			if n := strings.Count(fe.Msg, named); n != 1 {
-				t.Errorf("the message names %s %d times, want once: %s", named, n, fe.Msg)
-			}
-
-			if err := os.Chmod(file, 0o644); err != nil {
-				t.Fatal(err)
-			}
-			if err := r.NoLineMerge(ctx, "why", glob); err != nil {
-				t.Fatalf("NoLineMerge after the repair = %v", err)
-			}
-			if got := attributesOf(t, git, dir); !strings.HasPrefix(got, "*.png binary\n# why\n") {
-				t.Errorf("info/attributes = %q, want what it held and the rule below", got)
-			}
-			if err := r.RebaseUpstream(ctx, "main"); err == nil {
-				t.Error("the rebase must stop on the file both sides changed")
+			if got := conflicted(t, c.place); !slices.Equal(got, []string{shard}) {
+				t.Errorf("conflicted paths = %v; want %s alone: the operator's rule merges %s, and the rule of the rebase "+
+					"outranks theirs for the shard", got, shard, notes)
 			}
 		})
+	}
+	t.Run("none", func(t *testing.T) {
+		if got := conflicted(t, func(*testing.T, string) {}); !slices.Equal(got, []string{shard, notes}) {
+			t.Errorf("conflicted paths = %v; want both files, with no rule of the operator's for %s", got, notes)
+		}
+	})
+}
+
+// A .gitattributes of the tree the rebase replays the commits in, and the
+// clone's info/attributes, outrank the rule: one that sets `merge` for the
+// files would have git merge them by line with nothing to say so. The rule is
+// not made then, and the error names both places and the way on. A rule that
+// only this side's tree still has is not in the rebase's way.
+func TestNoLineMergeRefusesWhereAnotherRuleOutranksIt(t *testing.T) {
+	t.Parallel()
+	git := gittest.GitOrSkip(t)
+	ctx := context.Background()
+	const path = "board/tasks/t-1.json"
+	glob := FileGlob{Dir: "board/tasks", Name: "*.json"}
+	refused := func(t *testing.T, dir string, said string) {
+		t.Helper()
+		r, err := Open(ctx, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rule, err := r.NoLineMerge(ctx, strings.TrimSpace(gittest.RunGit(t, git, dir, "rev-parse", "main")), glob)
+		fe := core.AsError(err)
+		if rule != nil || fe == nil || fe.Kind != core.KindGitFailed {
+			t.Fatalf("NoLineMerge = %v, %+v; want no rule and git-failed", rule, err)
+		}
+		main := strings.TrimSpace(gittest.RunGit(t, git, dir, "rev-parse", "--short=12", "main"))
+		for _, want := range []string{
+			"`merge` is `" + said + "` for board/tasks/*.json in " + main + ", the commit this sync rebases onto",
+			"A rule in a .gitattributes of that commit, or in " + filepath.Join(r.Toplevel(), ".git", "info", "attributes") + ", outranks",
+			"commit its removal and push that with git itself. Then re-run furrow sync",
+		} {
+			if !strings.Contains(fe.Msg, want) {
+				t.Errorf("the message must carry %q: %s", want, fe.Msg)
+			}
+		}
+	}
+
+	t.Run("a .gitattributes upstream", func(t *testing.T) {
+		t.Parallel()
+		dir := twoSided(t, git, path)
+		gittest.RunGit(t, git, dir, "checkout", "-q", "main")
+		commitFiles(t, git, dir, "a rule of the repository's", map[string]string{".gitattributes": "*.json merge=union\n"})
+		gittest.RunGit(t, git, dir, "checkout", "-q", "side")
+		refused(t, dir, "union")
+	})
+	t.Run("info/attributes", func(t *testing.T) {
+		t.Parallel()
+		dir := twoSided(t, git, path)
+		writeFile(t, dir, ".git/info/attributes", "/board/tasks/* merge\n")
+		refused(t, dir, "set")
+	})
+	t.Run("a .gitattributes upstream has dropped", func(t *testing.T) {
+		t.Parallel()
+		dir := initRepo(t, git)
+		commitFiles(t, git, dir, "base", map[string]string{path: fields(""), ".gitattributes": "*.json merge=union\n"})
+		gittest.RunGit(t, git, dir, "branch", "side")
+		gittest.RunGit(t, git, dir, "rm", "-q", ".gitattributes")
+		commitFiles(t, git, dir, "main", map[string]string{path: fields("g")})
+		gittest.RunGit(t, git, dir, "checkout", "-q", "side")
+		commitFiles(t, git, dir, "side", map[string]string{path: fields("a")})
+		r, err := Open(ctx, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r.RebaseUpstream(ctx, "main", ruleFor(t, r, glob)); err == nil {
+			t.Error("the rebase must stop on the file both sides changed: upstream's tree, which it replays the commit in, has no rule")
+		}
+	})
+}
+
+// A git older than 2.40 cannot be asked what a commit's tree answers. The rule
+// is made there all the same, unchecked: a sync must not need a newer git than
+// its rebase does.
+func TestNoLineMergeIsMadeUncheckedByAGitWithoutSource(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in for an old git is a shell script")
+	}
+	git := gittest.GitOrSkip(t)
+	ctx := context.Background()
+	dir := twoSided(t, git, "board/tasks/t-1.json")
+	old := filepath.Join(t.TempDir(), "git")
+	script := "#!/bin/sh\nfor a in \"$@\"; do case \"$a\" in --source=*) echo \"error: unknown option \\`${a#--}'\" >&2; exit 129;; esac; done\n" +
+		"exec " + core.ShellQuote(git) + " \"$@\"\n"
+	if err := os.WriteFile(old, []byte(script), 0o755); err != nil { //nolint:gosec // a script the test runs
+		t.Fatal(err)
+	}
+	r, err := Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.git = old
+	if err := r.RebaseUpstream(ctx, "main", ruleFor(t, r, FileGlob{Dir: "board/tasks", Name: "*.json"})); err == nil {
+		t.Error("the rebase must stop on the file both sides changed")
+	}
+}
+
+// The rule's file is one process's, in the temporary directory, and is gone
+// when the rule is closed or was refused.
+func TestNoLineMergeLeavesNoFileBehind(t *testing.T) {
+	git := gittest.GitOrSkip(t)
+	ctx := context.Background()
+	tmp := t.TempDir()
+	dir := twoSided(t, git, "board/tasks/t-1.json")
+	r, err := Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	left := func() []string {
+		t.Helper()
+		entries, err := os.ReadDir(tmp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		names := make([]string, len(entries))
+		for i, e := range entries {
+			names[i] = e.Name()
+		}
+		return names
+	}
+	t.Setenv("TMPDIR", tmp)
+	glob := FileGlob{Dir: "board/tasks", Name: "*.json"}
+	rule, err := r.NoLineMerge(ctx, "main", glob)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := left(); len(got) != 1 || filepath.Join(tmp, got[0]) != rule.file {
+		t.Fatalf("the temporary directory holds %v, want the rule's file %s alone", got, rule.file)
+	}
+	rule.Close()
+	if got := left(); len(got) != 0 {
+		t.Errorf("after Close the temporary directory holds %v", got)
+	}
+
+	writeFile(t, dir, ".git/info/attributes", "*.json merge=union\n")
+	if rule, err := r.NoLineMerge(ctx, "main", glob); err == nil {
+		rule.Close()
+		t.Fatal("NoLineMerge must refuse under an info/attributes that outranks it")
+	}
+	if got := left(); len(got) != 0 {
+		t.Errorf("after a refusal the temporary directory holds %v", got)
+	}
+
+	// No rule to make is no file, and nil is a rule to every step.
+	none, err := r.NoLineMerge(ctx, "main")
+	if none != nil || err != nil {
+		t.Errorf("NoLineMerge of no file = %v, %v; want no rule", none, err)
+	}
+	none.Close()
+	if got := none.config(); got != nil {
+		t.Errorf("the config of no rule = %v", got)
 	}
 }

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -308,4 +309,161 @@ func TestSyncStopsOnACloseThatMeetsARepeatRuleInAnyCommit(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The rule that has a sync's rebase stop on every shard is that rebase's own
+// (app's keepGitOffShards). The three tests below are of what it must not
+// reach: a git the operator runs in the same clone, and the operator's own git
+// attributes.
+
+// gitStops runs a git command in dir that has to fail, and returns what it
+// printed.
+func gitStops(t *testing.T, git, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command(git, args...) //nolint:gosec // the test's own git
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatalf("git %v went through, want it stopped:\n%s", args, out)
+	}
+	return string(out)
+}
+
+// commitNotes writes notes.txt at the top of dir and commits it by hand.
+func commitNotes(t *testing.T, git, dir, text string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gittest.RunGit(t, git, dir, "add", "notes.txt")
+	gittest.RunGit(t, git, dir, "commit", "-qm", "notes", "--", "notes.txt")
+}
+
+// A clone that has synced holds nothing of the rule: a rebase the operator
+// runs there merges a shard by line where the two sides' lines do not touch, as
+// git always has. A rule kept in the clone stopped that rebase on a shard that
+// held upstream's text whole, with nothing to show for what this checkout had
+// written (t-z812's review).
+func TestTheOperatorsOwnRebaseMergesAsGitDoesAfterASync(t *testing.T) {
+	c := newCloseBoards(t)
+	c.on(c.a)
+	id := addTask(t, "one", "-l", "f,m,s")
+	shard := closedShard(id)
+	c.level()
+	// A sync of b's that merges the shard under its rule.
+	c.on(c.a)
+	mustRun(t, "set", id, "--value", "3")
+	mustRun(t, "sync")
+	c.on(c.b)
+	mustRun(t, "set", id, "--effort", "2")
+	mustRun(t, "sync")
+	if value, effort := fieldOf(t, c.b, shard, "value"), fieldOf(t, c.b, shard, "effort"); value != "3" || effort != "2" {
+		t.Fatalf("b after its sync: value %s, effort %s; want the two sides merged field by field", value, effort)
+	}
+	if _, err := os.Stat(filepath.Join(c.b, ".git", "info", "attributes")); !os.IsNotExist(err) {
+		t.Errorf("b's .git/info/attributes after a sync: %v, want no such file", err)
+	}
+
+	c.on(c.a)
+	mustRun(t, "sync")
+	mustRun(t, "set", id, "--add-label=a")
+	mustRun(t, "sync")
+	c.sameInstant(c.b)
+	mustRun(t, "set", id, "--add-label=z")
+	gittest.RunGit(t, c.git, c.b, "commit", "-qam", "by hand")
+	gittest.RunGit(t, c.git, c.b, "pull", "-q", "--rebase")
+	if got, want := fieldOf(t, c.b, shard, "labels"), `["a","f","m","s","z"]`; got != want {
+		t.Errorf("labels on b after its own `git pull --rebase` = %s, want git's merge of the two sides' lines, %s", got, want)
+	}
+}
+
+// A sync that stops on a file no furrow command settles sends the operator to
+// `git pull --rebase`. That rebase is git's own: where it comes to the shard
+// both sides wrote, it leaves git's markers in it, with both sides' lines. A
+// `git add -A` there commits a shard no command reads, which every command
+// says. Under a rule kept in the clone the shard held upstream's text alone,
+// the same `git add -A` dropped what this checkout had written, and nothing
+// said so (t-z812's review).
+func TestTheRebaseASyncSendsTheOperatorToLeavesGitsMarkers(t *testing.T) {
+	c := newCloseBoards(t)
+	c.on(c.a)
+	id := addTask(t, "one")
+	shard := closedShard(id)
+	commitNotes(t, c.git, c.a, "base\n")
+	c.level()
+
+	c.on(c.a)
+	commitNotes(t, c.git, c.a, "a's\n")
+	mustRun(t, "set", id, "--value", "2")
+	mustRun(t, "sync")
+	c.on(c.b)
+	commitNotes(t, c.git, c.b, "b's\n")
+	mustRun(t, "set", id, "--effort", "3")
+	fe, stdout := runErr(t, "sync")
+	if fe == nil || fe.Kind != core.KindSyncConflict {
+		t.Fatalf("sync = %+v, want sync-conflict\n%s", fe, stdout)
+	}
+	top := strings.TrimSpace(gittest.RunGit(t, c.git, c.b, "rev-parse", "--show-toplevel"))
+	wantIn(t, fe.Msg, "No furrow command settles notes.txt: `git -C "+core.ShellQuote(top)+" pull --rebase` stops on it")
+
+	gitStops(t, c.git, c.b, "pull", "--rebase")
+	if err := os.WriteFile(filepath.Join(c.b, "notes.txt"), []byte("a's and b's\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gittest.RunGit(t, c.git, c.b, "add", "notes.txt")
+	gitStops(t, c.git, c.b, "-c", "core.editor=true", "rebase", "--continue")
+	stopped, err := os.ReadFile(filepath.Join(c.b, shard))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"<<<<<<<", `"value": 2`, `"effort": 3`, ">>>>>>>"} {
+		if !strings.Contains(string(stopped), want) {
+			t.Errorf("the shard git's rebase stopped on must carry %q:\n%s", want, stopped)
+		}
+	}
+
+	gittest.RunGit(t, c.git, c.b, "add", "-A")
+	gittest.RunGit(t, c.git, c.b, "-c", "core.editor=true", "rebase", "--continue")
+	if fe, stdout := runErr(t, "ls"); fe == nil || !strings.Contains(fe.Msg, "not valid JSON") {
+		t.Errorf("ls over the shard committed with git's markers = %+v, want it refused as not valid JSON\n%s", fe, stdout)
+	}
+}
+
+// git takes the rule as its core.attributesFile, in place of the operator's
+// own file of that name. That file's rules hold in a sync's rebase all the
+// same: one that merges a file of the operator's is why this sync goes
+// through.
+func TestSyncRebasesUnderTheOperatorsOwnGitAttributes(t *testing.T) {
+	c := newCloseBoards(t)
+	c.on(c.a)
+	id := addTask(t, "one")
+	shard := closedShard(id)
+	commitNotes(t, c.git, c.a, "base\n")
+	c.level()
+	own := filepath.Join(t.TempDir(), "attributes")
+	if err := os.WriteFile(own, []byte("notes.txt merge=union\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gittest.RunGit(t, c.git, c.b, "config", "core.attributesFile", own)
+
+	c.on(c.a)
+	commitNotes(t, c.git, c.a, "base\na's\n")
+	mustRun(t, "set", id, "--value", "2")
+	mustRun(t, "sync")
+	c.on(c.b)
+	commitNotes(t, c.git, c.b, "base\nb's\n")
+	mustRun(t, "set", id, "--effort", "3")
+	mustRun(t, "sync")
+
+	notes, err := os.ReadFile(filepath.Join(c.b, "notes.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Fields(string(notes)); !slices.Contains(got, "a's") || !slices.Contains(got, "b's") {
+		t.Errorf("notes.txt on b = %q, want both sides' lines, which the operator's `merge=union` keeps", notes)
+	}
+	if value, effort := fieldOf(t, c.b, shard, "value"), fieldOf(t, c.b, shard, "effort"); value != "2" || effort != "3" {
+		t.Errorf("b after its sync: value %s, effort %s; want the two sides merged field by field", value, effort)
+	}
+	c.levelAndClean()
 }

@@ -801,7 +801,8 @@ func (r *Repo) Fetch(ctx context.Context, remote string, limit time.Duration) er
 // by name or by commit is the same rebase to git: neither takes the fork point
 // from the reflog, which only a rebase with no upstream argument does.
 // --autostash keeps dirty files OUTSIDE the board (already excluded from the
-// sync commit) from stopping the rebase.
+// sync commit) from stopping the rebase. rule, where there is one, is what the
+// rebase runs under (NoLineMerge), the re-apply of the autostash included.
 //
 // Two failure shapes matter to the caller. A rebase CONFLICT leaves the rebase
 // in progress; RebaseUpstream returns an internal error and app.Sync detects
@@ -835,8 +836,9 @@ func (r *Repo) Fetch(ctx context.Context, remote string, limit time.Duration) er
 // archive/ that no read shows (t-pmz8). Without rename detection the two
 // sides meet as delete-vs-modify on tasks/<id>.json, which the resolver
 // reports as the conflict it is.
-func (r *Repo) RebaseUpstream(ctx context.Context, upstream string) error {
-	if _, stderr, err := runGit(ctx, r.git, r.top, "rebase", "--autostash", "--strategy-option=no-renames", "-q", upstream); err != nil {
+func (r *Repo) RebaseUpstream(ctx context.Context, upstream string, rule *NoLineMerge) error {
+	args := append(rule.config(), "rebase", "--autostash", "--strategy-option=no-renames", "-q", upstream)
+	if _, stderr, err := runGit(ctx, r.git, r.top, args...); err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) && isRebaseRefusedToStart(exit.ExitCode(), stderr) {
 			return fmt.Errorf("%w: %s", ErrRebaseAlreadyInProgress, whyFailed(stderr, err))
