@@ -72,18 +72,32 @@ func ownerOf(spec, path string) string {
 // ownedBy says whether a board file belongs to id: its shard, its body, or a
 // file attached to it (bodies/assets/<id>-…), in the board or its archive/.
 func ownedBy(spec, path, id string) bool {
-	if ownerOf(spec, path) == id {
-		return true
+	return ownerOf(spec, path) == id || strings.HasPrefix(attachedName(spec, path), id+"-")
+}
+
+// mayOwn lists the ids a board file may belong to (ownedBy). The name of an
+// attached file does not say where its id ends ("t-k3m9p-before-after.png"), so
+// every reading of it is there. At most one of them is an id the board has: no
+// id is another's "<id>-" prefix (assetOwnerIn).
+func mayOwn(spec, path string) []string {
+	if id := ownerOf(spec, path); id != "" {
+		return []string{id}
 	}
-	rel, ok := underSpec(spec, path)
-	return ok && strings.HasPrefix(strings.TrimPrefix(rel, "archive/"), "bodies/assets/"+id+"-")
+	var ids []string
+	name := attachedName(spec, path)
+	for i, r := range name {
+		if r == '-' && i > 0 {
+			ids = append(ids, name[:i])
+		}
+	}
+	return ids
 }
 
 // wayOut words the steps for the conflicts that are no dispute over a shard's
 // fields (those have their own sentences): a file one side deleted and the
-// other changed, config.toml, and whatever is left. Each backticked command
-// runs as it stands, with the real toplevel, paths and ids. "" when cs holds
-// no such conflict.
+// other changed, an attached file both changed, config.toml, and whatever is
+// left. Each backticked command runs as it stands, with the real toplevel,
+// paths and ids. "" when cs holds no such conflict.
 //
 // For a deleted file the step puts this checkout where UPSTREAM is — remove
 // what it removed, archive what it archived, bring back what it still has —
@@ -99,7 +113,7 @@ func ownedBy(spec, path, id string) bool {
 func (s *syncRun) wayOut(cs []shardConflict) string {
 	top := core.ShellQuote(s.r.Toplevel())
 	config := specJoin(s.spec, "config.toml")
-	var gone, other []string
+	var gone, attached, other []string
 	hasConfig := false
 	ids := map[string]bool{}
 	for _, c := range cs {
@@ -107,11 +121,13 @@ func (s *syncRun) wayOut(cs []shardConflict) string {
 		case len(c.Fields) > 0:
 		case c.Gone != goneNeither:
 			gone = append(gone, c.Path)
-			if id := ownerOf(s.spec, c.Path); id != "" {
+			for _, id := range mayOwn(s.spec, c.Path) {
 				ids[id] = true
 			}
 		case c.Path == config:
 			hasConfig = true
+		case attachedName(s.spec, c.Path) != "":
+			attached = append(attached, c.Path)
 		default:
 			other = append(other, c.Path)
 		}
@@ -206,9 +222,16 @@ func (s *syncRun) wayOut(cs []shardConflict) string {
 		steps = append(steps, fmt.Sprintf("This checkout removed %s, which upstream wrote to, and no furrow command brings a removed one back: "+
 			"take upstream's with `git -C %s restore --source=@{u} --worktree -- %s`.", strings.Join(restore, ", "), top, shellWords(files)))
 	}
+	if len(attached) > 0 {
+		// No furrow command writes over an attached file, so both sides did it by
+		// hand, and upstream's is taken whole, as config.toml is below.
+		sort.Strings(attached)
+		steps = append(steps, fmt.Sprintf("Both sides changed %s: copy yours elsewhere if %s still wanted, then take upstream's "+
+			"with `git -C %s checkout @{u} -- %s`.", strings.Join(attached, ", "), itIsOrTheyAre(len(attached)), top, shellWords(attached)))
+	}
 	if len(steps) > 0 {
 		again := "Then re-run furrow sync."
-		if len(archive)+len(unarchive)+len(restore) > 0 {
+		if len(archive)+len(unarchive)+len(restore)+len(attached) > 0 {
 			again = "Then re-run furrow sync: it goes on from where upstream is, and what this checkout meant to do can be done again after it."
 		}
 		steps = append(steps, again)
@@ -223,11 +246,30 @@ func (s *syncRun) wayOut(cs []shardConflict) string {
 			config, top, core.ShellQuote(config), top, core.ShellQuote(config)))
 	}
 	if len(other) > 0 {
+		// git begins no rebase over an uncommitted change, and a sync leaves some
+		// where they are: an edited body (partitionSync), a file that is not the
+		// board's. The autostash carries those across the rebase, as it does in
+		// sync's own. It cannot carry the board's files (dirtyMeetsUpstream), which
+		// a pull-only sync leaves uncommitted too, so a plain one goes first there.
 		sort.Strings(other)
-		steps = append(steps, fmt.Sprintf("No furrow command settles %s: `git -C %s pull --rebase` stops on %s, to be resolved there; "+
-			"with that rebase finished, re-run furrow sync.", strings.Join(other, ", "), top, itOrThem(len(other))))
+		if s.pullOnly {
+			it := itOrThem(len(other))
+			steps = append(steps, fmt.Sprintf("No furrow command settles %s: run `furrow sync` without --pull-only, which commits this checkout's "+
+				"board files, stops on %s again before it publishes anything, and names the git command to resolve %s with.",
+				strings.Join(other, ", "), it, it))
+		} else {
+			steps = append(steps, fmt.Sprintf("No furrow command settles %s: `git -C %s pull --rebase --autostash` stops on %s, to be resolved there; "+
+				"with that rebase finished, re-run furrow sync.", strings.Join(other, ", "), top, itOrThem(len(other))))
+		}
 	}
 	return strings.Join(steps, " ")
+}
+
+func itIsOrTheyAre(n int) string {
+	if n == 1 {
+		return "it is"
+	}
+	return "they are"
 }
 
 // shellWords joins paths as words of one printed command (core.ShellQuote): a

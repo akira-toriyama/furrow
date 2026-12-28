@@ -378,10 +378,10 @@ func TestTheOperatorsOwnRebaseMergesAsGitDoesAfterASync(t *testing.T) {
 }
 
 // A sync that stops on a file no furrow command settles sends the operator to
-// `git pull --rebase`. That rebase is git's own: where it comes to the shard
-// both sides wrote, it leaves git's markers in it, with both sides' lines. A
-// `git add -A` there commits a shard no command reads, which every command
-// says. Under a rule kept in the clone the shard held upstream's text alone,
+// `git pull --rebase --autostash`. That rebase is git's own: where it comes to
+// the shard both sides wrote, it leaves git's markers in it, with both sides'
+// lines. A `git add -A` there commits a shard no command reads, which every
+// command says. Under a rule kept in the clone the shard held upstream's text alone,
 // the same `git add -A` dropped what this checkout had written, and nothing
 // said so (t-z812's review).
 func TestTheRebaseASyncSendsTheOperatorToLeavesGitsMarkers(t *testing.T) {
@@ -404,9 +404,9 @@ func TestTheRebaseASyncSendsTheOperatorToLeavesGitsMarkers(t *testing.T) {
 		t.Fatalf("sync = %+v, want sync-conflict\n%s", fe, stdout)
 	}
 	top := strings.TrimSpace(gittest.RunGit(t, c.git, c.b, "rev-parse", "--show-toplevel"))
-	wantIn(t, fe.Msg, "No furrow command settles notes.txt: `git -C "+core.ShellQuote(top)+" pull --rebase` stops on it")
+	wantIn(t, fe.Msg, "No furrow command settles notes.txt: `git -C "+core.ShellQuote(top)+" pull --rebase --autostash` stops on it")
 
-	gitStops(t, c.git, c.b, "pull", "--rebase")
+	gitStops(t, c.git, c.b, "pull", "--rebase", "--autostash")
 	if err := os.WriteFile(filepath.Join(c.b, "notes.txt"), []byte("a's and b's\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

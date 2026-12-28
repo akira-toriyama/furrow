@@ -30,8 +30,9 @@ const heldTrailer = "Furrow-held: "
 // dirtyMeetsUpstream lists the uncommitted files under the board that meet a
 // change of upstream's since the two sides parted. machine is the ones furrow
 // writes (machineSyncPath): the tracked ones upstream changed too, and the
-// archive's ones nothing tracks yet where upstream has a file. So is the body
-// that went with its shard, by an rm or an archive. removed is every other
+// archive's ones nothing tracks yet where upstream has a file. So is a body
+// this checkout has no more, where its shard went with it, by an rm or an
+// archive, or where upstream has it no more either. removed is every other
 // tracked one that upstream deleted while this checkout still has it. Both
 // sorted.
 //
@@ -43,6 +44,12 @@ const heldTrailer = "Furrow-held: "
 // That is the archive of a task both clones archived: a plain sync commits its
 // files first, and a --pull-only sync stopped with git-failed and steps that
 // were not needed (hold).
+//
+// A body gone on both sides has nothing to re-apply, and the autostash did
+// apply it, to another file: upstream's copy under archive/, or the body of a
+// task upstream has added since under the same title. git took the one for the
+// other renamed, and the stop's first step, a `git rm` of that file, dropped
+// it on every clone (t-x3tx).
 //
 // An untracked file outside the archive is left to git, which refuses as it
 // did. A file both clones attached under one name is one: the rebase keeps
@@ -75,9 +82,10 @@ func (s *syncRun) dirtyMeetsUpstream() (machine, removed []string, err error) {
 	if base == "" {
 		return nil, nil, nil
 	}
-	droppedBody := func(path string) bool {
-		id := ownerOf(s.spec, path)
-		return gone[path] && id != "" && (gone[specJoin(s.spec, core.TaskPath(id))] || gone[specJoin(s.spec, core.EpicPath(id))])
+	droppedBody := func(up gitrepo.FileChange) bool {
+		id := ownerOf(s.spec, up.Path)
+		return gone[up.Path] && id != "" && (up.Status == 'D' ||
+			gone[specJoin(s.spec, core.TaskPath(id))] || gone[specJoin(s.spec, core.EpicPath(id))])
 	}
 	for _, up := range s.r.ChangedFiles(s.ctx, base, s.upstream, s.spec) {
 		switch {
@@ -86,7 +94,7 @@ func (s *syncRun) dirtyMeetsUpstream() (machine, removed []string, err error) {
 				machine = append(machine, up.Path)
 			}
 		case !dirty[up.Path]:
-		case machineSyncPath(s.spec, up.Path) || up.Status != 'D' && droppedBody(up.Path):
+		case machineSyncPath(s.spec, up.Path) || droppedBody(up):
 			machine = append(machine, up.Path)
 		case up.Status == 'D' && !gone[up.Path]:
 			removed = append(removed, up.Path)
@@ -206,11 +214,10 @@ func itOrThem(n int) string {
 // would have committed anyway, under a plain sync's message. That is why only
 // machine-written files are held. A body is not: left behind, a commit of one
 // would publish prose its author has not finished. A body in the archive is
-// machine-written: `furrow archive` alone moves one there. And the removal of
-// one that went with its shard is no prose (partitionSync): left to the
-// autostash where upstream had written to that body alone, it stopped as a
-// stranded stash whose first step, a `git rm` of the body, dropped upstream's
-// text.
+// machine-written: `furrow archive` alone moves one there. And a removed body
+// is no prose (partitionSync): left to the autostash where upstream had written
+// to that body alone, the removal stopped as a stranded stash whose first step,
+// a `git rm` of the body, dropped upstream's text.
 func (s *syncRun) hold(machine []string) (mark string, err error) {
 	if !s.pullOnly || len(machine) == 0 {
 		return "", nil

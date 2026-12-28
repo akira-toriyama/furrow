@@ -25,12 +25,21 @@ import (
 // bodies/assets/ of the board or of its archive/) that both sides added:
 // there is no common ancestor, and each side has a file of its own.
 func bothAddedAsset(spec, p string, st gitrepo.Stages) bool {
+	return st.Base == "" && st.Ours != "" && st.Theirs != "" && attachedName(spec, p) != ""
+}
+
+// attachedName is the name of the attached file at a path, in the board or its
+// archive/, "" for any other path.
+func attachedName(spec, p string) string {
 	rel, ok := underSpec(spec, p)
-	if !ok || st.Base != "" || st.Ours == "" || st.Theirs == "" {
-		return false
+	if !ok {
+		return ""
 	}
 	name, ok := strings.CutPrefix(strings.TrimPrefix(rel, "archive/"), "bodies/assets/")
-	return ok && name != "" && !strings.Contains(name, "/")
+	if !ok || strings.Contains(name, "/") {
+		return ""
+	}
+	return name
 }
 
 // keptTwice is one attached file the resolver kept under a second name: Path,
