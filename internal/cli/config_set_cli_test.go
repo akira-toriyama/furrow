@@ -246,7 +246,7 @@ func TestConfigSetRefusesAnUnknownLintCode(t *testing.T) {
 	}
 	mustRun(t, "config", "set", "lint.severity.due-overdue", "error")
 	mustRun(t, "config", "set", "lint.ignore_codes", "reconcile-gap,epic-no-active")
-	mustRun(t, "config", "set", "lint.ignore_codes", "") // and back to none
+	leaveKeyEmpty(t, "lint.ignore_codes") // and back to none
 	if ps, _ := lintProblems(t); len(ps) != 0 {
 		t.Errorf("lint after legal sets: %+v", ps)
 	}

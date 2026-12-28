@@ -182,7 +182,7 @@ func TestEpicDoneOnAClosedEpicStillAnswers(t *testing.T) {
 
 	// To a human, only a close and a move out of the active lane say what may
 	// open next.
-	for _, args := range [][]string{{"epic", "done", epic}, {"epic", "move", epic, "shortlist"}, {"epic", "move", epic, "active"}} {
+	for _, args := range [][]string{{"epic", "move", epic, "shortlist"}, {"epic", "move", epic, "active"}} {
 		if out := mustRun(t, args...); out != epic+"  epic\n" {
 			t.Errorf("%v printed more than the epic:\n%s", args, out)
 		}

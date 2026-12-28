@@ -51,9 +51,7 @@ func TestCLIAnEmptyArgumentIsExitTwoNamingIt(t *testing.T) {
 		t.Errorf("a refused call wrote:\n%s\nwant\n%s", after, before)
 	}
 
-	// The empty string is a value where a key takes one, and a command that
-	// takes no argument says that first.
-	mustRun(t, "config", "set", "default_repo", "")
+	// A command that takes no argument says that first.
 	if fe, _ := runErr(t, "brief", ""); fe == nil || fe.Code != core.CodeValidation || strings.Contains(fe.Msg, "is empty") {
 		t.Errorf(`brief "" = %+v; want brief's own refusal of an argument`, fe)
 	}

@@ -13,8 +13,9 @@ const rmLongTail = "Only the board repo's git history brings a deleted record ba
 	"something still points at it, the preview and the delete are both exit 2 (kind\n" +
 	"`referenced`, every reference in details.references). --force severs them: a\n" +
 	"[[link]] becomes the bare id, any other reference is dropped, and `updated`\n" +
-	"stays. A reference from archive/ counts too (`in_archive: true`). An attached\n" +
-	"file that another body still shows is kept, and the output says so."
+	"stays. A dep, member or follower in archive/ counts too (`in_archive: true`), a\n" +
+	"[[link]] there does not. An attached file that another body still shows is kept,\n" +
+	"and the output says so."
 
 func newRmCmd() *cobra.Command {
 	var force, yes bool
@@ -52,7 +53,7 @@ func newRmCmd() *cobra.Command {
 			}
 			printSeriesEnd(a, rep.Tasks, rep.DryRun)
 			printReferences(rep.References, rep.DryRun)
-			printAssetTransfer(rep.Assets, rep.DryRun, "deleted", "the store")
+			printAssetTransfer(rep.Assets, rep.DryRun, "deleted", "the board's files")
 			if rep.DryRun {
 				fmt.Fprintln(out, "re-run with --yes to apply")
 			}
@@ -93,7 +94,7 @@ func newEpicRmCmd() *cobra.Command {
 			}
 			fmt.Fprintf(out, "%s epic\n  %s  %s\n", rmVerb(rep.DryRun), rep.Epic.ID, rep.Epic.Title)
 			printReferences(rep.References, rep.DryRun)
-			printAssetTransfer(rep.Assets, rep.DryRun, "deleted", "the store")
+			printAssetTransfer(rep.Assets, rep.DryRun, "deleted", "the board's files")
 			if rep.DryRun {
 				fmt.Fprintln(out, "re-run with --yes to apply")
 			}

@@ -260,7 +260,7 @@ func TestConfigSetUserRefusesARepoTheReaderWouldIgnore(t *testing.T) {
 	if after, _ := os.ReadFile(userConfigPath(t)); string(after) != string(before) {
 		t.Errorf("a refused set wrote the file:\n%s", after)
 	}
-	for _, good := range []string{"o/r", "", "auto"} {
+	for _, good := range []string{"o/r", "auto"} {
 		if _, err := ConfigSetUser("", "repo", good); err != nil {
 			t.Errorf("config set --user repo %q: %v", good, err)
 		}

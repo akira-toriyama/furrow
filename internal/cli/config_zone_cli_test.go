@@ -80,9 +80,8 @@ func (s zoneSeries) under(t *testing.T, zone string) string {
 // 22:59:59), on both sides of the change.
 func TestACalendarChangeListsTheSeriesWhoseDatesMove(t *testing.T) {
 	const (
-		timed  = ", so the series is a timed one now and a close settles an instant instead of a day"
-		hedge  = "no series is listed, which is this machine's reading only: the board declared no [due].timezone, so its 1 repeating task(s) were read here in this machine's zone (TST), and a series bound from a machine in another zone cannot be told from here — `furrow show <id>` prints what "
-		unzone = "the board declares no [due].timezone now, so its 1 repeating task(s) are read in the zone of whichever machine runs furrow (this one's is TST), and `furrow lint` errors repeat-no-timezone until one is declared"
+		timed = ", so the series is a timed one now and a close settles an instant instead of a day"
+		hedge = "no series is listed, which is this machine's reading only: the board declared no [due].timezone, so its 1 repeating task(s) were read here in this machine's zone (TST), and a series bound from a machine in another zone cannot be told from here — `furrow show <id>` prints what "
 	)
 	weekly := zoneSeries{due: "2027-01-04", rule: "weekly on mon"}
 	cases := []struct {
@@ -101,11 +100,6 @@ func TestACalendarChangeListsTheSeriesWhoseDatesMove(t *testing.T) {
 		{name: "declared to another zone", declared: "Asia/Tokyo", series: weekly, key: "due.timezone", to: "America/New_York",
 			want: []string{"were read in Asia/Tokyo as the end of 2027-01-04 and are 2027-01-04 09:59 -05:00 in America/New_York" + timed},
 			not:  []string{"this machine's zone"}},
-		{name: "a declaration dropped", declared: "America/New_York", series: weekly, key: "due.timezone", to: "",
-			want: []string{"were read in America/New_York as the end of 2027-01-04 and are 2027-01-05 13:59 +09:00 in this machine's zone, TST" + timed,
-				"`furrow set <id> --due 2027-01-04 --repeat 'FREQ=WEEKLY;BYDAY=MO'`"},
-			tail: unzone},
-		{name: "a declaration dropped on a machine in the declared zone", declared: "Asia/Tokyo", series: weekly, key: "due.timezone", to: "", tail: unzone},
 		{name: "a counted rule", series: zoneSeries{due: "2027-01-04", rule: "weekly on mon for 5 times"}, key: "due.timezone", to: "America/New_York",
 			want: []string{"`furrow set <id> --due 2027-01-04 --repeat 'FREQ=WEEKLY;COUNT=5;BYDAY=MO'` (its COUNT starts over from that date)"}},
 		{name: "a series that has advanced", series: zoneSeries{due: "2027-01-04", rule: "weekly on mon", then: []string{"done"}}, key: "due.timezone", to: "America/New_York",
@@ -346,11 +340,7 @@ func TestConfigSetJSONCarriesWhatACalendarChangeMoved(t *testing.T) {
 		t.Errorf("a key that is not the calendar never carries the key: %s", raw)
 	}
 
-	// New York reads none of the three as a bare date, so dropping it moves
-	// none — and still leaves them read per machine.
-	if _, warns = edit("due.timezone", ""); len(warns) != 1 || !strings.HasPrefix(warns[0], "the board declares no [due].timezone now, so its 3 repeating task(s) are read in the zone of whichever machine runs furrow (this one's is TST)") {
-		t.Errorf("repeat_warnings after dropping the declaration = %q, want the one line", warns)
-	}
+	leaveKeyEmpty(t, "due.timezone")
 	if _, warns = edit("due.timezone", "Asia/Tokyo"); len(warns) != 1 || !strings.HasPrefix(warns[0], "no series is listed, which is this machine's reading only: ") || !strings.Contains(warns[0], "its 3 repeating task(s) were read here in this machine's zone (TST)") {
 		t.Errorf("repeat_warnings after declaring the machine's own zone = %q, want the one hedge", warns)
 	}

@@ -145,7 +145,7 @@ func TestConfigSetEpicLanes(t *testing.T) {
 	// narrow the order. And the standing lane, given up in two sets.
 	mustRun(t, "config", "set", "epic.lanes.order", "active,doing,shortlist,someday,standing,achieved,dropped")
 	mustRun(t, "config", "set", "epic.lanes.active", "doing")
-	mustRun(t, "config", "set", "epic.lanes.standing", "")
+	leaveKeyEmpty(t, "epic.lanes.standing")
 	mustRun(t, "config", "set", "epic.lanes.order", "doing,shortlist,someday,achieved,dropped")
 	want := boardEpicLanes{
 		Lanes:   []string{"doing", "shortlist", "someday", "achieved", "dropped"},

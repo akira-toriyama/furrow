@@ -112,8 +112,8 @@ func TestEpicSearchScopeAppliesAndDiscloses(t *testing.T) {
 	// apart, as `epic ls` does (t-yp8r).
 	mustRun(t, "epic", "add", "empty otter")
 	if _, se = mustSplit(t, "epic", "search", "otter"); se !=
-		"note: 1 epic(s) outside me/demo hidden — furrow epic search ... --all-repos\n"+
-			"note: 1 epic(s) with no repo hidden, none of their tasks naming one — furrow epic search ... --all-repos\n" {
+		"note: 1 epic(s) outside me/demo hidden — furrow epic search --all-repos otter\n"+
+			"note: 1 epic(s) with no repo hidden, none of their tasks naming one — furrow epic search --all-repos otter\n" {
 		t.Errorf("a repo-less hit must be counted apart, got:\n%s", se)
 	}
 

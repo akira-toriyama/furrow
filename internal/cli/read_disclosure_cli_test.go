@@ -416,13 +416,13 @@ func TestEpicSearch_CountsTaskHits(t *testing.T) {
 		stderr string
 	}{
 		{"scoped", []string{"epic", "search", "otter"},
-			"note: 1 epic(s) outside me/demo hidden — furrow epic search ... --all-repos\n" +
+			"note: 1 epic(s) outside me/demo hidden — furrow epic search --all-repos otter\n" +
 				"note: 4 task(s) also match — furrow search ... --all-repos\n"},
 		{"the cap note comes first", []string{"epic", "search", "otter", "--all-repos", "-n", "1"},
 			"note: showing 1 of 2 (-n)\n" +
 				"note: 4 task(s) also match — furrow search ... --all-repos\n"},
 		{"-l applies to the tasks", []string{"epic", "search", "otter", "-l", "river"},
-			"note: 1 epic(s) outside me/demo hidden — furrow epic search ... --all-repos\n" +
+			"note: 1 epic(s) outside me/demo hidden — furrow epic search -l river --all-repos otter\n" +
 				"note: 1 task(s) also match — furrow search ... --all-repos\n"},
 		{"-e drops the count", []string{"epic", "search", "otter", "-e", "crate"}, ""},
 		{"a term found nowhere", []string{"epic", "search", "zzqx"}, ""},
