@@ -67,7 +67,9 @@ func addSelectorFlags(cmd *cobra.Command, s *writeSelector) {
 // hintSelectorFlags answers the reads' -l and -r typed on a write. They are
 // unknown flags here, and the usage error alone leaves two guesses: the
 // caller meant to SELECT by the field (the reads' meaning) or to WRITE it
-// (`add`'s). The refusal names both spellings the command has.
+// (`add`'s). The refusal names both spellings the command has. A -r beside an id
+// selects nothing: it is the scope that an id does not need, as on `show`
+// (repoOnIDErr), or on `set` the repo to write.
 func hintSelectorFlags(cmd *cobra.Command) {
 	writes := cmd.Name() == "set"
 	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
@@ -85,6 +87,9 @@ func hintSelectorFlags(cmd *cobra.Command) {
 			}
 			return core.Validationf("", "%s — `%s` has no -l: select tasks by label with -q 'label:<label>'", msg, c.Name())
 		case named("r", "repo"):
+			if said := repoBesideIDs(c, msg); said != nil {
+				return said
+			}
 			if writes {
 				return core.Validationf("", "%s — `set` has no -r: attach a repo with --add-repo <repo> (detach: --rm-repo), or select another repo's tasks with --all-repos -q 'repo:<repo>'", msg)
 			}
@@ -92,6 +97,35 @@ func hintSelectorFlags(cmd *cobra.Command) {
 		}
 		return err
 	})
+}
+
+// repoBesideIDs answers the -r of a done, move or set that names its tasks by
+// id, with the line to type; a `set` may have meant to write the repo instead.
+// nil when the line names no id.
+func repoBesideIDs(c *cobra.Command, msg string) error {
+	_, query := lineWithout("query", "q", false)
+	rest := lineWithoutRepo(c)
+	args := len(typedArgs(c, rest))
+	if c.Name() == "move" {
+		args-- // the lane
+	}
+	if query != "" || args < 1 {
+		return nil
+	}
+	drop, attach := dropRepoFlag+": `"+furrowLine(rest)+"`", "attach a repo with --add-repo <repo> (detach: --rm-repo)"
+	said := core.Validationf("", "%s — `%s` has no -r: %s", msg, c.Name(), drop)
+	said.Candidates = []string{furrowLine(rest)}
+	if c.Name() != "set" {
+		return said
+	}
+	for i := range ownWords(c, rest) {
+		if w := rest[i]; strings.HasPrefix(w, "-") && w != "--json" && w != "--ndjson" {
+			said.Msg += ", or " + attach
+			return said
+		}
+	}
+	// Without the flag this one would edit nothing.
+	return core.Validationf("", "%s — `set` has no -r: %s; an id needs no repo scope", msg, attach)
 }
 
 // addYesFlag is the ONE registrar of --yes, and its one wording: every

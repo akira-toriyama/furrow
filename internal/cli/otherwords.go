@@ -39,6 +39,8 @@ var commandLines = map[string][]string{
 	"dep":         {"set <id> --add-dep <id>"},
 	"link":        {"set <id> --add-dep <id>"},
 	"config get":  {"board"}, // the values in force; one letter off is `config set`, a write
+	"epic open":   {"epic move <epic> active"},
+	"epic start":  {"epic move <epic> active"},
 	"epic rename": {"epic set <epic> --title <title>"},
 	"epic edit":   {"edit <epic>"},
 	"epic note":   {"note <epic> <text>"},
@@ -53,6 +55,8 @@ var flagWords = map[string][]string{
 	"description": {"body"},
 	"message":     {"body", "note"},
 	"m":           {"body", "note"},
+	"f":           {"force"},
+	"y":           {"yes"},
 }
 
 // flagLines is what to type, less `furrow `, for a flag another command has,

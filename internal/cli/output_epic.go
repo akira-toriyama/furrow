@@ -477,15 +477,31 @@ func emitEpicMutationResult(a *app.App, before, after *core.Epic, extra map[stri
 		emitObject(epicMutationEnvelope(before, after, extra))
 		return nil
 	}
-	fmt.Fprintf(out, "%s  %s\n", after.ID, after.Title)
+	printEpicWritten(before, after, false)
 	return nil
+}
+
+// printEpicWritten is the human line of a write by the epic subtree's own verbs:
+// a bare `<id>  <title>`, since the verb is already in the command. An epic that
+// the write left as it was says so, in the words of the task writes: two sessions
+// that open one epic both read the bare line otherwise. noted is that the epic's
+// body took a note all the same.
+func printEpicWritten(before, after *core.Epic, noted bool) {
+	verb := ""
+	switch {
+	case len(changedEpicFields(before, after)) > 0:
+	case noted:
+		verb = "noted "
+	default:
+		verb = "unchanged "
+	}
+	fmt.Fprintf(out, "%s%s  %s\n", verb, after.ID, after.Title)
 }
 
 // printEpicMutation is printMutation's epic twin: the same verb-prefixed human
 // line, so a command that takes EITHER entity's id (`furrow note`) reads
-// identically whichever one it addressed. The epic subtree's own verbs keep
-// emitEpicMutationResult's bare `<id>  <title>` line — there the verb is
-// already in the command.
+// identically whichever one it addressed. The epic subtree's own verbs have
+// printEpicWritten's line.
 func printEpicMutation(a *app.App, verb string, before, after *core.Epic, extra map[string]any) {
 	printNotes(a)
 	if jsonMode() {

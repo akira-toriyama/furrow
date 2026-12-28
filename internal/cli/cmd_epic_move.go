@@ -29,7 +29,8 @@ func newEpicMoveCmd() *cobra.Command {
 			"does not have is exit 2 (unknown-lane), with its lanes in candidates.\n\n" +
 			"The write is all-or-nothing. It is judged on the board as the whole command\n" +
 			"leaves it, so one epic can take the slot that another frees. An epic that is in\n" +
-			"<lane> already takes only the --note. Two moves are refused (exit 2):\n" +
+			"<lane> already takes only the --note, and its line reads `noted <id>`, or\n" +
+			"`unchanged <id>` without one. Two moves are refused (exit 2):\n" +
 			"- into the active lane, when it takes a repo past the limit. The kind is\n" +
 			"  epic-active-clash, and details has `held` {repo: [epic]} and `slot_tasks`\n" +
 			"  {repo: {epic: [task]}}. In a repo that is past it already, a swap is allowed.\n" +
@@ -62,7 +63,7 @@ func newEpicMoveCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			envs := epicMoveEnvelopes(a, res, false)
+			envs := epicMoveEnvelopes(a, res, false, o.Note != "")
 			switch {
 			case flagNDJSON:
 				for _, e := range envs {
@@ -133,7 +134,7 @@ func newEpicDoneCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if env := epicMoveEnvelopes(a, res, true); jsonMode() {
+			if env := epicMoveEnvelopes(a, res, true, o.Note != ""); jsonMode() {
 				emitObject(env[0])
 			}
 			return nil
@@ -169,8 +170,9 @@ func epicMoveOpts(cmd *cobra.Command, next, note string) (app.EpicMoveOpts, erro
 // A key is on an envelope when its event happened, and null then means
 // "computed, no answer". done is `epic done`, whose object always has the three
 // keys of a close: run again after a write failed half-way, it closes nothing
-// and still answers what the failed run could not.
-func epicMoveEnvelopes(a *app.App, res *app.EpicMoveResult, done bool) []any {
+// and still answers what the failed run could not. noted is that the command had
+// a --note, which every epic it named took.
+func epicMoveEnvelopes(a *app.App, res *app.EpicMoveResult, done, noted bool) []any {
 	printNotes(a)
 	lanes := a.EpicLanes()
 	// One read answers every suggestion below, for every epic moved. It is
@@ -208,7 +210,7 @@ func epicMoveEnvelopes(a *app.App, res *app.EpicMoveResult, done bool) []any {
 		if jsonMode() {
 			continue
 		}
-		fmt.Fprintf(out, "%s  %s\n", m.After.ID, m.After.Title)
+		printEpicWritten(m.Before, m.After, noted)
 		if o := res.Opened; o != nil {
 			tail := ""
 			if o.Before.IsActive(lanes) {
