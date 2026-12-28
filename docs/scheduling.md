@@ -34,7 +34,7 @@ not include Homebrew/nix profiles). Find it with `command -v furrow`.
 ## Recipe 1 — periodic archive (housekeeping)
 
 Fold done tasks closed more than 30 days ago into `.furrow/archive/` every day at
-03:00, so the hot board stays light. `--yes` is required (without it `archive`
+03:00, so the board stays light. `--yes` is required (without it `archive`
 only previews), and `--all-repos` keeps the sweep board-wide even where the board's
 `default_repo` would narrow it.
 

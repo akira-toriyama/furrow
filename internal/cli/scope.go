@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v11/internal/app"
@@ -232,7 +233,7 @@ func noteOutsideNextLanes(cmd *cobra.Command, a *app.App, lanes []app.LaneCount,
 // have listed without the rule — so the owner's checkout is never shown a
 // shorter next without being told (a read never narrows silently), and the
 // focus being quiet because its actionable members were handed on has a
-// stated reason. The remedy is the read that lists them where they belong.
+// stated reason.
 func hintWorkedElsewhere(cmd *cobra.Command, a *app.App, o app.QueryOpts) {
 	n, err := a.NextWorkedElsewhere(o)
 	if err != nil {
@@ -242,15 +243,16 @@ func hintWorkedElsewhere(cmd *cobra.Command, a *app.App, o app.QueryOpts) {
 }
 
 // noteWorkedElsewhere prints app.NextWorkedElsewhere's count, for next and brief.
+// The line it names is next's own, over the whole board, where the assignee rule
+// takes nothing out. `ls` would list the tasks of the epics next leaves out too,
+// and not those of a --lanes.
 func noteWorkedElsewhere(cmd *cobra.Command, o app.QueryOpts, n int) {
 	if n == 0 {
 		return
 	}
-	repo := o.Repo
-	if repo == "" {
-		repo = o.ScopeRepo
-	}
-	fmt.Fprintf(errOut, "note: %d actionable task(s) of %s left to another repo's next (their assignee repo) — %s -q 'is:actionable has:assignee-repo'\n", n, repo, sameFilters(cmd, "ls", lsFilters...))
+	repo := readRepo(o)
+	fmt.Fprintf(errOut, "note: %d actionable task(s) of %s left to another repo's next (their assignee repo) — %s --all-repos -q 'repo:%s has:assignee-repo -assignee-repo:%s'\n",
+		n, repo, sameFilters(cmd, "next", nextRowFilters...), repo, repo)
 }
 
 // focusHidden words app.FocusHidden. The two counts were one number worded "in
@@ -284,6 +286,13 @@ func noteHiddenByFocus(cmd *cobra.Command, h focusHidden) {
 // nextFilters is every flag of `next` that decides which tasks it lists. -n and
 // the output flags are left out: the line a note names lists what it counted.
 var nextFilters = []string{"epic", "label", "repo", allReposFlag, "all-epics", "lanes", "query"}
+
+// nextRowFilters is nextFilters without the repo scope, for a line that reads the
+// whole board, and lsRowFilters is ls's.
+var (
+	nextRowFilters = []string{"epic", "label", "all-epics", "lanes", "query"}
+	lsRowFilters   = []string{"archived", "all", "lane", "epic", "label", "query"}
+)
 
 // lsFilters is the ones of them that `ls` has too, with the same meaning.
 var lsFilters = []string{"epic", "label", "repo", allReposFlag, "query"}
@@ -334,18 +343,56 @@ func (h focusHidden) String() string {
 // the filter came from an explicit -r or from the board's auto scope. count
 // re-runs the same query with the repo filters swapped for drafts-only;
 // stdout stays pure data. remedy names the command-appropriate escape hatch
-// (lsDraftsRemedy, the read that lists the drafts, or --all-repos on a command
-// whose own flag lifts the scope), so the hint never advertises a flag the
-// command would reject.
+// (--all-repos on a command whose own flag lifts the scope), so the hint never
+// advertises a flag the command would reject.
 func hintHiddenDrafts(o app.QueryOpts, count func(app.QueryOpts) ([]core.Task, error), remedy string) {
-	if o.Repo == "" && o.ScopeRepo == "" {
+	if readRepo(o) == "" {
 		return // an unscoped read hides no draft
 	}
-	d := o
-	d.Repo, d.ScopeRepo, d.Drafts, d.Limit = "", "", true, 0
-	if hidden, err := count(d); err == nil && len(hidden) > 0 {
-		noteHiddenDrafts(len(hidden), remedy)
+	if hidden, err := count(draftsOnly(o)); err == nil {
+		noteHiddenDrafts(len(hidden), o, remedy)
 	}
+}
+
+// draftsOnly is o over the drafts of the whole board, uncapped.
+func draftsOnly(o app.QueryOpts) app.QueryOpts {
+	o.Repo, o.ScopeRepo, o.Drafts, o.Limit = "", "", true, 0
+	return o
+}
+
+// hintNextDrafts is hintHiddenDrafts for `next`, whose read already holds a draft
+// that was handed to its repo (an assignee repo and no repos).
+func hintNextDrafts(cmd *cobra.Command, a *app.App, o app.QueryOpts) {
+	if readRepo(o) == "" {
+		return
+	}
+	drafts, err := a.Next(draftsOnly(o))
+	if err != nil {
+		return
+	}
+	n := 0
+	for i := range drafts {
+		if !o.AssignedHere(&drafts[i]) {
+			n++
+		}
+	}
+	noteHiddenDrafts(n, o, draftsLine(cmd, o, sameFilters(cmd, "next", nextRowFilters...), n < len(drafts)))
+}
+
+// draftsLine is line, a read with its own filters, over the drafts of the whole
+// board: a draft has no repo, so the scope would hide it from is:draft alone.
+// handed says that one handed to the read's repo passes those filters. The read
+// lists that one itself and its note did not count it, so the line leaves it out.
+func draftsLine(cmd *cobra.Command, o app.QueryOpts, line string, handed bool) string {
+	const draft = "is:draft"
+	typed, _ := cmd.Flags().GetStringArray("query")
+	switch {
+	case handed:
+		line += " -q '" + draft + " -assignee-repo:" + readRepo(o) + "'"
+	case !slices.Contains(typed, draft):
+		line += " -q " + draft
+	}
+	return line + " --all-repos"
 }
 
 // hintHiddenByRepo is `ls -e`'s note on what the repo scope hides, for `next -e`.
@@ -354,45 +401,54 @@ func hintHiddenByRepo(cmd *cobra.Command, a *app.App, o app.QueryOpts) {
 	if err != nil {
 		return
 	}
-	noteHiddenByRepo(cmd, o, h)
+	noteHiddenByRepo(cmd, a, o, h)
 }
 
 // noteHiddenByRepo prints app.NextHiddenByRepo's counts, for next and brief. The
 // read it names is ls, which lists what it counted: next would leave out the ones
 // that are not actionable.
-func noteHiddenByRepo(cmd *cobra.Command, o app.QueryOpts, h app.RepoHidden) {
+func noteHiddenByRepo(cmd *cobra.Command, a *app.App, o app.QueryOpts, h app.RepoHidden) {
+	list, lanes := sameFilters(cmd, "ls", "epic", "label", "query"), strings.Join(o.Lanes, ",")
+	if lanes != "" {
+		list += " --lane " + core.ShellQuote(lanes)
+	}
 	if h.Drafts > 0 {
-		noteHiddenDrafts(h.Drafts, lsDraftsRemedy)
+		d := draftsOnly(o)
+		d.Lane, d.OpenOnly = lanes, true
+		all, err := a.List(d)
+		noteHiddenDrafts(h.Drafts, o, draftsLine(cmd, o, list, err == nil && len(all) > h.Drafts))
 	}
 	if h.Outside > 0 {
-		list := sameFilters(cmd, "ls", "epic", "label", "query")
-		if len(o.Lanes) > 0 {
-			list += " --lane " + core.ShellQuote(strings.Join(o.Lanes, ","))
-		}
 		noteOutsideRepo(h.Outside, "task(s)", o, list+" --all-repos")
 	}
 }
 
 // noteHiddenDrafts and noteOutsideRepo are the two notes on what a repo scope
 // hides: the drafts, and the tasks of other repos.
-func noteHiddenDrafts(n int, remedy string) {
-	fmt.Fprintf(errOut, "note: %d draft(s) hidden — %s%s\n", n, remedy, draftRepoRemedy)
+func noteHiddenDrafts(n int, o app.QueryOpts, remedy string) {
+	if n == 0 {
+		return
+	}
+	if !o.Archived { // `set` refuses an archived task
+		remedy += draftRepoRemedy
+	}
+	fmt.Fprintf(errOut, "note: %d draft(s) hidden — %s\n", n, remedy)
 }
 
 func noteOutsideRepo(n int, what string, o app.QueryOpts, remedy string) {
-	repo := o.Repo
-	if repo == "" {
-		repo = o.ScopeRepo
-	}
-	fmt.Fprintf(errOut, "note: %d %s outside %s hidden — %s\n", n, what, repo, remedy)
+	fmt.Fprintf(errOut, "note: %d %s outside %s hidden — %s\n", n, what, readRepo(o), remedy)
 }
 
-// lsDraftsRemedy is the read that lists the board's drafts, as the notes on
-// hidden drafts name it. A draft has no repo, so the repo scope hides it from
-// `-q is:draft` alone; --all-repos lifts the scope.
-const lsDraftsRemedy = "furrow ls -q is:draft --all-repos"
+// readRepo is the one repo a read covers: its -r, else the board's scope, else ""
+// for the whole board.
+func readRepo(o app.QueryOpts) string {
+	if o.Repo != "" {
+		return o.Repo
+	}
+	return o.ScopeRepo
+}
 
-// draftRepoRemedy ends every hidden-drafts note with the write that makes a
+// draftRepoRemedy ends a hidden-drafts note with the write that makes a
 // draft a scoped task. The read alone left the reader holding an id and no
 // way to bring it back into `ls` (t-368k: a draft made before the board got
 // its default_repo vanishes from the listing the moment the key is set).
@@ -411,12 +467,8 @@ const draftRepoRemedy = " (to give one a repo: furrow set <id> --add-repo <owner
 // -n does not skew them. A read that hid nothing reads nothing more, and a
 // failed count prints nothing: the notes are advisory, and the read already
 // succeeded.
-func hintLsHidden(o app.QueryOpts, list func(app.QueryOpts) ([]core.Task, error)) {
-	repo := o.Repo
-	if repo == "" {
-		repo = o.ScopeRepo
-	}
-	if repo == "" && !o.OpenOnly {
+func hintLsHidden(cmd *cobra.Command, o app.QueryOpts, list func(app.QueryOpts) ([]core.Task, error)) {
+	if readRepo(o) == "" && !o.OpenOnly {
 		return
 	}
 	w := o
@@ -439,9 +491,7 @@ func hintLsHidden(o app.QueryOpts, list func(app.QueryOpts) ([]core.Task, error)
 			closed++
 		}
 	}
-	if drafts > 0 {
-		noteHiddenDrafts(drafts, lsDraftsRemedy)
-	}
+	noteHiddenDrafts(drafts, o, draftsLine(cmd, o, sameFilters(cmd, "ls", lsRowFilters...), false))
 	if outside > 0 {
 		what := "task(s)"
 		if o.Archived {
@@ -513,10 +563,7 @@ func uncappedCount(shown, limit int, recount func() (int, error)) func() (int, e
 // drafts.
 // scoped is the read's uncapped hit count.
 func hintSearchOutsideScope(run *app.SearchRun, o app.QueryOpts, scoped func() (int, error)) {
-	repo := o.Repo
-	if repo == "" {
-		repo = o.ScopeRepo
-	}
+	repo := readRepo(o)
 	if repo == "" {
 		return
 	}
@@ -582,7 +629,7 @@ func (s *otherStores) wait() {
 func hintSearchOtherStores(s *otherStores) {
 	if n, err := s.tasks.get(); err == nil && n > 0 {
 		if s.archived {
-			fmt.Fprintf(errOut, "note: %d task(s) on the hot board also match — furrow search ... --all-repos without --archived\n", n)
+			fmt.Fprintf(errOut, "note: %d task(s) on the board also match — furrow search ... --all-repos without --archived\n", n)
 		} else {
 			fmt.Fprintf(errOut, "note: %d archived task(s) also match — furrow search ... --all-repos --archived\n", n)
 		}

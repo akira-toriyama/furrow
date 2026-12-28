@@ -147,13 +147,13 @@ func emitArchive(rep *app.ArchiveReport, dry, byID bool, days int, repos []strin
 	for _, t := range moved {
 		fmt.Fprintf(out, "  %s  %s\n", t.ID, t.Title)
 	}
-	printAssetTransfer(rep.Assets, dry, "moved to archive/", "the hot store")
+	printAssetTransfer(rep.Assets, dry, "moved to archive/", "the board's files")
 	hold := "held"
 	if dry {
 		hold = "would be held"
 	}
 	for _, h := range rep.Held {
-		fmt.Fprintf(out, "%s in the hot store: %s  %s — still a dep of %s\n", hold, h.ID, h.Title, strings.Join(h.HeldBy, ", "))
+		fmt.Fprintf(out, "%s on the board: %s  %s — still a dep of %s\n", hold, h.ID, h.Title, strings.Join(h.HeldBy, ", "))
 	}
 	if dry && len(moved) > 0 {
 		fmt.Fprintln(out, "re-run with --yes to apply")
