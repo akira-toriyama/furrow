@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -99,8 +100,83 @@ func TestTheDraftsNoteListsTheDraftsItCounts(t *testing.T) {
 			t.Errorf("%v: the write that gives a draft a repo belongs on every note but the archive's:\n%s", c.args, stderr)
 		}
 	}
-	if _, stderr := mustSplit(t, "search", "retired", "--archived"); !strings.Contains(stderr, "note: 1 draft(s) hidden — furrow search ... --all-repos includes them\n") {
+	if _, stderr := mustSplit(t, "search", "retired", "--archived"); !strings.Contains(stderr, "note: 1 draft(s) hidden — furrow search --archived -q is:draft --all-repos retired\n") {
 		t.Errorf("search --archived: stderr = %q", stderr)
+	}
+}
+
+// The notes of `ls` and the two searches on what a read left out named `furrow
+// search ... --all-repos`, and typed so it searched for three dots. The line has
+// the read's own term and filters, and lists as many more rows as the note counts.
+func TestANoteOnHiddenRowsNamesALineThatListsThem(t *testing.T) {
+	elsewhereBoard(t)
+	addTask(t, "an -otter's den", "-r", "me/other", "-e", addEpic(t, "an -otter's den, the plan"))
+	mustRun(t, "done", addTask(t, "otter closed", "-r", "me/demo", "-l", "river", "--unfiled"))
+
+	const (
+		drafts, outside, closed = "draft(s) hidden", "outside me/demo", "closed task(s)"
+		archived, board         = "archived task(s) also", "on the board also"
+		epics, tasks            = "epic(s) also", "task(s) also"
+	)
+	for _, c := range []struct {
+		args  []string
+		lines map[string]string // what a note counts: the line it names
+	}{
+		{[]string{"ls"}, map[string]string{
+			drafts: "ls -q is:draft --all-repos", outside: "ls --all-repos", closed: "ls --all"}},
+		{[]string{"ls", "-l", "river", "-q", "otter", "--tree"}, map[string]string{
+			outside: "ls -l river -q otter --all-repos", closed: "ls -l river -q otter --all"}},
+		{[]string{"ls", "--archived", "-n1"}, map[string]string{outside: "ls --archived --all-repos"}},
+		{[]string{"search", "otter"}, map[string]string{
+			drafts: "search -q is:draft --all-repos otter", outside: "search --all-repos otter",
+			archived: "search --archived --all-repos otter", epics: "epic search --all-repos otter"}},
+		{[]string{"search", "otter", "--archived"}, map[string]string{
+			outside: "search --archived --all-repos otter", board: "search --all-repos otter", epics: "epic search --all-repos otter"}},
+		{[]string{"search", "otter", "other", "-r", "me/demo", "--all-matches"}, map[string]string{
+			outside: "search --all-repos 'otter other'"}},
+		{[]string{"search", "--regex", "otter (other|barge|retired)", "-l", "river", "-n1"}, map[string]string{
+			outside:  "search -l river --regex --all-repos 'otter (other|barge|retired)'",
+			archived: "search -l river --regex --archived --all-repos 'otter (other|barge|retired)'",
+			epics:    "epic search -l river --regex --all-repos 'otter (other|barge|retired)'"}},
+		{[]string{"search", "otter", "--lane", "inbox,done", "-q", "-label:river"}, map[string]string{
+			drafts:   "search --lane inbox,done -q -label:river -q is:draft --all-repos otter",
+			outside:  "search --lane inbox,done -q -label:river --all-repos otter",
+			archived: "search --lane inbox,done -q -label:river --archived --all-repos otter"}},
+		{[]string{"search", "other", "-e", "otter barge"}, map[string]string{outside: "search -e 'otter barge' --all-repos other"}},
+		{[]string{"search", "--", "-otter's den"}, map[string]string{
+			outside: `search --all-repos -- '-otter'\''s den'`, epics: `epic search --all-repos -- '-otter'\''s den'`}},
+		{[]string{"epic", "search", "otter"}, map[string]string{
+			outside: "epic search --all-repos otter", tasks: "search --all-repos otter"}},
+		{[]string{"epic", "search", "--regex", "otter (other|barge)", "-l", "river"}, map[string]string{
+			outside: "epic search -l river --regex --all-repos 'otter (other|barge)'",
+			tasks:   "search -l river --regex --all-repos 'otter (other|barge)'"}},
+	} {
+		_, stderr := mustSplit(t, c.args...)
+		if n := strings.Count(stderr, " — furrow "); n != len(c.lines) {
+			t.Errorf("%v prints %d notes with a line, want %d:\n%s", c.args, n, len(c.lines), stderr)
+		}
+		for what, want := range c.lines {
+			if !strings.Contains(stderr, " — furrow "+want+"\n") && !strings.Contains(stderr, " — furrow "+want+draftRepoRemedy+"\n") {
+				t.Errorf("%v names no `furrow %s`:\n%s", c.args, want, stderr)
+				continue
+			}
+			line, n := noteLine(t, stderr, what)
+			got := rowTitles(t, line)
+			if what == outside || what == closed {
+				// The line lifts the scope or the open-only default of the read, so it
+				// lists the read's rows and the drafts beside the ones counted.
+				listed := rowTitles(t, slices.DeleteFunc(slices.Clone(c.args), func(a string) bool {
+					return a == "--tree" || a == "-n1" // the rows alone, all of them
+				}))
+				if draftsLine := c.lines[drafts]; what == outside && draftsLine != "" {
+					listed = append(listed, rowTitles(t, shellWords(draftsLine))...)
+				}
+				got = slices.DeleteFunc(got, func(title string) bool { return slices.Contains(listed, title) })
+			}
+			if len(got) != n {
+				t.Errorf("%v counts %d %s, and `furrow %s` adds %q", c.args, n, what, want, got)
+			}
+		}
 	}
 }
 

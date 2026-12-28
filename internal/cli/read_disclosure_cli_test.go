@@ -289,10 +289,10 @@ func elsewhereBoard(t *testing.T) {
 }
 
 // elsewhereScoped is the stderr of a scoped `search otter` on elsewhereBoard.
-const elsewhereScoped = "note: 1 draft(s) hidden — furrow search ... --all-repos includes them" + draftRepoRemedy + "\n" +
-	"note: 2 task(s) outside me/demo hidden — furrow search ... --all-repos\n" +
-	"note: 2 archived task(s) also match — furrow search ... --all-repos --archived\n" +
-	"note: 2 epic(s) also match — furrow epic search ... --all-repos\n"
+const elsewhereScoped = "note: 1 draft(s) hidden — furrow search -q is:draft --all-repos otter" + draftRepoRemedy + "\n" +
+	"note: 2 task(s) outside me/demo hidden — furrow search --all-repos otter\n" +
+	"note: 2 archived task(s) also match — furrow search --archived --all-repos otter\n" +
+	"note: 2 epic(s) also match — furrow epic search --all-repos otter\n"
 
 // A search counts on stderr the hits it left elsewhere (t-dn3g): the tasks the
 // repo scope hid (drafts keep their own note), the other task store, and the
@@ -301,9 +301,9 @@ const elsewhereScoped = "note: 1 draft(s) hidden — furrow search ... --all-rep
 func TestSearch_CountsHitsElsewhere(t *testing.T) {
 	elsewhereBoard(t)
 	const (
-		drafts   = "note: 1 draft(s) hidden — furrow search ... --all-repos includes them" + draftRepoRemedy + "\n"
-		archived = "note: 2 archived task(s) also match — furrow search ... --all-repos --archived\n"
-		epics    = "note: 2 epic(s) also match — furrow epic search ... --all-repos\n"
+		drafts   = "note: 1 draft(s) hidden — furrow search -q is:draft --all-repos otter" + draftRepoRemedy + "\n"
+		archived = "note: 2 archived task(s) also match — furrow search --archived --all-repos otter\n"
+		epics    = "note: 2 epic(s) also match — furrow epic search --all-repos otter\n"
 	)
 	cases := []struct {
 		name   string
@@ -315,18 +315,19 @@ func TestSearch_CountsHitsElsewhere(t *testing.T) {
 		{"the whole board", []string{"search", "otter", "--all-repos"},
 			[]string{"otter demo", "otter other one", "otter other two", "otter draft"}, archived + epics},
 		{"the archive, which notes the hot board", []string{"search", "otter", "--archived"}, []string{"otter retired from me/demo"},
-			"note: 1 archived task(s) outside me/demo hidden — furrow search ... --all-repos\n" +
-				"note: 4 task(s) on the board also match — furrow search ... --all-repos without --archived\n" +
-				"note: 2 epic(s) also match — furrow epic search ... --all-repos without --archived\n"},
+			"note: 1 archived task(s) outside me/demo hidden — furrow search --archived --all-repos otter\n" +
+				"note: 4 task(s) on the board also match — furrow search --all-repos otter\n" + epics},
 		{"the scope count is uncapped", []string{"search", "otter", "-r", "me/other", "-n", "1"}, []string{"otter other one"},
-			drafts + "note: 1 task(s) outside me/other hidden — furrow search ... --all-repos\n" + "note: showing 1 of 2 (-n)\n" + archived + epics},
+			drafts + "note: 1 task(s) outside me/other hidden — furrow search --all-repos otter\n" + "note: showing 1 of 2 (-n)\n" + archived + epics},
 		{"-l applies to every store", []string{"search", "otter", "-l", "river"}, nil,
-			"note: 1 task(s) outside me/demo hidden — furrow search ... --all-repos\n" +
-				"note: 1 archived task(s) also match — furrow search ... --all-repos --archived\n" +
-				"note: 1 epic(s) also match — furrow epic search ... --all-repos\n"},
-		{"--lane narrows the archive and drops the epics", []string{"search", "otter", "--lane", "done"}, nil, archived},
+			"note: 1 task(s) outside me/demo hidden — furrow search -l river --all-repos otter\n" +
+				"note: 1 archived task(s) also match — furrow search -l river --archived --all-repos otter\n" +
+				"note: 1 epic(s) also match — furrow epic search -l river --all-repos otter\n"},
+		{"--lane narrows the archive and drops the epics", []string{"search", "otter", "--lane", "done"}, nil,
+			"note: 2 archived task(s) also match — furrow search --lane done --archived --all-repos otter\n"},
 		{"-q narrows the archive and drops the epics", []string{"search", "otter", "-q", "is:open"}, []string{"otter demo"},
-			drafts + "note: 2 task(s) outside me/demo hidden — furrow search ... --all-repos\n"},
+			strings.Replace(drafts, "-q is:draft", "-q is:open -q is:draft", 1) +
+				"note: 2 task(s) outside me/demo hidden — furrow search -q is:open --all-repos otter\n"},
 		{"-e drops the epics", []string{"search", "otter", "-e", "crate"}, []string{"otter demo"}, ""},
 		{"a term found nowhere", []string{"search", "zzqx"}, nil, ""},
 	}
@@ -417,13 +418,13 @@ func TestEpicSearch_CountsTaskHits(t *testing.T) {
 	}{
 		{"scoped", []string{"epic", "search", "otter"},
 			"note: 1 epic(s) outside me/demo hidden — furrow epic search --all-repos otter\n" +
-				"note: 4 task(s) also match — furrow search ... --all-repos\n"},
+				"note: 4 task(s) also match — furrow search --all-repos otter\n"},
 		{"the cap note comes first", []string{"epic", "search", "otter", "--all-repos", "-n", "1"},
 			"note: showing 1 of 2 (-n)\n" +
-				"note: 4 task(s) also match — furrow search ... --all-repos\n"},
+				"note: 4 task(s) also match — furrow search --all-repos otter\n"},
 		{"-l applies to the tasks", []string{"epic", "search", "otter", "-l", "river"},
 			"note: 1 epic(s) outside me/demo hidden — furrow epic search -l river --all-repos otter\n" +
-				"note: 1 task(s) also match — furrow search ... --all-repos\n"},
+				"note: 1 task(s) also match — furrow search -l river --all-repos otter\n"},
 		{"-e drops the count", []string{"epic", "search", "otter", "-e", "crate"}, ""},
 		{"a term found nowhere", []string{"epic", "search", "zzqx"}, ""},
 	}

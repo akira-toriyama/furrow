@@ -1247,10 +1247,10 @@ func (a *App) ResolveEpic(ref string) (string, error) {
 }
 
 // epicRefMiss completes the resolver's miss on a ref that a FLAG gave to name an
-// epic (-e, --follows, --successor, an epic's --add-dep), when the ref is a
-// task's id: it says so. It names no command, unlike epicSubjectMiss, which has an
-// epic command's own operand: none does what the flag asked. Any other err comes
-// back as it is.
+// epic (-e, --follows, --successor, --activate, an epic's --add-dep, the epic: and
+// follows: of a -q), when the ref is a task's id: it says so. It names no command,
+// unlike epicSubjectMiss, which has an epic command's own operand: none does what
+// the flag asked. Any other err comes back as it is.
 func (a *App) epicRefMiss(ref string, err error) error {
 	ce := core.AsError(err)
 	if ce == nil || ce.Kind != core.KindEpicNotFound {
