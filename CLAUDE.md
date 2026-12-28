@@ -2,21 +2,6 @@
 
 この repo での作業（と、ツールとしての furrow そのもの）の手引き。
 
-## この branch は `v12`（`main` に入れる前に、この節を消す）
-
-furrow v12（schema v14）の統合ブランチ。flag day まで、`main` は v11 のままにする。
-
-- **ここから build した furrow を、中央 board に使わない。** `upgrade --yes` を中央 board に打つと、ほかの
-  セッションが board を読めなくなる。動作の確認は、使い捨ての board か、`FURROW_DIR` で指した写しで行う。
-  task の操作は、PATH の `furrow`（`origin/main` の build）で行う。
-- 破壊的変更の pull request は base を `v12` に、壊さない変更は `main` にする。`main` の変更は
-  `git merge origin/main` で取り込み、`v12` を rebase しない（release notes は、merge された pull request の
-  commit から作る）。
-- 作業は `origin/v12` から切った worktree で行い、主の checkout は `main` のままにする。
-- tag は切らない: release と flag day は 1 回だけである。
-- schema は v14 に上げてある。もう上げず、shard の変更は v14 に足す。手順は
-  `TestUpgradeTurnsTheV13BoardIntoTheFrozenBoard` の doc comment にある。
-
 ## Claude Code へ — 連携の契約（最初に読む）
 
 furrow 自身の task は、**共有の central board**（private な `akira-toriyama/projects` repo）にある。
