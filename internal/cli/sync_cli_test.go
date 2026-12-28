@@ -128,6 +128,24 @@ func initGitBoard(t *testing.T) string {
 	return clone
 }
 
+// initStandaloneBoard is initGitBoard with no remote: a standalone board in a
+// repository whose branch tracks no upstream. Nothing is committed yet.
+func initStandaloneBoard(t *testing.T) string {
+	t.Helper()
+	git := gittest.GitOrSkip(t)
+	dir := t.TempDir()
+	gittest.RunGit(t, git, dir, "init", "-q", "-b", "main")
+	for _, kv := range [][2]string{{"user.name", "t"}, {"user.email", "t@e"}} {
+		gittest.RunGit(t, git, dir, "config", kv[0], kv[1])
+	}
+	if _, err := app.Init(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(app.EnvDir, filepath.Join(dir, app.DirName))
+	mustRun(t, "config", "set", "mode", "standalone")
+	return dir
+}
+
 // dep-done is no nudge: it holds until the task closes, so sync says nothing
 // about it — not on a human line, and not in the JSON summary. `furrow
 // revisit` still lists the task.
@@ -515,17 +533,7 @@ func TestSyncNamesAFailureOnItsResultLine(t *testing.T) {
 // (t-jetx): exit 0, `local_only` in the JSON and on the human line, and a
 // --pull-only remedy that names the commit instead of a push.
 func TestStandaloneSyncPrintsLocalOnly(t *testing.T) {
-	git := gittest.GitOrSkip(t)
-	dir := t.TempDir()
-	gittest.RunGit(t, git, dir, "init", "-q", "-b", "main")
-	for _, kv := range [][2]string{{"user.name", "t"}, {"user.email", "t@e"}} {
-		gittest.RunGit(t, git, dir, "config", kv[0], kv[1])
-	}
-	if _, err := app.Init(dir); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv(app.EnvDir, filepath.Join(dir, app.DirName))
-	mustRun(t, "config", "set", "mode", "standalone")
+	initStandaloneBoard(t)
 	addTask(t, "x")
 
 	_, stderr := mustSplit(t, "sync", "--pull-only")

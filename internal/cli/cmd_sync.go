@@ -40,25 +40,31 @@ func pendingBodiesNote(ids []string) string {
 		len(ids), strings.Join(ids, ", "))
 }
 
-// unpublishedNote is the remedy line for what a --pull-only sync left in the
-// checkout (progress key `unpublished`): the JSON carries the two counts, and
-// this says what they are counts of and the one command that publishes them.
-// On a board with no remote (local_only) there are only files, and the plain
-// sync commits them.
-func unpublishedNote(u app.Unpublished, local bool) string {
-	if local {
-		return fmt.Sprintf("--pull-only committed nothing, and this checkout holds %d changed board file(s) — a plain `furrow sync` commits them",
-			u.Files)
-	}
-	var parts []string
+// unpublishedNotes are the remedy lines for what a --pull-only sync left in the
+// checkout (progress key `unpublished`), one for each command that publishes a
+// part of it: the plain sync for the commits and the files furrow wrote, and
+// the line a plain sync prints itself for the hand-edited bodies it leaves
+// (pendingBodiesNote). A part that is empty has no line. On a board with no
+// remote (local_only) there are only files, and the plain sync commits them.
+func unpublishedNotes(u app.Unpublished, local bool) []string {
+	var parts, notes []string
 	if u.Commits > 0 {
 		parts = append(parts, fmt.Sprintf("%d commit(s)", u.Commits))
 	}
-	if u.Files > 0 {
-		parts = append(parts, fmt.Sprintf("%d changed board file(s)", u.Files))
+	if files := u.Files - len(u.PendingBodies); files > 0 {
+		parts = append(parts, fmt.Sprintf("%d changed board file(s)", files))
 	}
-	return fmt.Sprintf("--pull-only published nothing, and this checkout holds %s the remote lacks — a plain `furrow sync` publishes them",
-		strings.Join(parts, " and "))
+	if held := strings.Join(parts, " and "); held != "" {
+		if local {
+			notes = append(notes, fmt.Sprintf("--pull-only committed nothing, and this checkout holds %s — a plain `furrow sync` commits them", held))
+		} else {
+			notes = append(notes, fmt.Sprintf("--pull-only published nothing, and this checkout holds %s the remote lacks — a plain `furrow sync` publishes them", held))
+		}
+	}
+	if len(u.PendingBodies) > 0 {
+		notes = append(notes, pendingBodiesNote(u.PendingBodies))
+	}
+	return notes
 }
 
 // syncScope builds the strict repo scope for the JSON's revisit summary: the
@@ -157,7 +163,8 @@ func newSyncCmd() *cobra.Command {
 			"--pull-only runs the fetch and the rebase alone: nothing is committed, and\n" +
 			"nothing is pushed. It reads a shared board from a checkout whose own writes\n" +
 			"are not to go out yet. What the checkout then holds that the remote lacks is\n" +
-			"counted in `unpublished` {commits, files}, which keeps `complete` false.\n" +
+			"in `unpublished` {commits, files, pending_bodies}, which keeps `complete`\n" +
+			"false. pending_bodies names the bodies among them that a plain sync leaves.\n" +
 			"--message, --include-body and --all-bodies are exit 2 beside it.\n" +
 			"\n" +
 			"The push sends every commit of the branch that the remote lacks, whoever made\n" +
@@ -311,7 +318,9 @@ func newSyncCmd() *cobra.Command {
 				stderrNote(pendingBodiesNote(prog.PendingBodies))
 			}
 			if prog.Unpublished != nil {
-				stderrNote(unpublishedNote(*prog.Unpublished, prog.LocalOnly))
+				for _, note := range unpublishedNotes(*prog.Unpublished, prog.LocalOnly) {
+					stderrNote(note)
+				}
 			}
 			if len(prog.ForeignFiles) > 0 {
 				fmt.Fprintf(errOut, "note: %d foreign file(s) in .furrow/ left uncommitted (%s) — not furrow's to publish; delete them or move them out\n",
