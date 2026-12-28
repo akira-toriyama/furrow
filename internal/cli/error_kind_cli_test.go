@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 // The error envelope is the machine contract agents branch on:

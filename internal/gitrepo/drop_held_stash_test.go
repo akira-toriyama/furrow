@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/akira-toriyama/furrow/v11/internal/gittest"
+	"github.com/akira-toriyama/furrow/v12/internal/gittest"
 )
 
 // heldRepo is a repository with uncommitted changes, the Snapshot of them, and

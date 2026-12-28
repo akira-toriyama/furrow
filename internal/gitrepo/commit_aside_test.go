@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v11/internal/gittest"
+	"github.com/akira-toriyama/furrow/v12/internal/gittest"
 )
 
 // asideRepo is a repo where changed.txt is edited, gone.txt removed and new.txt

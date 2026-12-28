@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
-	"github.com/akira-toriyama/furrow/v11/internal/recur"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/recur"
 )
 
 // sod and eod are the two ends of a JST day as a bare date binds them.

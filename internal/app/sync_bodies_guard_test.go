@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
-	"github.com/akira-toriyama/furrow/v11/internal/gittest"
+	"github.com/akira-toriyama/furrow/v12/internal/gitrepo"
+	"github.com/akira-toriyama/furrow/v12/internal/gittest"
 )
 
 // killAfterRebase leaves clone as a sync killed right after its pull's rebase

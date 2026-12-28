@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 // `set --due` alone moves THIS occurrence and never the series. That is the

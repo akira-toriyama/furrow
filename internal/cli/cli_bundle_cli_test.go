@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 // `check <id> 5 --add x` appended and dropped the 5 in silence; an index

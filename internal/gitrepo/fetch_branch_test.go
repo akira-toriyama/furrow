@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/akira-toriyama/furrow/v11/internal/gittest"
+	"github.com/akira-toriyama/furrow/v12/internal/gittest"
 )
 
 // The branch's remote and whether it names an upstream are read from the

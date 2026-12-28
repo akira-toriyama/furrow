@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/akira-toriyama/furrow/v11/internal/app"
+	"github.com/akira-toriyama/furrow/v12/internal/app"
 )
 
 // `epic set --title` on a real store: the seeded heading follows the rename

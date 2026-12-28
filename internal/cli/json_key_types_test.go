@@ -102,7 +102,7 @@ var jsonEmitters = map[string]bool{"mustJSON": true, "printJSON": true, "printND
 // that writes a stored record as JSON without making it a row.
 func scanJSONKeys(t *testing.T) (uses []jsonKeyUse, bare []string) {
 	t.Helper()
-	const module = "github.com/akira-toriyama/furrow/v11/"
+	const module = "github.com/akira-toriyama/furrow/v12/"
 	root := filepath.Join("..", "..")
 	dirs := map[string]bool{}
 	err := filepath.WalkDir(filepath.Join(root, "internal"), func(path string, d os.DirEntry, err error) error {

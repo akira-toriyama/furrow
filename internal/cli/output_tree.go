@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v11/internal/app"
-	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/app"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 // groupView is one epic's group in `ls --tree --json`: the epic's `epic ls`

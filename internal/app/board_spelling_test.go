@@ -7,9 +7,9 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
-	"github.com/akira-toriyama/furrow/v11/internal/gittest"
-	"github.com/akira-toriyama/furrow/v11/internal/testutil"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/gittest"
+	"github.com/akira-toriyama/furrow/v12/internal/testutil"
 )
 
 // One directory, two spellings: Finder writes "プロジェクト" decomposed (NFD),

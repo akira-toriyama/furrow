@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
-	"github.com/akira-toriyama/furrow/v11/internal/gittest"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/gittest"
 )
 
 // appendToBody is an edit made by hand: the text goes to the end of the body's

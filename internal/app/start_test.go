@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v11/internal/config"
-	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/config"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 // startNow is a noon in JST, so neither end of a bare day is now.

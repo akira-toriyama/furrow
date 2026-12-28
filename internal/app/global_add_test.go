@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/akira-toriyama/furrow/v11/internal/testutil"
+	"github.com/akira-toriyama/furrow/v12/internal/testutil"
 )
 
 // `add` inside a scoped board files the task under the derived repo.

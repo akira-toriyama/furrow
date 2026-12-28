@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
-	"github.com/akira-toriyama/furrow/v11/internal/query"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/query"
 )
 
 // The date qualifiers (created/updated/closed/start/due) — the -q

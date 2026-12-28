@@ -4,9 +4,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/akira-toriyama/furrow/v11/internal/config"
-	"github.com/akira-toriyama/furrow/v11/internal/core"
-	"github.com/akira-toriyama/furrow/v11/internal/store/fsstore"
+	"github.com/akira-toriyama/furrow/v12/internal/config"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/store/fsstore"
 )
 
 // GlobalConfigPath returns the resolved path to the user-level furrow config

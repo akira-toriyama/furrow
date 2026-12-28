@@ -5,8 +5,8 @@
 package cli
 
 import (
-	"github.com/akira-toriyama/furrow/v11/internal/app"
-	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/app"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 // listItemView is one row of `ls`'s --json: the whole task (embedded, so it stays

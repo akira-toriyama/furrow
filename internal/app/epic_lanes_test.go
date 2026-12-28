@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/akira-toriyama/furrow/v11/internal/config"
-	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/config"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 // An epic's state is its lane, and furrow reads a lane by its role. Every test

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/akira-toriyama/furrow/v11/internal/app"
+	"github.com/akira-toriyama/furrow/v12/internal/app"
 )
 
 // A board `init` just made, and one whose config has no such key, let two

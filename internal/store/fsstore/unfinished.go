@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 // The unfinished-write record: how a write of several files lands whole.

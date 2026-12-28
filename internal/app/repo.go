@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 // Repo resolution. A repo argument (-r/--repo, set --add-repo/--rm-repo) is either a

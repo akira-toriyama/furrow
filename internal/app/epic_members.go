@@ -4,7 +4,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 // epicMembers is what every epic's members add up to, from one snapshot of the

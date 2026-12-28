@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 // EpicMoveOpts is what an epic move may carry beside the lane.

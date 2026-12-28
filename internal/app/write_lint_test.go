@@ -4,7 +4,7 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 // lintErrorsOf is the lint half of what the App's writes did.

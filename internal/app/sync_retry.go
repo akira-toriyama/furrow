@@ -10,8 +10,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
-	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/gitrepo"
 )
 
 // retryPolicy bounds how long Sync waits out a transient concurrent-writer

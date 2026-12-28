@@ -3,7 +3,7 @@ package app
 import (
 	"fmt"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 // TakeNotes returns and clears the disclosures queued since the last call

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 // `furrow tidy` — the mechanized tidy pass (preview unless --yes), for the two

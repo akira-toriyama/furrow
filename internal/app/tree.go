@@ -4,7 +4,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 // The board, grouped by epic. Before v6 this drew a task->task `parent` forest of

@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/akira-toriyama/furrow/v11/internal/config"
-	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/config"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 // blockedRow is one task a refused write would have left ready-blocked, as

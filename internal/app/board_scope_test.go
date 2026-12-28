@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/akira-toriyama/furrow/v11/internal/testutil"
+	"github.com/akira-toriyama/furrow/v12/internal/testutil"
 )
 
 // writeBoardConfig replaces the board's config.toml with body. Clamp-don't-reject

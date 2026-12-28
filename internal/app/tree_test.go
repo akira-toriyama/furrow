@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 // groupIDs names the groups a Tree call produced, in order, using "(none)" for

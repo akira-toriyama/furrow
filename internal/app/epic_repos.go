@@ -3,7 +3,7 @@ package app
 import (
 	"maps"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 // noSlotLanes is the task lanes whose members take no repo slot for their

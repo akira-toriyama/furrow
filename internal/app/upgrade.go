@@ -6,7 +6,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 // UpgradeStore is one store's part of a flag day. A board is usually two stores

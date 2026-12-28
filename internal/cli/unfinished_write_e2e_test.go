@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/akira-toriyama/furrow/v11/internal/app"
-	"github.com/akira-toriyama/furrow/v11/internal/gittest"
-	"github.com/akira-toriyama/furrow/v11/internal/store/fsstore"
+	"github.com/akira-toriyama/furrow/v12/internal/app"
+	"github.com/akira-toriyama/furrow/v12/internal/gittest"
+	"github.com/akira-toriyama/furrow/v12/internal/store/fsstore"
 )
 
 // killCloseBeforeItsLastFile closes the repeating task id as a furrow process
