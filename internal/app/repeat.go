@@ -963,29 +963,23 @@ type calendarChange struct {
 // An undeclared board is read in each machine's own zone, so on that side the
 // reading is this machine's alone. The messages name the zone; a declaration
 // that lists nothing says it could not see a series bound from a machine in
-// another one, and a dropped declaration says the series are read per machine
-// again, whatever this machine's reading listed.
+// another one.
 //
 // A board whose tasks cannot be read (a layout newer than this binary, a
 // shard that does not parse) still takes the write — `config set` is the one
 // write that works there — and is told the list could not be made.
 func (a *App) calendarChangeWarnings(next *config.Config) []string {
 	// The no-op's exit too: a set that changed no byte left the name as it was.
-	if next.DueTimezoneName == a.Cfg.DueTimezoneName {
+	// No set drops the declaration, but a pull can have, while this one waited
+	// for the board's lock.
+	if next.DueTimezone == nil || next.DueTimezoneName == a.Cfg.DueTimezoneName {
 		return nil
 	}
 	c := calendarChange{was: a.loc(), now: next.DueTimezone, wasName: a.Cfg.DueTimezoneName, nowName: next.DueTimezoneName}
-	if c.now == nil {
-		c.now = time.Local
-	}
 	machine := ""
 	if a.Cfg.DueTimezone == nil {
 		machine = machineZoneName(c.was, a.Clock.Now())
 		c.wasName = "this machine's zone, " + machine + ","
-	}
-	if next.DueTimezone == nil {
-		machine = machineZoneName(c.now, a.Clock.Now())
-		c.nowName = "this machine's zone, " + machine
 	}
 	idx, err := a.load()
 	if err != nil {
@@ -1003,12 +997,7 @@ func (a *App) calendarChangeWarnings(next *config.Config) []string {
 			out = append(out, note)
 		}
 	}
-	switch {
-	case live == 0:
-	case next.DueTimezone == nil:
-		out = append(out, fmt.Sprintf("the board declares no [due].timezone now, so its %d repeating task(s) are read in the zone of whichever machine runs furrow (this one's is %s), and `furrow lint` errors repeat-no-timezone until one is declared",
-			live, machine))
-	case a.Cfg.DueTimezone == nil && len(out) == 0:
+	if live > 0 && len(out) == 0 && a.Cfg.DueTimezone == nil {
 		out = append(out, fmt.Sprintf("no series is listed, which is this machine's reading only: the board declared no [due].timezone, so its %d repeating task(s) were read here in this machine's zone (%s), and a series bound from a machine in another zone cannot be told from here — `furrow show <id>` prints what %s reads",
 			live, machine, next.DueTimezoneName))
 	}

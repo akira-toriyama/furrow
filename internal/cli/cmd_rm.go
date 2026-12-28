@@ -53,7 +53,7 @@ func newRmCmd() *cobra.Command {
 			}
 			printSeriesEnd(a, rep.Tasks, rep.DryRun)
 			printReferences(rep.References, rep.DryRun)
-			printAssetTransfer(rep.Assets, rep.DryRun, "deleted", "the store")
+			printAssetTransfer(rep.Assets, rep.DryRun, "deleted", "the board's files")
 			if rep.DryRun {
 				fmt.Fprintln(out, "re-run with --yes to apply")
 			}
@@ -94,7 +94,7 @@ func newEpicRmCmd() *cobra.Command {
 			}
 			fmt.Fprintf(out, "%s epic\n  %s  %s\n", rmVerb(rep.DryRun), rep.Epic.ID, rep.Epic.Title)
 			printReferences(rep.References, rep.DryRun)
-			printAssetTransfer(rep.Assets, rep.DryRun, "deleted", "the store")
+			printAssetTransfer(rep.Assets, rep.DryRun, "deleted", "the board's files")
 			if rep.DryRun {
 				fmt.Fprintln(out, "re-run with --yes to apply")
 			}
