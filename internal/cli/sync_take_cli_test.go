@@ -336,7 +336,7 @@ func TestSyncTakesTheOccurrenceAwayWithTheShardThatMintedIt(t *testing.T) {
 	mine := mintedBy(t, "done", id)[0]
 
 	fe := c.conflict(id)
-	wantIn(t, fe.Msg, "redo the work on "+id+", the live task that carries "+id+"'s series upstream")
+	wantIn(t, fe.Msg, "redo the work on "+id+", the open task that carries "+id+"'s series upstream")
 	c.follow(fe.Msg, c.checkout(id), "furrow rm "+mine+" --yes", "furrow sync")
 	c.wantSettled([]string{id}, mine)
 }
