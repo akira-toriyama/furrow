@@ -6,7 +6,9 @@
 // else that conflicts — meta.json, a shard both sides changed in the same
 // field, a file one side deleted and the other changed — leaves the rebase to
 // the abort-and-report path. The merged bytes go down through fsstore's atomic
-// write; a file taken whole from one side is checked out by git.
+// write; a file taken whole from one side is checked out by git. Sync's rebase
+// stops on every shard both sides changed, not only where their lines touch
+// (keepGitOffShards): git merges no shard by itself there.
 
 package app
 
@@ -42,6 +44,47 @@ func shardKindOf(spec, path string) (core.ShardKind, bool) {
 		return core.ShardEpic, true
 	}
 	return 0, false
+}
+
+// shardGlobs names for git the files shardKindOf calls a shard: its two
+// directories, on the board and in archive/.
+func shardGlobs(spec string) []gitrepo.FileGlob {
+	var globs []gitrepo.FileGlob
+	for _, dir := range []string{"tasks", "epics", "archive/tasks", "archive/epics"} {
+		globs = append(globs, gitrepo.FileGlob{Dir: specJoin(spec, dir), Name: "*.json"})
+	}
+	return globs
+}
+
+// keepGitOffShards is the rule that makes this sync's rebase stop on every
+// shard both sides wrote, at each commit it replays, so that what merges one is
+// resolveShardConflicts and never git. The rule is the rebase's own, for the
+// caller to close after it: a git the operator runs in this clone, before the
+// sync or after it, merges as it always did (gitrepo.NoLineMerge has how, and
+// why the clone keeps none of it).
+//
+// By itself git stops only where the two sides' LINES touch. Every write
+// changes the line of `updated`, which is why most commits did stop. One whose
+// stamp the other side's equals has no such line, and neither has a commit
+// that follows one the resolver settled: its `updated` is then the stamp the
+// commit starts from. git merged those as text, which knows no field:
+//
+//   - a list written at both ends became one that neither clone had written,
+//     at exit 0, where core.MergeShard stops: a list is one value.
+//   - so did two checklists both clones had added to. The commit after it then
+//     disputed that list, a value no remedy produces, and the steps sync
+//     printed ended in the same stop for good.
+//   - a close met a repeat rule set upstream without the conflict
+//     core.MergeShard makes of the two (repeatCloseConflict): a done task that
+//     carries a rule, at exit 0.
+//
+// A checkout met these with two commits or more that had not been pushed,
+// which a board synced after every write has whenever it was offline, and the
+// first with one commit written in the second upstream's write carries
+// (t-z812). With the rule a shard is merged by core.MergeShard, or the rebase
+// is aborted over it.
+func (s *syncRun) keepGitOffShards() (*gitrepo.NoLineMerge, error) {
+	return s.r.NoLineMerge(s.ctx, s.upstream, shardGlobs(s.spec)...)
 }
 
 // shardConflict is one conflicted path the resolver could not settle: a
@@ -198,7 +241,8 @@ func ancestorShard(ctx context.Context, r *gitrepo.Repo, fork, spec, p string) (
 //
 // stop is the error the rebase stopped with: when the FIRST stop turns out not
 // to be a conflict (a hook refused the very first pick), it is what the caller
-// gets back, unchanged — the honest report is git's own.
+// gets back, unchanged — the honest report is git's own. rule is the one the
+// rebase began under (keepGitOffShards), which each step on carries.
 //
 // Returns the paths it merged (sorted, deduplicated across stops) and, when it
 // gave up, the paths it could not merge; err is a git failure that stopped the
@@ -206,7 +250,7 @@ func ancestorShard(ctx context.Context, r *gitrepo.Repo, fork, spec, p string) (
 // the cancellation of ctx — either way the caller's cue to abort. On a nil err
 // with no unresolved paths the rebase has finished and the working tree is the
 // rebased board.
-func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec string, stop error) (merged []string, unresolved []shardConflict, err error) {
+func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec string, rule *gitrepo.NoLineMerge, stop error) (merged []string, unresolved []shardConflict, err error) {
 	seen := map[string]bool{}
 	var twice []keptTwice
 	defer func() {
@@ -369,9 +413,9 @@ func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec s
 		}
 		var step error
 		if r.IndexHasChanges(ctx) {
-			step = r.ContinueRebase(ctx)
+			step = r.ContinueRebase(ctx, rule)
 		} else {
-			step = r.SkipRebase(ctx) // the upstream already carried every change
+			step = r.SkipRebase(ctx, rule) // the upstream already carried every change
 		}
 		if step != nil {
 			// The next replayed commit conflicting is the loop's normal case;
@@ -427,24 +471,45 @@ func conflictValues(cs []shardConflict) map[string]map[string][2]string {
 		}
 		vs := make(map[string][2]string, len(c.Fields))
 		for _, f := range c.Fields {
-			vs[f] = [2]string{fieldValue(c.Upstream, f), fieldValue(c.Local, f)}
+			vs[f] = bothValues(fieldValue(c.Upstream, f), fieldValue(c.Local, f))
 		}
 		out[c.Path] = vs
 	}
 	return out
 }
 
-// fieldValue is one side's value for the error line: the compact JSON, cut to
-// a length a line can carry (a checklist is long), or "unset" for a key the
-// side does not carry.
+// fieldValue is one side's value for the error line: the compact JSON, or
+// "unset" for a key the side does not carry.
 func fieldValue(side map[string]string, field string) string {
-	v, ok := side[field]
-	if !ok {
-		return "unset"
+	if v, ok := side[field]; ok {
+		return v
 	}
-	const limit = 60
-	if r := []rune(v); len(r) > limit {
-		return string(r[:limit-1]) + "…"
+	return "unset"
+}
+
+// bothValues cuts the two values of a field to a length a line can carry. The
+// cut is made around the first place they differ: two checklists of a task
+// open alike, and cut at their start they read as one and the same value.
+func bothValues(upstream, local string) [2]string {
+	const limit, lead = 60, 30
+	u, l := []rune(upstream), []rune(local)
+	if len(u) <= limit && len(l) <= limit {
+		return [2]string{upstream, local}
 	}
-	return v
+	from := 0
+	for from < len(u) && from < len(l) && u[from] == l[from] {
+		from++
+	}
+	from = max(0, from-lead)
+	cut := func(v []rune) string {
+		head, tail := "", ""
+		if from > 0 {
+			head = "…"
+		}
+		if v = v[from:]; len(v) > limit {
+			v, tail = v[:limit], "…"
+		}
+		return head + string(v) + tail
+	}
+	return [2]string{cut(u), cut(l)}
 }

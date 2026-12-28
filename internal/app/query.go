@@ -405,7 +405,7 @@ func (c *queryCompiler) resolveEpicRef(field string, v query.Value, epics []core
 		case 1:
 			return whole[0], nil
 		case 0:
-			return "", c.hintOtherCarriers(field, lit, epicNotFound(lit, epics, c.app.EpicLanes()))
+			return "", c.epicMiss(field, lit, epicNotFound(lit, epics, c.app.EpicLanes()))
 		default:
 			return "", &core.Error{Code: core.CodeValidation, Kind: core.KindEpicAmbiguous, Msg: fmt.Sprintf("epic %q is ambiguous (%s)", lit, strings.Join(whole, ", ")), Candidates: whole}
 		}
@@ -434,13 +434,14 @@ func (c *queryCompiler) resolveEpicRef(field string, v query.Value, epics []core
 	case carried:
 		return lit, nil
 	}
-	return "", c.hintOtherCarriers(field, lit, rerr)
+	return "", c.epicMiss(field, lit, rerr)
 }
 
-// hintOtherCarriers appends, to a not-found, where else the pointer lives —
-// the other store's tasks carry it — with the read that lists them; a union
-// read has already looked there.
-func (c *queryCompiler) hintOtherCarriers(field, lit string, rerr *core.Error) *core.Error {
+// epicMiss completes a not-found: with the word that the ref is a task's id
+// (epicRefMiss), and with where else the pointer lives — the other store's tasks
+// carry it — and the read that lists them; a union read has already looked there.
+func (c *queryCompiler) epicMiss(field, lit string, rerr *core.Error) *core.Error {
+	rerr = core.AsError(c.app.epicRefMiss(lit, rerr))
 	if rerr.Kind == core.KindEpicNotFound && c.wider == nil {
 		if o := c.other(); o != nil && carries(o, field, lit) {
 			side, read := "the archive's", "--archived "

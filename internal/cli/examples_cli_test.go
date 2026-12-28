@@ -84,16 +84,21 @@ func TestEveryExampleParses(t *testing.T) {
 func shellWords(s string) []string {
 	var words []string
 	var b strings.Builder
-	in := false
+	in, escaped := false, false
 	var quote rune
 	for _, r := range s {
 		switch {
+		case escaped:
+			b.WriteRune(r)
+			escaped = false
 		case quote != 0:
 			if r == quote {
 				quote = 0
 			} else {
 				b.WriteRune(r)
 			}
+		case r == '\\': // outside the quotes, as core.ShellQuote writes a quote
+			in, escaped = true, true
 		case r == '\'' || r == '"':
 			quote = r
 			in = true

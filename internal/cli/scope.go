@@ -294,6 +294,15 @@ var (
 	lsRowFilters   = []string{"archived", "all", "lane", "epic", "label", "query"}
 )
 
+// searchRowFilters is lsRowFilters for `search`, searchInStore the same without
+// the task store it reads, and searchBoth the ones `epic search` has too, with
+// the same meaning.
+var (
+	searchRowFilters = []string{"archived", "lane", "epic", "label", "query", "regex"}
+	searchInStore    = []string{"lane", "epic", "label", "query", "regex"}
+	searchBoth       = []string{"label", "regex"}
+)
+
 // lsFilters is the ones of them that `ls` has too, with the same meaning.
 var lsFilters = []string{"epic", "label", "repo", allReposFlag, "query"}
 
@@ -322,6 +331,16 @@ func sameFilters(cmd *cobra.Command, read string, names ...string) string {
 		}
 	}
 	return line
+}
+
+// searchLine is line, a `search` or an `epic search` with its flags, with the
+// term behind them as one word: the note on a search's hits elsewhere names a
+// line that finds them, and a `...` for the term searched for three dots.
+func searchLine(line, term string) string {
+	if strings.HasPrefix(term, "-") {
+		line += " --"
+	}
+	return line + " " + core.ShellQuote(term)
 }
 
 // String is the count as the parenthesis of the no-active-epic notes.
@@ -497,10 +516,11 @@ func hintLsHidden(cmd *cobra.Command, o app.QueryOpts, list func(app.QueryOpts) 
 		if o.Archived {
 			what = "archived task(s)"
 		}
-		noteOutsideRepo(outside, what, o, "furrow ls ... --all-repos")
+		noteOutsideRepo(outside, what, o, sameFilters(cmd, "ls", lsRowFilters...)+" --"+allReposFlag)
 	}
 	if closed > 0 {
-		fmt.Fprintf(errOut, "note: %d closed task(s) hidden — furrow ls ... --all\n", closed)
+		line := sameFilters(cmd, "ls", "lane", "epic", "label", "query", "repo", allReposFlag)
+		fmt.Fprintf(errOut, "note: %d closed task(s) hidden — %s --all\n", closed, line)
 	}
 }
 
@@ -562,9 +582,8 @@ func uncappedCount(shown, limit int, recount func() (int, error)) func() (int, e
 // other filter rides along, so the count is what --all-repos adds beyond the
 // drafts.
 // scoped is the read's uncapped hit count.
-func hintSearchOutsideScope(run *app.SearchRun, o app.QueryOpts, scoped func() (int, error)) {
-	repo := readRepo(o)
-	if repo == "" {
+func hintSearchOutsideScope(cmd *cobra.Command, run *app.SearchRun, term string, o app.QueryOpts, scoped func() (int, error)) {
+	if readRepo(o) == "" {
 		return
 	}
 	w := o
@@ -591,7 +610,7 @@ func hintSearchOutsideScope(run *app.SearchRun, o app.QueryOpts, scoped func() (
 	if o.Archived {
 		what = "archived task(s)"
 	}
-	fmt.Fprintf(errOut, "note: %d %s outside %s hidden — furrow search ... --all-repos\n", n, what, repo)
+	noteOutsideRepo(n, what, o, searchLine(sameFilters(cmd, "search", searchRowFilters...)+" --"+allReposFlag, term))
 }
 
 // otherStores is a search's count of its hits in the other task store (the
@@ -626,23 +645,20 @@ func (s *otherStores) wait() {
 	}
 }
 
-func hintSearchOtherStores(s *otherStores) {
+func hintSearchOtherStores(cmd *cobra.Command, term string, s *otherStores) {
 	if n, err := s.tasks.get(); err == nil && n > 0 {
-		if s.archived {
-			fmt.Fprintf(errOut, "note: %d task(s) on the board also match — furrow search ... --all-repos without --archived\n", n)
-		} else {
-			fmt.Fprintf(errOut, "note: %d archived task(s) also match — furrow search ... --all-repos --archived\n", n)
+		what, line := "task(s) on the board", sameFilters(cmd, "search", searchInStore...)
+		if !s.archived {
+			what, line = "archived task(s)", line+" --archived"
 		}
+		fmt.Fprintf(errOut, "note: %d %s also match — %s\n", n, what, searchLine(line+" --"+allReposFlag, term))
 	}
 	if s.epics == nil {
 		return
 	}
 	if n, err := s.epics.get(); err == nil && n > 0 {
-		without := ""
-		if s.archived {
-			without = " without --archived" // epic search has no such flag
-		}
-		fmt.Fprintf(errOut, "note: %d epic(s) also match — furrow epic search ... --all-repos%s\n", n, without)
+		line := sameFilters(cmd, "epic search", searchBoth...) + " --" + allReposFlag
+		fmt.Fprintf(errOut, "note: %d epic(s) also match — %s\n", n, searchLine(line, term))
 	}
 }
 
@@ -653,9 +669,10 @@ func startEpicSearchTasks(run *app.SearchRun, label string) *count {
 	return later(func() (int, error) { return run.Count(app.QueryOpts{Label: label}) })
 }
 
-func hintEpicSearchTasks(tasks *count) {
+func hintEpicSearchTasks(cmd *cobra.Command, term string, tasks *count) {
 	if n, err := tasks.get(); err == nil && n > 0 {
-		fmt.Fprintf(errOut, "note: %d task(s) also match — furrow search ... --all-repos\n", n)
+		line := sameFilters(cmd, "search", searchBoth...) + " --" + allReposFlag
+		fmt.Fprintf(errOut, "note: %d task(s) also match — %s\n", n, searchLine(line, term))
 	}
 }
 

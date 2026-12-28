@@ -92,7 +92,7 @@ func TestRebaseUpstreamRefusesOverAForeignOperation(t *testing.T) {
 			}
 			before := state()
 
-			err = r.RebaseUpstream(ctx, "@{u}")
+			err = r.RebaseUpstream(ctx, "@{u}", nil)
 			if !errors.Is(err, ErrRebaseAlreadyInProgress) {
 				t.Errorf("RebaseUpstream over a foreign %s = %v, want ErrRebaseAlreadyInProgress", tc.name, err)
 			}
@@ -140,7 +140,7 @@ func TestFetchMovesOnlyTheTrackingRef(t *testing.T) {
 		t.Errorf("after Fetch: ahead %d behind %d (%v), want 1 and 1", ahead, behind, err)
 	}
 
-	if err := r.RebaseUpstream(ctx, "@{u}"); err != nil {
+	if err := r.RebaseUpstream(ctx, "@{u}", nil); err != nil {
 		t.Fatal(err)
 	}
 	if ahead, behind, _, err := r.AheadBehind(ctx); err != nil || ahead != 1 || behind != 0 {
@@ -298,7 +298,7 @@ func TestRebaseUpstreamCarriesTheUntrackedFilesInItsWay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = r.RebaseUpstream(ctx, "@{u}")
+	err = r.RebaseUpstream(ctx, "@{u}", nil)
 	fe := core.AsError(err)
 	if fe == nil || fe.Kind != core.KindGitFailed || !strings.Contains(fe.Msg, "upstream added upstream.txt") {
 		t.Fatalf("RebaseUpstream = %v; want git-failed that names the file", err)

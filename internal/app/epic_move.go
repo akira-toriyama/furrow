@@ -229,7 +229,7 @@ func (a *App) resolveActivate(ids []string, lane string, activate *string, epics
 	}
 	next, err := a.resolveEpicIn(*activate, epics)
 	if err != nil {
-		return "", err
+		return "", a.epicRefMiss(*activate, err)
 	}
 	if next == id {
 		return "", core.Validationf(id, "--activate names %s, the epic being moved to %s — name the epic to open next", id, lane)

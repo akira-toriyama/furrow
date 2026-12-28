@@ -75,7 +75,8 @@ func TestAnIDOutsideTheScopeIsNotCalledMissing(t *testing.T) {
 	initStore(t)
 	mustRun(t, "config", "set", "default_repo", "o/here")
 	there := addTask(t, "there", "-r", "o/there")
-	if _, stderr := mustSplit(t, "ls", "-r", "o/here", "-q", "id:"+there); strings.Contains(stderr, "-q id:") || !strings.Contains(stderr, "1 task(s) outside o/here hidden") {
-		t.Errorf("stderr = %q", stderr)
+	want := "note: 1 task(s) outside o/here hidden — furrow ls -q id:" + there + " --all-repos\n"
+	if _, stderr := mustSplit(t, "ls", "-r", "o/here", "-q", "id:"+there); stderr != want {
+		t.Errorf("stderr = %q, want %q", stderr, want)
 	}
 }
