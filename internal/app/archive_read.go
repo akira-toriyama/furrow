@@ -569,6 +569,25 @@ func (a *App) epicSubjectMiss(ref string, u taskUse, err error) error {
 	return &c
 }
 
+// taskMovedErr is epicMovedErr the other way round, for an epic move to a lane
+// no epic has: the miss on the first ref that is a task's id, nil when none is.
+// The tasks' lanes are not an epic's, so `epic move <task> ready` was refused as
+// a mistyped lane and never told that the id is a task's.
+func (a *App) taskMovedErr(refs []string, lane string) error {
+	epics, err := a.Store.LoadEpics()
+	if err != nil {
+		return nil
+	}
+	for _, ref := range refs {
+		_, miss := a.resolveEpicIn(ref, epics)
+		// A miss that comes back as it was is on no task.
+		if err := a.epicSubjectMiss(ref, taskUse{cmd: "move", lane: lane}, miss); err != miss {
+			return err
+		}
+	}
+	return nil
+}
+
 // taskUse is epicUse the other way round: the epic command a miss on a task's
 // id came from.
 type taskUse struct {

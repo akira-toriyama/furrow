@@ -436,6 +436,37 @@ func TestMoveOnAnEpicNamesEpicMove(t *testing.T) {
 	}
 }
 
+// The other way round, `furrow epic move` handed a task's id says so before it
+// judges the lane: `epic move <task> ready` answered with the epic lanes and never
+// said that the id is a task's (t-s000). A command that names no task still hears
+// about the lane.
+func TestEpicMoveOnATaskSaysSoBeforeTheLane(t *testing.T) {
+	boxOne, boxTwo, task := epicRefBoard(t)
+	const taskLanes = "inbox, backlog, ready, in-progress, waiting, done, icebox, bin"
+	refuse := func(clause string, args ...string) {
+		t.Helper()
+		fe, _ := runErr(t, append([]string{"epic", "move"}, args...)...)
+		if want := "unknown epic \"" + task + "\" (" + clause + ")"; fe == nil || fe.Kind != core.KindEpicNotFound || fe.Code != core.CodeValidation || fe.Msg != want || len(fe.Candidates) != 2 {
+			t.Errorf("epic move %q = %+v; want epic-not-found exit 2 with its candidates, saying %q", args, fe, want)
+		}
+	}
+	refuse("it is a task — use `furrow move "+task+" ready`", task, "ready")
+	refuse("it is a task — use `furrow move "+task+" done`", task, "done")
+	refuse("it is a task — use `furrow move "+task+" <lane>` with a task lane ("+taskLanes+")", task, "nolane")
+	refuse("it is a task — use `furrow move "+task+" ready`", boxOne, "t-nope0", task, "ready")
+	refuse("it is a task — use `furrow move "+task+" ready`", task, "ready", "--activate", boxOne)
+	for _, args := range [][]string{{boxOne, "ready"}, {boxOne, boxTwo, "ready"}, {"t-nope0", "ready"}, {"no such epic", "nolane"}} {
+		if fe, _ := runErr(t, append([]string{"epic", "move"}, args...)...); fe == nil || fe.Kind != core.KindUnknownLane {
+			t.Errorf("epic move %q = %+v; want unknown-lane", args, fe)
+		}
+	}
+	// What the hint says is what the task command takes.
+	mustRun(t, "move", task, "ready")
+	mustRun(t, "done", task)
+	mustRun(t, "archive", task, "--yes")
+	refuse("it is an archived task — read it with `furrow show "+task+" --archived`", task, "ready")
+}
+
 // A merge footer naming an epic gets the epic command `move` names for the same
 // lane (t-q5jt): apply checks the id before moveOne, with the single-id miss,
 // so it said "use `furrow epic set|done|…`" in every lane. A footer that names

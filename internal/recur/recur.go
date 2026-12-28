@@ -166,22 +166,56 @@ var weekdayCodes = []string{"MO", "TU", "WE", "TH", "FR", "SA", "SU"}
 // and refuseOutOfReach's to judge.
 func weekdayFault(value string) string {
 	for _, s := range strings.Split(value, ",") {
-		number, day := "", s
-		if len(s) > 2 {
-			number, day = s[:len(s)-2], s[len(s)-2:]
-		}
-		_, err := strconv.Atoi(number)
-		if !slices.Contains(weekdayCodes, day) || number != "" && err != nil {
+		if !readsAsWeekday(s) {
 			return fmt.Sprintf("must be a weekday (%s), alone or after a whole number from 1 to 53 or from -1 to -53 (2TU, -1FR), or several with commas between them", strings.Join(weekdayCodes, ", "))
 		}
 	}
 	return ""
 }
 
+// readsAsWeekday reports whether the library reads s as a weekday, with a number
+// before it or without.
+func readsAsWeekday(s string) bool {
+	number, day := "", s
+	if len(s) > 2 {
+		number, day = s[:len(s)-2], s[len(s)-2:]
+	}
+	_, err := strconv.Atoi(number)
+	return slices.Contains(weekdayCodes, day) && (number == "" || err == nil)
+}
+
+// weekStartFault is numberFault for a WKST, which is one weekday. A number
+// before it has no meaning there (RFC 5545 §3.3.10), and the library drops it:
+// such a line is taken, as it was, so a shard that holds one still expands.
+func weekStartFault(value string) string {
+	if readsAsWeekday(value) {
+		return ""
+	}
+	return fmt.Sprintf("must be a weekday (%s)", strings.Join(weekdayCodes, ", "))
+}
+
+// untilFault is numberFault for an UNTIL. The layouts are the library's, which
+// picks one by the length of the value (rrule-go v1.8.2 str.go:27); the one
+// with a clock and no Z is taken and not offered, because it reads as UTC and
+// does not say so.
+func untilFault(value string) string {
+	layout := rrule.DateTimeFormat
+	switch len(value) {
+	case len(rrule.DateFormat):
+		layout = rrule.DateFormat
+	case len(rrule.LocalDateTimeFormat):
+		layout = rrule.LocalDateTimeFormat
+	}
+	if _, err := time.Parse(layout, value); err != nil {
+		return "must be a date that exists, as YYYYMMDD (the whole day), or an instant in UTC, as YYYYMMDDTHHMMSSZ"
+	}
+	return ""
+}
+
 // refuseValues rejects the first part of a line whose value furrow cannot take,
-// before the library parses the line: it refuses a number it cannot read in
-// Go's words. typed is the line as typed, which the refusal names; "" for a
-// stored line, whose refusal names it already.
+// before the library parses the line: it refuses a number or a date it cannot
+// read in Go's words. typed is the line as typed, which the refusal names; ""
+// for a stored line, whose refusal names it already.
 //
 // A BYHOUR, BYMINUTE or BYSECOND is refused whatever it says (subDailyParts), so
 // its value is not read: a refusal of the number would ask for another one.
@@ -196,6 +230,10 @@ func refuseValues(parts []rulePart, typed string) error {
 			word, why = strings.ToLower(p.name), numberFault(p.name, p.value)
 		case p.name == "BYDAY":
 			why = weekdayFault(p.value)
+		case p.name == "WKST":
+			why = weekStartFault(p.value)
+		case p.name == "UNTIL":
+			why = untilFault(p.value)
 		case list:
 			why = listFault(p.name, p.value)
 		}
@@ -835,7 +873,7 @@ func parseStored(line string, loc *time.Location) (*rrule.ROption, error) {
 // occurrences (t-4qy8).
 func build(line string, anchor time.Time, edge Edge, loc *time.Location) (series, error) {
 	loc = calendar(loc)
-	// The parts first: the library refuses a number it cannot read in Go's words.
+	// The parts first: the library refuses a value it cannot read in Go's words.
 	parts := ruleParts(line)
 	if name, ok := repeatedPart(parts); ok {
 		return series{}, fmt.Errorf("stored recurrence rule %q: %s is written twice; a rule takes each part once (RFC 5545)", line, name)

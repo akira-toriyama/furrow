@@ -1306,6 +1306,50 @@ func TestAByPartsValueIsRefusedInFurrowsWords(t *testing.T) {
 	}
 }
 
+// An UNTIL and a WKST that cannot be read are refused as a BY… part is
+// (t-s000). The library said `parsing time "TWO" as "20060102T150405Z": cannot
+// parse "TWO" as "2006"` for the one and `undefined weekday: XX` for the other.
+func TestAnUntilOrAWeekStartIsRefusedInFurrowsWords(t *testing.T) {
+	const until = "must be a date that exists, as YYYYMMDD (the whole day), or an instant in UTC, as YYYYMMDDTHHMMSSZ"
+	const wkst = "must be a weekday (MO, TU, WE, TH, FR, SA, SU)"
+	anchor := time.Date(2026, 12, 1, 23, 59, 59, 0, jst)
+	midnight := func(day string) (time.Time, error) { return time.Parse(time.DateOnly, day) }
+	for _, c := range []struct {
+		part   string
+		values []string
+		why    string
+	}{
+		{"UNTIL", []string{"two", "", "2027-01-08", "20270230", "20271301", "20270108t250000z", "20270108t0000z", "20270108t000000+0900", "20270108,20270109"}, until},
+		{"WKST", []string{"xx", "", "m", "2", "monday", "xmo", "mo,tu", " mo"}, wkst},
+	} {
+		for _, v := range c.values {
+			line := "freq=weekly;" + strings.ToLower(c.part) + "=" + v
+			want := fmt.Sprintf("the %s in %q %s", c.part, line, c.why)
+			if got, err := Compile(line, midnight); err == nil || err.Error() != want {
+				t.Errorf("Compile(%q) = %q, %v; want %q", line, got, err, want)
+			}
+			want = fmt.Sprintf("stored recurrence rule %q: the %s %s", line, c.part, c.why)
+			if err := Valid(line, anchor, DayEnds, jst); err == nil || err.Error() != want {
+				t.Errorf("Valid(%q) = %v; want %q", line, err, want)
+			}
+		}
+	}
+	// Each spelling the library takes is still taken, a WKST with a number
+	// before it among them: a shard may hold one.
+	for _, v := range []string{
+		"UNTIL=20280229", "UNTIL=20270108T235959", "UNTIL=20270108T235959Z", "UNTIL=20270108T235959.5Z",
+		"WKST=MO", "WKST=TU", "WKST=WE", "WKST=TH", "WKST=FR", "WKST=SA", "WKST=SU", "WKST=+2TU",
+	} {
+		line := "FREQ=WEEKLY;" + v
+		if _, err := Compile(line, midnight); err != nil {
+			t.Errorf("Compile(%q) = %v, want it taken", line, err)
+		}
+		if err := Valid(line, anchor, DayEnds, jst); err != nil {
+			t.Errorf("Valid(%q) = %v, want it taken", line, err)
+		}
+	}
+}
+
 // Valid's refusals used to live in Valid alone, so lint called these stored
 // rules errors while Next and CountBetween expanded them for the close — which
 // handed the rule on to a new occurrence (t-4qy8). Every expansion refuses the

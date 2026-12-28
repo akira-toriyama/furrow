@@ -97,6 +97,9 @@ func (a *App) EpicMove(refs []string, lane string, o EpicMoveOpts) (*EpicMoveRes
 	}
 	lanes := a.EpicLanes()
 	if !slices.Contains(lanes.Order, lane) {
+		if err := a.taskMovedErr(refs, lane); err != nil {
+			return nil, err
+		}
 		return nil, a.unknownEpicLaneErr(subject, lane)
 	}
 	// One read of the epics: the references resolve, the rules judge, and the
