@@ -14,6 +14,7 @@ import (
 	"os"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,8 +22,9 @@ import (
 	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
 )
 
-// heldTrailer starts the line that marks the commit a pull-only sync holds
-// this checkout's files in (hold), followed by a value no other commit has.
+// heldTrailer starts the line that tells a reader of the log what the commit is
+// that a pull-only sync holds this checkout's files in (hold), should one stay.
+// The sync itself knows it by its author date: a hook may reword the message.
 const heldTrailer = "Furrow-held: "
 
 // dirtyMeetsUpstream lists the uncommitted files under the board that meet a
@@ -178,7 +180,16 @@ func itOrThem(n int) string {
 // commit of a plain sync: shards merge field by field, a file both sides added
 // is merged as one both changed, and what does not merge aborts the rebase and
 // is reported. letGo takes the commit back afterwards. The result is the mark
-// that tells the commit from every other, "" when nothing was committed.
+// that tells the commit from every other, "" when nothing was committed: its
+// author date, later than that of any commit the rebase can end on.
+//
+// No hook of the repository is asked about this commit (gitrepo.CommitAside).
+// It goes nowhere, and a hook that refuses commits stopped a sync that makes
+// none, with the files left staged; one that cut the message to a line kept
+// the commit from being known again, and it stayed. The rebase does run
+// prepare-commit-msg and post-commit for each commit it replays, this one
+// included (measured on git 2.54): what such a hook writes into the message is
+// gone with the commit, and one that refuses stops the rebase, which is aborted.
 //
 // As text, such a file never comes back: every write advances `updated`, so
 // the autostash conflicts on any shard both sides wrote, and git leaves the
@@ -195,17 +206,29 @@ func (s *syncRun) hold(machine []string) (mark string, err error) {
 	if !s.pullOnly || len(machine) == 0 {
 		return "", nil
 	}
-	mark = fmt.Sprintf("%s%d-%d", heldTrailer, os.Getpid(), time.Now().UnixNano())
-	message := DefaultSyncMessage + "\n\n" + syncTrailer(s.ctx, s.a.As, s.r.Toplevel()) + "\n" + mark
-	switch err := s.r.Commit(s.ctx, message, machine...); {
+	newest, err := s.r.NewestAuthored(s.ctx, s.upstream)
+	if err != nil {
+		return "", err
+	}
+	at := time.Now()
+	if at.Unix() <= newest.Unix() {
+		at = newest.Add(time.Second)
+	}
+	message := fmt.Sprintf("%s\n\n%s\n%s%d-%d\n", DefaultSyncMessage, syncTrailer(s.ctx, s.a.As, s.r.Toplevel()),
+		heldTrailer, os.Getpid(), at.UnixNano())
+	switch err := s.r.CommitAside(s.ctx, message, at, machine); {
 	case errors.Is(err, gitrepo.ErrNothingToCommit):
 		return "", nil
 	case err != nil:
 		return "", err
 	}
 	s.held, s.holding, s.heldPaths = len(machine), true, machine
-	return mark, nil
+	return heldMark(at), nil
 }
+
+// heldMark is hold's mark for the commit authored at that time, in whole
+// seconds as git keeps it.
+func heldMark(at time.Time) string { return strconv.FormatInt(at.Unix(), 10) }
 
 // intact is the clause a conflict's message has for what this checkout had
 // written before the pull: the auto-commit, or the files a pull-only sync held
@@ -255,8 +278,8 @@ func (s *syncRun) letGo(mark string) {
 		kept("a git rebase is in progress")
 		return
 	}
-	head, message := s.r.HeadMessage(ctx)
-	if !strings.Contains(message, mark) {
+	head, at := s.r.HeadAuthored(ctx)
+	if head == "" || heldMark(at) != mark {
 		return
 	}
 	if err := s.r.Uncommit(ctx, head); err != nil {

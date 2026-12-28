@@ -38,7 +38,7 @@ func (r *Repo) Stage(ctx context.Context, paths ...string) error {
 		return nil
 	}
 	if _, stderr, err := runGitStdin(ctx, r.git, r.top, nulList(paths), append([]string{"add"}, pathspecStdin...)...); err != nil {
-		return gitFailed("git add: %s", whyFailed(stderr, err))
+		return said(CommandAdd, stderr, gitFailed("git add: %s", whyFailed(stderr, err)))
 	}
 	return nil
 }
@@ -69,7 +69,7 @@ var gitEditorOff = []string{"GIT_EDITOR=true"}
 // could not go on".
 func (r *Repo) ContinueRebase(ctx context.Context) error {
 	if _, stderr, err := runGitEnv(ctx, r.git, r.top, gitEditorOff, "-c", "commit.cleanup=strip", "rebase", "--continue"); err != nil {
-		return gitFailed("git rebase --continue: %s", whyFailed(stderr, err))
+		return said(CommandRebase+" --continue", stderr, gitFailed("git rebase --continue: %s", whyFailed(stderr, err)))
 	}
 	return nil
 }
@@ -79,7 +79,7 @@ func (r *Repo) ContinueRebase(ctx context.Context) error {
 // are resolved (`--continue` refuses to record an empty commit).
 func (r *Repo) SkipRebase(ctx context.Context) error {
 	if _, stderr, err := runGitEnv(ctx, r.git, r.top, gitEditorOff, "-c", "commit.cleanup=strip", "rebase", "--skip"); err != nil {
-		return gitFailed("git rebase --skip: %s", whyFailed(stderr, err))
+		return said(CommandRebase+" --skip", stderr, gitFailed("git rebase --skip: %s", whyFailed(stderr, err)))
 	}
 	return nil
 }

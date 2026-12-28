@@ -16,7 +16,7 @@
     "pending_bodies": { "type": "array", "description": "there only when the sync left a changed body uncommitted", "items": { "type": "string" } },
     "pending_stash": {
       "type": "array",
-      "description": "there only when a stash the sync made could not be put back",
+      "description": "there only when the stash holds an entry that git made for a rebase (autostash)",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -24,7 +24,8 @@
         "properties": {
           "ref": { "type": "string" },
           "commit": { "type": "string" },
-          "paths": { "type": "array", "items": { "type": "string" } }
+          "paths": { "type": "array", "items": { "type": "string" } },
+          "copy": { "type": "boolean", "description": "there only when it is true: this checkout has every change in the entry, so drop it and do not pop it" }
         }
       }
     },

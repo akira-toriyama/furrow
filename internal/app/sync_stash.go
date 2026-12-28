@@ -6,6 +6,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"strings"
@@ -17,11 +18,153 @@ import (
 // StashEntry is one autostash entry left holding working-tree changes. Commit is
 // the stable handle (the stash@{N} in Ref is an INDEX that shifts as entries are
 // pushed and dropped); Paths says which files are in there, so "did it eat my
-// body?" is answerable without running git.
+// body?" is answerable without running git. Copy is MarkStashCopies's: this
+// checkout has every change in the entry, so it is one to drop and not to pop.
 type StashEntry struct {
 	Ref    string   `json:"ref"`
 	Commit string   `json:"commit"`
 	Paths  []string `json:"paths"`
+	Copy   bool     `json:"copy,omitempty"`
+}
+
+// MarkStashCopies sets Copy on the entries of p.PendingStash this checkout
+// already has every change of, as it stands now that the sync is over. A sync
+// that clears a dead rebase stores its autostash first and puts the files back
+// after (settlePull), and the entry then stays until somebody drops it: named
+// as changes to pop back, it had git refuse the pop or merge old text over what
+// was written since. It is looked at each time, not remembered, since a change
+// that was discarded meanwhile is in the entry alone.
+func (a *App) MarkStashCopies(ctx context.Context, p *SyncProgress) {
+	if len(p.PendingStash) == 0 {
+		return
+	}
+	ctx = context.WithoutCancel(ctx) // a cancelled sync reports too
+	r, err := gitrepo.Open(ctx, a.Dir)
+	if err != nil {
+		return
+	}
+	for i := range p.PendingStash {
+		p.PendingStash[i].Copy = hasStashed(ctx, r, p.PendingStash[i].Commit)
+	}
+}
+
+// hasStashed reports whether this checkout has every change in the stash entry
+// commit: each file as the entry has it, in the working tree or in a commit
+// made since, or one that has the entry's change among others, merged with it or
+// written since. Any failure to tell is a no.
+func hasStashed(ctx context.Context, r *gitrepo.Repo, commit string) bool {
+	left, err := r.StashUnmatched(ctx, commit)
+	if err != nil {
+		return false
+	}
+	paths := make([]string, len(left))
+	for i, f := range left {
+		if f.Stashed == nil {
+			return false
+		}
+		paths[i] = f.Path
+	}
+	now := r.WorktreeTexts(ctx, paths...)
+	for _, f := range left {
+		have, there := now[f.Path]
+		if !there {
+			return false
+		}
+		if kind, shard := shardKindOf(r.DirSpec(), f.Path); shard {
+			merged, disputed, err := core.MergeShard(kind, f.Base, have, f.Stashed)
+			if err != nil || len(disputed) > 0 || !bytes.Equal(merged, have) {
+				return false
+			}
+			continue
+		}
+		if !changedToo(f.Base, f.Stashed, have) {
+			return false
+		}
+	}
+	return true
+}
+
+// changedToo reports whether have holds the change from base to stashed among
+// its own: every line stashed took out of base is out of it, and every line
+// stashed wrote is among those it has beyond base's, in their order. Blank lines
+// do not count, since the rewrite of a merged body moves them, and a change of
+// nothing else is not found.
+//
+// git's own merge does not answer it. A line that both sides wrote after
+// different neighbours is a conflict to it, and twice in the file for a union
+// merge.
+func changedToo(base, stashed, have []byte) bool {
+	from := textLines(base)
+	out, written, ok := lineChange(from, textLines(stashed))
+	if !ok || len(out)+len(written) == 0 {
+		return false
+	}
+	outHere, writtenHere, ok := lineChange(from, textLines(have))
+	return ok && hasInOrder(out, outHere) && hasInOrder(written, writtenHere)
+}
+
+func textLines(text []byte) []string {
+	var lines []string
+	for line := range strings.Lines(string(text)) {
+		if !blankLine(line) {
+			lines = append(lines, strings.TrimSuffix(line, "\n"))
+		}
+	}
+	return lines
+}
+
+// hasInOrder reports whether whole has the items of part, in their order.
+func hasInOrder[T comparable](part, whole []T) bool {
+	for _, v := range whole {
+		if len(part) > 0 && part[0] == v {
+			part = part[1:]
+		}
+	}
+	return len(part) == 0
+}
+
+// lineChange is what takes from to to, by their longest common subsequence: the
+// places in from of the lines taken out, and the lines written. ok is false for
+// two texts too far apart to be compared in the memory it allows itself.
+func lineChange(from, to []string) (out []int, written []string, ok bool) {
+	at := 0
+	for at < len(from) && at < len(to) && from[at] == to[at] {
+		at++
+	}
+	a, b := from[at:], to[at:]
+	for len(a) > 0 && len(b) > 0 && a[len(a)-1] == b[len(b)-1] {
+		a, b = a[:len(a)-1], b[:len(b)-1]
+	}
+	const most = 1 << 22
+	wide := len(b) + 1
+	if (len(a)+1)*wide > most {
+		return nil, nil, false
+	}
+	// common[i*wide+j] is the length of the longest one of a[i:] and b[j:].
+	common := make([]int32, (len(a)+1)*wide)
+	for i := len(a) - 1; i >= 0; i-- {
+		for j := len(b) - 1; j >= 0; j-- {
+			if a[i] == b[j] {
+				common[i*wide+j] = common[(i+1)*wide+j+1] + 1
+			} else {
+				common[i*wide+j] = max(common[(i+1)*wide+j], common[i*wide+j+1])
+			}
+		}
+	}
+	i, j := 0, 0
+	for i < len(a) || j < len(b) {
+		switch {
+		case i < len(a) && j < len(b) && a[i] == b[j]:
+			i, j = i+1, j+1
+		case j == len(b) || i < len(a) && common[(i+1)*wide+j] >= common[i*wide+j+1]:
+			out = append(out, at+i)
+			i++
+		default:
+			written = append(written, b[j])
+			j++
+		}
+	}
+	return out, written, true
 }
 
 // autostashCommits is the cheap BEFORE probe: the oids of the autostash entries
@@ -175,7 +318,8 @@ func unmergedSteps(ctx context.Context, r *gitrepo.Repo, unmerged []string, entr
 // ClearedRebase is SyncProgress.ClearedRebase: the commit the dead rebase had
 // stashed the working tree into (absent when it died before that), and whether
 // it is now an entry of the stash, listed in PendingStash too. Stashed is false
-// when the working tree still held all of it.
+// when the working tree still held all of it. An entry whose files the same sync
+// put back afterwards is marked there (StashEntry.Copy).
 type ClearedRebase struct {
 	Autostash string `json:"autostash,omitempty"`
 	Stashed   bool   `json:"stashed"`

@@ -891,7 +891,7 @@ func TestTheNextWriterPutsBackWhatGitHadStoredInTheStash(t *testing.T) {
 		t.Fatalf("the next write: %v", err)
 	}
 	notes := strings.Join(w.TakeNotes(), "\n")
-	for _, want := range []string{"stash@{0}", "git stash drop"} {
+	for _, want := range []string{"stash@{0}", " stash drop 'stash@{0}'`), not to pop"} {
 		if !strings.Contains(notes, want) {
 			t.Errorf("the note must carry %q: %s", want, notes)
 		}
