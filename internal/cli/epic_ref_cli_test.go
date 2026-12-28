@@ -225,22 +225,22 @@ func TestATaskIDIsNoEpicReference(t *testing.T) {
 	// task's id adds there for the command (TestMissOnTheOtherEntitysIdNamesItsCommands).
 	refuse := func(ref string, clause func(live string) string) {
 		t.Helper()
-		before := state()
+		before, id := state(), strings.ToLower(ref) // the hint has the board's spelling
 		// The epic the command is about: the miss says what the id is.
 		const anyLane = " <lane>` with a task lane (inbox, backlog, ready, in-progress, waiting, done, icebox, bin)"
 		for _, c := range []struct {
 			args []string
 			live string
 		}{
-			{[]string{"epic", "show", ref}, "read it with `furrow show " + ref + "`"},
+			{[]string{"epic", "show", ref}, "read it with `furrow show " + id + "`"},
 			{[]string{"epic", "set", ref, "--goal", "x"}, "`furrow set` takes no --goal"},
 			{[]string{"epic", "set", ref, "--anchor", "2027-02-05"}, "`furrow set` takes no --anchor"},
-			{[]string{"epic", "move", ref, "active"}, "use `furrow move " + ref + anyLane},
-			{[]string{"epic", "move", ref, "someday"}, "use `furrow move " + ref + anyLane},
-			{[]string{"epic", "done", ref}, "use `furrow done " + ref + "`"},
-			{[]string{"epic", "done", ref, "--activate", next}, "use `furrow done " + ref + "`"},
-			{[]string{"epic", "rm", ref}, "use `furrow rm " + ref + "`"},
-			{[]string{"epic", "rm", ref, "--yes"}, "use `furrow rm " + ref + "`"},
+			{[]string{"epic", "move", ref, "active"}, "use `furrow move " + id + anyLane},
+			{[]string{"epic", "move", ref, "someday"}, "use `furrow move " + id + anyLane},
+			{[]string{"epic", "done", ref}, "use `furrow done " + id + "`"},
+			{[]string{"epic", "done", ref, "--activate", next}, "use `furrow done " + id + "`"},
+			{[]string{"epic", "rm", ref}, "use `furrow rm " + id + "`"},
+			{[]string{"epic", "rm", ref, "--yes"}, "use `furrow rm " + id + "`"},
 		} {
 			fe, _ := runErr(t, c.args...)
 			want := "unknown epic \"" + ref + "\"" + clause(" (it is a task — "+c.live+")")
@@ -271,7 +271,7 @@ func TestATaskIDIsNoEpicReference(t *testing.T) {
 		}
 	}
 	refuse(task, func(live string) string { return live })
-	refuse(strings.ToUpper(task), func(string) string { return "" })
+	refuse(strings.ToUpper(task), func(live string) string { return live })
 	mustRun(t, "done", task)
 	mustRun(t, "archive", task, "--yes")
 	archived := " (it is an archived task — read it with `furrow show " + task + " --archived`)"
@@ -398,6 +398,33 @@ func TestMissOnTheOtherEntitysIdNamesItsCommands(t *testing.T) {
 	} {
 		if fe, _ := runErr(t, c.args...); fe == nil || fe.Msg != c.want {
 			t.Errorf("%q = %+v; want the miss %q", c.args, fe, c.want)
+		}
+	}
+}
+
+// An id is read in any letter case, so the other entity's id typed in upper case
+// is that entity's too, and the command named for it has the id as the board
+// spells it. It was a plain miss, which reads as a typo.
+func TestTheOtherEntitysIdIsKnownInUpperCase(t *testing.T) {
+	boxOne, _, task := epicRefBoard(t)
+	epic, upper := strings.ToUpper(boxOne), strings.ToUpper(task)
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"set", epic, "--title", "x"}, "task not found: " + epic + " (it is an epic — use `furrow epic set " + boxOne + " --title …`)"},
+		{[]string{"check", epic, "0"}, "task not found: " + epic + " (it is an epic, and this command takes tasks only)"},
+		{[]string{"set", task, epic, "--add-label", "q"}, "1 of 2 ids not found — nothing was set (" + boxOne + ` "` + epic + `" is an epic — use ` + "`furrow epic set " + boxOne + " --add-label …`)"},
+		{[]string{"rm", epic, "--yes"}, "1 of 1 ids not found — nothing was removed (" + boxOne + " is an epic — use `furrow epic rm " + boxOne + "`)"},
+		{[]string{"rm", epic, boxOne, "--yes"}, "2 of 2 ids not found — nothing was removed (" + boxOne + " is an epic — use `furrow epic rm " + boxOne + "`)"},
+		{[]string{"archive", epic, "--yes"}, "1 of 1 ids not found — nothing was archived (" + boxOne + " is an epic, and epics are never archived)"},
+		{[]string{"unarchive", epic}, "1 of 1 ids not found in the archive — nothing was restored (" + boxOne + " is an epic, and epics are never archived)"},
+		{[]string{"reconcile", epic}, "1 of 1 ids not found — nothing was reconciled (" + boxOne + " is an epic — `reconcile` takes tasks; `furrow note " + boxOne + " <text>` writes in an epic's body)"},
+		{[]string{"epic", "show", upper}, "unknown epic \"" + upper + "\" (it is a task — read it with `furrow show " + task + "`)"},
+		{[]string{"epic", "move", upper, "ready"}, "unknown epic \"" + upper + "\" (it is a task — use `furrow move " + task + " ready`)"},
+	} {
+		if fe, _ := runErr(t, c.args...); fe == nil || fe.Msg != c.want {
+			t.Errorf("%q = %+v; want %q", c.args, fe, c.want)
 		}
 	}
 }

@@ -395,15 +395,12 @@ func newEpicSearchCmd() *cobra.Command {
 			if repo != "" {
 				if outside, noRepo, err := run.CountHiddenEpics(o); err == nil {
 					line := sameFilters(cmd, "epic search", "lane", "label", "epic", "regex") + " --" + allReposFlag
-					if strings.HasPrefix(term, "-") {
-						line += " --"
-					}
-					hintEpicsOutsideScope(line+" "+core.ShellQuote(term), repo, outside, noRepo)
+					hintEpicsOutsideScope(searchLine(line, term), repo, outside, noRepo)
 				}
 			}
 			hintCapped(len(hits), f.limit, "", func() (int, error) { return len(matched), nil })
 			if tasks != nil {
-				hintEpicSearchTasks(tasks)
+				hintEpicSearchTasks(cmd, term, tasks)
 			}
 			return emitEpicSearch(hits, allMatches)
 		},
