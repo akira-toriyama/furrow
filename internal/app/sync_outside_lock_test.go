@@ -23,8 +23,14 @@ import (
 // to tell its children which repository they are in are unset.
 func hookScript(t *testing.T, path, git, clone, body string) {
 	t.Helper()
-	text := "#!/bin/sh\nunset " + strings.Join(gittest.GitLocalEnvVars, " ") + "\n" +
-		"G=" + strconv.Quote(git) + "\nW=" + strconv.Quote(clone) + "\n" + body
+	gitScript(t, path, git, "unset "+strings.Join(gittest.GitLocalEnvVars, " ")+"\nW="+strconv.Quote(clone)+"\n"+body)
+}
+
+// gitScript is hookScript for a git of the tests' own on PATH, which passes on
+// every variable: furrow names an index of its own for some commands.
+func gitScript(t *testing.T, path, git, body string) {
+	t.Helper()
+	text := "#!/bin/sh\nG=" + strconv.Quote(git) + "\n" + body
 	if err := os.WriteFile(path, []byte(text), 0o755); err != nil { //nolint:gosec // a hook and a transport must be executable
 		t.Fatal(err)
 	}
@@ -53,7 +59,7 @@ func TestSyncPushesWhatItsTurnEndedOnNotACommitAPullOnlySyncHolds(t *testing.T) 
 	// git reads the branch it pushes before it connects, so no hook of the
 	// push comes early enough: the wait is in front of git itself.
 	bin := t.TempDir()
-	hookScript(t, filepath.Join(bin, "git"), git, cloneB,
+	gitScript(t, filepath.Join(bin, "git"), git,
 		"sub=\nskip=\nfor a in \"$@\"; do\n"+
 			"  if [ -n \"$skip\" ]; then skip=; continue; fi\n"+
 			"  case \"$a\" in -c|-C) skip=1 ;; -*) ;; *) sub=$a; break ;; esac\n"+

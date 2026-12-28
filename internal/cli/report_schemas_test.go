@@ -74,7 +74,8 @@ func TestEveryReportFitsItsSchema(t *testing.T) {
 		SyncProgress: &app.SyncProgress{
 			Committed: true, Pulled: true, Pushed: true, Conflict: true, Complete: true, LocalOnly: true,
 			CommittedBodies: []string{"t-1"}, PendingBodies: []string{"t-2"},
-			PendingStash:  []app.StashEntry{{Ref: "stash@{0}", Commit: "abc", Paths: []string{".furrow/tasks/t-1.json"}}},
+			PendingStash: []app.StashEntry{{Ref: "stash@{0}", Commit: "abc", Paths: []string{".furrow/tasks/t-1.json"}, Copy: true},
+				{Ref: "stash@{1}", Commit: "def", Paths: []string{"notes.md"}}},
 			ClearedRebase: &app.ClearedRebase{Autostash: "abc", Stashed: true},
 			ForeignFiles:  []string{".furrow/tasks/t-1.json~"},
 			Switches:      []app.EpicSwitch{{Epic: "e-1", Title: "an epic", At: at}},
