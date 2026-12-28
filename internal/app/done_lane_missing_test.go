@@ -10,11 +10,11 @@ import (
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
-// noDoneLaneBoards are the two boards with no done lane, each the init
-// template's with its done lane renamed in lanes.order alone: lanes.done still
-// names "done", or it was deleted and so is "done" by default. The order ends
-// with bin, which stands in for the done lane. says opens the refusal, warns
-// the config's warning.
+// noDoneLaneBoards are boards with no done lane, each the init template's with
+// its done lane renamed in lanes.order alone: lanes.done still names "done", or
+// it was deleted or emptied and so is "done" by default. The order ends with
+// bin, which stands in for the done lane. says opens the refusal, warns the
+// config's warning.
 var noDoneLaneBoards = map[string]struct{ doc, says, warns string }{
 	"lanes.done written": {
 		"[lanes]\norder = [\"inbox\", \"ready\", \"完了\", \"icebox\", \"bin\"]\ndone = \"done\"\nterminal = [\"完了\", \"icebox\", \"bin\"]\n",
@@ -25,6 +25,11 @@ var noDoneLaneBoards = map[string]struct{ doc, says, warns string }{
 		"[lanes]\norder = [\"inbox\", \"ready\", \"完了\", \"icebox\", \"bin\"]\nterminal = [\"完了\", \"icebox\", \"bin\"]\n",
 		`lanes.done is unset in the board's config.toml, and its default "done" is not in lanes.order`,
 		`lanes.done is unset, and its default "done" is not in lanes.order`,
+	},
+	"lanes.done empty": {
+		"[lanes]\norder = [\"inbox\", \"ready\", \"完了\", \"icebox\", \"bin\"]\ndone = \"\"\nterminal = [\"完了\", \"icebox\", \"bin\"]\n",
+		`lanes.done is empty in the board's config.toml, and its default "done" is not in lanes.order`,
+		`lanes.done is empty, and its default "done" is not in lanes.order`,
 	},
 }
 

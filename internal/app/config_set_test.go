@@ -69,6 +69,42 @@ func boardWithConfig(t *testing.T, doc string) (a *App, path string) {
 	return a, path
 }
 
+// A config.toml that is a link to a file of the board is read through and
+// replaced by the file `config set` writes, as every file of the board is
+// (fsstore.WriteFileIn). Written through, the edit would land in a file no
+// furrow command names. The user's config.toml is the one that is written
+// through its link (internal/cli: TestConfigSetUserStillWritesThroughALinkedUserConfig).
+func TestConfigSetBoardReplacesALinkInsideTheBoard(t *testing.T) {
+	a := newFSApp(t)
+	const doc = "[priority]\nstep = 20\n"
+	target := filepath.Join(a.Dir, "shared.toml")
+	path := filepath.Join(a.Dir, "config.toml")
+	if err := os.WriteFile(target, []byte(doc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("shared.toml", path); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	if _, err := a.ConfigSetBoard("priority.step", "30"); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Lstat(path); err != nil {
+		t.Fatal(err)
+	} else if !fi.Mode().IsRegular() {
+		t.Errorf("config.toml after the set has the mode %v, want a plain file", fi.Mode())
+	}
+	if got, _ := os.ReadFile(path); string(got) != "[priority]\nstep = 30\n" {
+		t.Errorf("config.toml = %q, want the target's text with the edit", got)
+	}
+	if got, _ := os.ReadFile(target); string(got) != doc {
+		t.Errorf("the link's target = %q, want it left as it was", got)
+	}
+}
+
 // A lane another key names cannot leave the order. The guard compared the edit
 // with the file MINUS the key alone, and there the board's own lanes are
 // missing already (an unset order is the default one), so the keys the write

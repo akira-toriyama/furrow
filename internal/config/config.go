@@ -28,7 +28,7 @@ type raw struct {
 	Lanes struct {
 		Order    []string `toml:"order"`
 		Default  string   `toml:"default"`
-		Done     string   `toml:"done"`
+		Done     *string  `toml:"done"` // "" gets the default, as unset does; a warning tells the two apart
 		Terminal []string `toml:"terminal"`
 	} `toml:"lanes"`
 	// Epic holds three keys of its own and one table, [epic.lanes]. The two lane
@@ -557,9 +557,16 @@ func fromRaw(r raw, mistyped []string) (*Config, []string, error) {
 	// else its last lane) keeps reads going, and every close and archive is
 	// refused (DoneLaneMissing). The unset one closed into the last lane once,
 	// and the init template's last lane is bin.
-	done := r.Lanes.Done
-	if done == "" {
-		done = defaultDoneLane
+	done, unnamed := defaultDoneLane, ""
+	switch {
+	case slices.Contains(mistyped, "lanes.done"):
+		unnamed = "of the wrong type"
+	case r.Lanes.Done == nil:
+		unnamed = "unset"
+	case *r.Lanes.Done == "":
+		unnamed = "empty"
+	default:
+		done = *r.Lanes.Done
 	}
 	c.DoneLane = done
 	if !slices.Contains(c.Lanes, done) {
@@ -567,10 +574,10 @@ func fromRaw(r raw, mistyped []string) (*Config, []string, error) {
 		if !slices.Contains(c.Lanes, c.DoneLane) {
 			c.DoneLane = c.Lanes[len(c.Lanes)-1]
 		}
-		c.DoneLaneMissing, c.DoneLaneUnset = done, r.Lanes.Done == ""
+		c.DoneLaneMissing, c.DoneLaneUnnamed = done, unnamed
 		said := fmt.Sprintf("lanes.done %q is", done)
-		if c.DoneLaneUnset {
-			said = fmt.Sprintf("lanes.done is unset, and its default %q is", done)
+		if unnamed != "" {
+			said = fmt.Sprintf("lanes.done is %s, and its default %q is", unnamed, done)
 		}
 		errs = append(errs, len(warn))
 		warn = append(warn, fmt.Sprintf("%s not in lanes.order, so the board has no done lane: a write that closes or archives a task is refused, and reads take %q for it", said, c.DoneLane))

@@ -221,31 +221,31 @@ func TestATaskIDIsNoEpicReference(t *testing.T) {
 		return mustRun(t, "--json", "epic", "ls", "--all") + mustRun(t, "--json", "ls", "--all")
 	}
 
-	// clause is what a miss adds after the epic's own words; show is what
-	// `epic show` adds, the one command here that only reads.
-	refuse := func(ref, clause, show string) {
+	// clause is what a miss adds after the epic's own words, given what a live
+	// task's id adds there for the command (TestMissOnTheOtherEntitysIdNamesItsCommands).
+	refuse := func(ref string, clause func(live string) string) {
 		t.Helper()
 		before := state()
 		// The epic the command is about: the miss says what the id is.
-		for _, args := range [][]string{
-			{"epic", "show", ref},
-			{"epic", "set", ref, "--goal", "x"},
-			{"epic", "set", ref, "--anchor", "2027-02-05"},
-			{"epic", "move", ref, "active"},
-			{"epic", "move", ref, "someday"},
-			{"epic", "done", ref},
-			{"epic", "done", ref, "--activate", next},
-			{"epic", "move", ref, "someday"},
-			{"epic", "rm", ref},
-			{"epic", "rm", ref, "--yes"},
+		const anyLane = " <lane>` with a task lane (inbox, backlog, ready, in-progress, waiting, done, icebox, bin)"
+		for _, c := range []struct {
+			args []string
+			live string
+		}{
+			{[]string{"epic", "show", ref}, "read it with `furrow show " + ref + "`"},
+			{[]string{"epic", "set", ref, "--goal", "x"}, "`furrow set` takes no --goal"},
+			{[]string{"epic", "set", ref, "--anchor", "2027-02-05"}, "`furrow set` takes no --anchor"},
+			{[]string{"epic", "move", ref, "active"}, "use `furrow move " + ref + anyLane},
+			{[]string{"epic", "move", ref, "someday"}, "use `furrow move " + ref + anyLane},
+			{[]string{"epic", "done", ref}, "use `furrow done " + ref + "`"},
+			{[]string{"epic", "done", ref, "--activate", next}, "use `furrow done " + ref + "`"},
+			{[]string{"epic", "rm", ref}, "use `furrow rm " + ref + "`"},
+			{[]string{"epic", "rm", ref, "--yes"}, "use `furrow rm " + ref + "`"},
 		} {
-			fe, _ := runErr(t, args...)
-			want := "unknown epic \"" + ref + "\"" + clause
-			if args[1] == "show" {
-				want = "unknown epic \"" + ref + "\"" + show
-			}
+			fe, _ := runErr(t, c.args...)
+			want := "unknown epic \"" + ref + "\"" + clause(" (it is a task — "+c.live+")")
 			if fe == nil || fe.Kind != core.KindEpicNotFound || fe.Code != core.CodeValidation || fe.Msg != want {
-				t.Errorf("%q = %+v; want epic-not-found exit 2 saying %q", args, fe, want)
+				t.Errorf("%q = %+v; want epic-not-found exit 2 saying %q", c.args, fe, want)
 			}
 		}
 		// An epic another command or flag names.
@@ -270,12 +270,12 @@ func TestATaskIDIsNoEpicReference(t *testing.T) {
 			t.Fatalf("a command on %s changed the board:\n%s\nwant\n%s", ref, after, before)
 		}
 	}
-	refuse(task, " (it is a task — use `furrow set|done|…`)", " (it is a task — read it with `furrow show "+task+"`)")
-	refuse(strings.ToUpper(task), "", "")
+	refuse(task, func(live string) string { return live })
+	refuse(strings.ToUpper(task), func(string) string { return "" })
 	mustRun(t, "done", task)
 	mustRun(t, "archive", task, "--yes")
 	archived := " (it is an archived task — read it with `furrow show " + task + " --archived`)"
-	refuse(task, archived, archived)
+	refuse(task, func(string) string { return archived })
 
 	// The epic's own refs, a title phrase that holds the task id among them.
 	for i, ref := range []string{box, strings.ToUpper(box), box[:len(box)-1], "left behind", "what " + task} {
@@ -291,11 +291,11 @@ func TestATaskIDIsNoEpicReference(t *testing.T) {
 // command handed an epic's id says so and names the epic command that does
 // what was asked, spelled with the epic's id so it can be pasted (t-q5jt:
 // "use `furrow epic set|done|…`" named none), or that the command has no epic
-// twin; an epic command handed a task's id names the task commands. Kind and
+// twin; an epic command handed a task's id names the task command the same way
+// (t-s000: "use `furrow set|done|…`"), and the flag a task has none of. Kind and
 // exit stay the miss's own, and an id that exists nowhere gets no such clause.
 func TestMissOnTheOtherEntitysIdNamesItsCommands(t *testing.T) {
 	boxOne, boxTwo, task := epicRefBoard(t)
-	const taskHint = " (it is a task — use `furrow set|done|…`)"
 	file := filepath.Join(t.TempDir(), "a.txt")
 	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
@@ -352,20 +352,38 @@ func TestMissOnTheOtherEntitysIdNamesItsCommands(t *testing.T) {
 		fe.Msg != "unknown epic \""+task+"\" (it is a task — read it with `furrow show "+task+"`)" || len(fe.Candidates) != 2 {
 		t.Errorf("epic show <task> = %+v; want epic-not-found exit 2 with its candidates, naming `furrow show %s`", fe, task)
 	}
-	for _, args := range [][]string{
-		{"epic", "set", task, "--title", "x"},
-		{"epic", "move", task, "active"},
-		{"epic", "move", task, "someday"},
-		{"epic", "done", task},
-		{"epic", "done", task, "--activate", boxOne},
-		{"epic", "move", task, "someday"},
-		{"epic", "rm", task},
+	// An epic lane that tasks have too is passed on.
+	mustRun(t, "config", "set", "epic.lanes.order", "active,shortlist,someday,standing,waiting,achieved,dropped")
+	const taskLanes = "inbox, backlog, ready, in-progress, waiting, done, icebox, bin"
+	for _, c := range []struct {
+		args []string
+		hint string
+	}{
+		{[]string{"epic", "set", task, "--title", "x"}, "use `furrow set " + task + " --title …`"},
+		{[]string{"epic", "set", task, "--add-dep", boxTwo, "--title", "x"}, "use `furrow set " + task + " --title … --add-dep …`"},
+		{[]string{"epic", "set", task, "--title", "x", "--goal", "g", "--splice", "--successor", boxTwo}, "`furrow set` takes no --goal / --successor / --splice"},
+		{[]string{"epic", "set", task, "--title", "x", "--anchor", "2027-01-02"}, "`furrow set` takes no --anchor"},
+		{[]string{"epic", "set", task, "--title", "x", "--clear-anchor"}, "`furrow set` takes no --clear-anchor"},
+		{[]string{"epic", "move", task, "active"}, "use `furrow move " + task + " <lane>` with a task lane (" + taskLanes + ")"},
+		{[]string{"epic", "move", boxTwo, task, "dropped"}, "use `furrow move " + task + " <lane>` with a task lane (" + taskLanes + ")"},
+		{[]string{"epic", "move", task, "waiting"}, "use `furrow move " + task + " waiting`"},
+		{[]string{"epic", "move", task, "achieved"}, "use `furrow done " + task + "`"},
+		{[]string{"epic", "done", task}, "use `furrow done " + task + "`"},
+		{[]string{"epic", "done", task, "--activate", boxOne}, "use `furrow done " + task + "`"},
+		{[]string{"epic", "rm", task}, "use `furrow rm " + task + "`"},
 	} {
-		fe, _ := runErr(t, args...)
-		if want := "unknown epic \"" + task + "\"" + taskHint; fe == nil || fe.Kind != core.KindEpicNotFound || fe.Code != core.CodeValidation || fe.Msg != want || len(fe.Candidates) != 2 {
-			t.Errorf("%q = %+v; want epic-not-found exit 2 with its candidates, saying %q", args, fe, want)
+		fe, _ := runErr(t, c.args...)
+		if want := "unknown epic \"" + task + "\" (it is a task — " + c.hint + ")"; fe == nil || fe.Kind != core.KindEpicNotFound || fe.Code != core.CodeValidation || fe.Msg != want || len(fe.Candidates) != 2 {
+			t.Errorf("%q = %+v; want epic-not-found exit 2 with its candidates, saying %q", c.args, fe, want)
 		}
 	}
+	// What the hint says is what the task command takes.
+	for _, args := range [][]string{{"set", task, "--title", "x"}, {"move", task, "waiting"}, {"done", task}, {"rm", task, "--yes"}} {
+		if out := mustRun(t, args...); !strings.Contains(out, task) {
+			t.Errorf("the hinted %q did not run: %s", args, out)
+		}
+	}
+	task = addTask(t, "another", "-e", boxOne)
 
 	// A plain miss on either side, and a `-e` that names a task (the task
 	// commands are no remedy for filing under an epic), keep their message.
@@ -416,6 +434,37 @@ func TestMoveOnAnEpicNamesEpicMove(t *testing.T) {
 			t.Errorf("%q = %+v; want unknown-lane", args, fe)
 		}
 	}
+}
+
+// The other way round, `furrow epic move` handed a task's id says so before it
+// judges the lane: `epic move <task> ready` answered with the epic lanes and never
+// said that the id is a task's (t-s000). A command that names no task still hears
+// about the lane.
+func TestEpicMoveOnATaskSaysSoBeforeTheLane(t *testing.T) {
+	boxOne, boxTwo, task := epicRefBoard(t)
+	const taskLanes = "inbox, backlog, ready, in-progress, waiting, done, icebox, bin"
+	refuse := func(clause string, args ...string) {
+		t.Helper()
+		fe, _ := runErr(t, append([]string{"epic", "move"}, args...)...)
+		if want := "unknown epic \"" + task + "\" (" + clause + ")"; fe == nil || fe.Kind != core.KindEpicNotFound || fe.Code != core.CodeValidation || fe.Msg != want || len(fe.Candidates) != 2 {
+			t.Errorf("epic move %q = %+v; want epic-not-found exit 2 with its candidates, saying %q", args, fe, want)
+		}
+	}
+	refuse("it is a task — use `furrow move "+task+" ready`", task, "ready")
+	refuse("it is a task — use `furrow move "+task+" done`", task, "done")
+	refuse("it is a task — use `furrow move "+task+" <lane>` with a task lane ("+taskLanes+")", task, "nolane")
+	refuse("it is a task — use `furrow move "+task+" ready`", boxOne, "t-nope0", task, "ready")
+	refuse("it is a task — use `furrow move "+task+" ready`", task, "ready", "--activate", boxOne)
+	for _, args := range [][]string{{boxOne, "ready"}, {boxOne, boxTwo, "ready"}, {"t-nope0", "ready"}, {"no such epic", "nolane"}} {
+		if fe, _ := runErr(t, append([]string{"epic", "move"}, args...)...); fe == nil || fe.Kind != core.KindUnknownLane {
+			t.Errorf("epic move %q = %+v; want unknown-lane", args, fe)
+		}
+	}
+	// What the hint says is what the task command takes.
+	mustRun(t, "move", task, "ready")
+	mustRun(t, "done", task)
+	mustRun(t, "archive", task, "--yes")
+	refuse("it is an archived task — read it with `furrow show "+task+" --archived`", task, "ready")
 }
 
 // A merge footer naming an epic gets the epic command `move` names for the same

@@ -97,6 +97,9 @@ func (a *App) EpicMove(refs []string, lane string, o EpicMoveOpts) (*EpicMoveRes
 	}
 	lanes := a.EpicLanes()
 	if !slices.Contains(lanes.Order, lane) {
+		if err := a.taskMovedErr(refs, lane); err != nil {
+			return nil, err
+		}
 		return nil, a.unknownEpicLaneErr(subject, lane)
 	}
 	// One read of the epics: the references resolve, the rules judge, and the
@@ -120,7 +123,7 @@ func (a *App) EpicMove(refs []string, lane string, o EpicMoveOpts) (*EpicMoveRes
 	for _, ref := range refs {
 		id, err := a.resolveEpicIn(ref, epics)
 		if err != nil {
-			return nil, a.epicSubjectMiss(ref, false, err)
+			return nil, a.epicSubjectMiss(ref, taskUse{cmd: "move", lane: lane}, err)
 		}
 		if !slices.Contains(ids, id) {
 			ids = append(ids, id)

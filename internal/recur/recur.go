@@ -103,10 +103,6 @@ func partInt(parts []rulePart, name string) (int, bool) {
 	return 0, false
 }
 
-// numberWords are the parts a line gives one number, with the word a refusal
-// of the number names them by.
-var numberWords = map[string]string{"COUNT": "count", "INTERVAL": "interval"}
-
 // numberFault says what is wrong with the number a COUNT or INTERVAL gives,
 // "" when nothing is. It is read before the library parses a line, which
 // refused a number past an int in Go's own words (`strconv.Atoi: parsing …:
@@ -127,21 +123,127 @@ func numberFault(name, value string) string {
 	return ""
 }
 
-// refuseNumbers rejects the first COUNT or INTERVAL numberFault faults. typed
-// is the line as typed, which the refusal names; "" for a stored line, whose
-// refusal names it already.
-func refuseNumbers(parts []rulePart, typed string) error {
-	for _, p := range parts {
-		word, ok := numberWords[p.name]
-		if !ok {
+// numberLists are the parts a line gives a list of numbers, with what each
+// number may be: lo to hi and, where the part also counts from the end, -lo to
+// -hi. The bounds are the library's (rrule-go v1.8.2 rrule.go:263).
+var numberLists = map[string]struct {
+	lo, hi  int
+	fromEnd bool
+}{
+	"BYMONTH":    {1, 12, false},
+	"BYMONTHDAY": {1, 31, true},
+	"BYYEARDAY":  {1, 366, true},
+	"BYWEEKNO":   {1, 53, true},
+	"BYSETPOS":   {1, 366, true},
+	"BYEASTER":   {minEaster, maxEaster, false},
+}
+
+// listFault is numberFault for a part of numberLists: one sentence for a value
+// that is no list of numbers and for a number out of the part's bounds. A
+// BYEASTER out of them passes here, because refuseOutOfReach says why it is.
+func listFault(name, value string) string {
+	of := numberLists[name]
+	for _, s := range strings.Split(value, ",") {
+		n, err := strconv.Atoi(s)
+		if err == nil && (n >= of.lo && n <= of.hi || of.fromEnd && -n >= of.lo && -n <= of.hi || name == "BYEASTER") {
 			continue
 		}
-		if why := numberFault(p.name, p.value); why != "" {
-			if typed == "" {
-				return fmt.Errorf("the %s %s", word, why)
-			}
-			return fmt.Errorf("the %s in %q %s", word, typed, why)
+		bounds := fmt.Sprintf("from %d to %d", of.lo, of.hi)
+		if of.fromEnd {
+			bounds += fmt.Sprintf(" or from -%d to -%d", of.lo, of.hi)
 		}
+		return "must be a whole number " + bounds + ", or several with commas between them"
+	}
+	return ""
+}
+
+// weekdayCodes are the weekdays as a raw line spells them.
+var weekdayCodes = []string{"MO", "TU", "WE", "TH", "FR", "SA", "SU"}
+
+// weekdayFault is numberFault for a BYDAY, whose entries are weekdays that may
+// have a number before them. Which numbers have a day to count to depends on
+// the rest of the rule, so a number that can be read is refuseZeroWeekday's
+// and refuseOutOfReach's to judge.
+func weekdayFault(value string) string {
+	for _, s := range strings.Split(value, ",") {
+		if !readsAsWeekday(s) {
+			return fmt.Sprintf("must be a weekday (%s), alone or after a whole number from 1 to 53 or from -1 to -53 (2TU, -1FR), or several with commas between them", strings.Join(weekdayCodes, ", "))
+		}
+	}
+	return ""
+}
+
+// readsAsWeekday reports whether the library reads s as a weekday, with a number
+// before it or without.
+func readsAsWeekday(s string) bool {
+	number, day := "", s
+	if len(s) > 2 {
+		number, day = s[:len(s)-2], s[len(s)-2:]
+	}
+	_, err := strconv.Atoi(number)
+	return slices.Contains(weekdayCodes, day) && (number == "" || err == nil)
+}
+
+// weekStartFault is numberFault for a WKST, which is one weekday. A number
+// before it has no meaning there (RFC 5545 §3.3.10), and the library drops it:
+// such a line is taken, as it was, so a shard that holds one still expands.
+func weekStartFault(value string) string {
+	if readsAsWeekday(value) {
+		return ""
+	}
+	return fmt.Sprintf("must be a weekday (%s)", strings.Join(weekdayCodes, ", "))
+}
+
+// untilFault is numberFault for an UNTIL. The layouts are the library's, which
+// picks one by the length of the value (rrule-go v1.8.2 str.go:27); the one
+// with a clock and no Z is taken and not offered, because it reads as UTC and
+// does not say so.
+func untilFault(value string) string {
+	layout := rrule.DateTimeFormat
+	switch len(value) {
+	case len(rrule.DateFormat):
+		layout = rrule.DateFormat
+	case len(rrule.LocalDateTimeFormat):
+		layout = rrule.LocalDateTimeFormat
+	}
+	if _, err := time.Parse(layout, value); err != nil {
+		return "must be a date that exists, as YYYYMMDD (the whole day), or an instant in UTC, as YYYYMMDDTHHMMSSZ"
+	}
+	return ""
+}
+
+// refuseValues rejects the first part of a line whose value furrow cannot take,
+// before the library parses the line: it refuses a number or a date it cannot
+// read in Go's words. typed is the line as typed, which the refusal names; ""
+// for a stored line, whose refusal names it already.
+//
+// A BYHOUR, BYMINUTE or BYSECOND is refused whatever it says (subDailyParts), so
+// its value is not read: a refusal of the number would ask for another one.
+func refuseValues(parts []rulePart, typed string) error {
+	for _, p := range parts {
+		if subDailyParts[p.name] {
+			return fmt.Errorf("%s makes a rule fire more than once a day, which furrow does not support — it promises a date, not a time of day", p.name)
+		}
+		word, why := p.name, ""
+		switch _, list := numberLists[p.name]; {
+		case p.name == "COUNT" || p.name == "INTERVAL":
+			word, why = strings.ToLower(p.name), numberFault(p.name, p.value)
+		case p.name == "BYDAY":
+			why = weekdayFault(p.value)
+		case p.name == "WKST":
+			why = weekStartFault(p.value)
+		case p.name == "UNTIL":
+			why = untilFault(p.value)
+		case list:
+			why = listFault(p.name, p.value)
+		}
+		if why == "" {
+			continue
+		}
+		if typed == "" {
+			return fmt.Errorf("the %s %s", word, why)
+		}
+		return fmt.Errorf("the %s in %q %s", word, typed, why)
 	}
 	return nil
 }
@@ -230,7 +332,7 @@ func Compile(spec string, resolveDate func(string) (time.Time, error)) (string, 
 	// furrow promises DATES. A sub-daily rule is not just useless here — it is a
 	// denial of service: one close would expand millions of occurrences. FREQ is
 	// only half of it, since BYHOUR/BYMINUTE/BYSECOND multiply a DAILY rule into
-	// the same thing.
+	// the same thing: refuseValues has turned those away.
 	if err := refuseSubDaily(opt); err != nil {
 		return "", err
 	}
@@ -257,19 +359,13 @@ func Compile(spec string, resolveDate func(string) (time.Time, error)) (string, 
 	return line, nil
 }
 
-// refuseSubDaily rejects everything that would make one rule fire more than once
-// a day, whichever spelling asks for it.
+// subDailyParts are the parts that make a DAILY rule fire more than once a day.
+var subDailyParts = map[string]bool{"BYHOUR": true, "BYMINUTE": true, "BYSECOND": true}
+
+// refuseSubDaily rejects a FREQ that makes a rule fire more than once a day.
 func refuseSubDaily(opt *rrule.ROption) error {
 	if opt.Freq > rrule.DAILY {
 		return fmt.Errorf("a recurrence finer than daily is not supported — furrow promises a date, not a time of day")
-	}
-	for _, f := range []struct {
-		name string
-		vals []int
-	}{{"BYHOUR", opt.Byhour}, {"BYMINUTE", opt.Byminute}, {"BYSECOND", opt.Bysecond}} {
-		if len(f.vals) > 0 {
-			return fmt.Errorf("%s makes a rule fire more than once a day, which furrow does not support — it promises a date, not a time of day", f.name)
-		}
 	}
 	return nil
 }
@@ -478,7 +574,7 @@ func parseRaw(typed string, resolveDate func(string) (time.Time, error)) (*rrule
 	if name, ok := repeatedPart(parts); ok {
 		return nil, fmt.Errorf("%s is written twice in %q; a rule takes each part once (RFC 5545)", name, typed)
 	}
-	if err := refuseNumbers(parts, typed); err != nil {
+	if err := refuseValues(parts, typed); err != nil {
 		return nil, err
 	}
 	opt, err := parseLine(typed)
@@ -777,12 +873,12 @@ func parseStored(line string, loc *time.Location) (*rrule.ROption, error) {
 // occurrences (t-4qy8).
 func build(line string, anchor time.Time, edge Edge, loc *time.Location) (series, error) {
 	loc = calendar(loc)
-	// The parts first: the library refuses a number past an int in Go's words.
+	// The parts first: the library refuses a value it cannot read in Go's words.
 	parts := ruleParts(line)
 	if name, ok := repeatedPart(parts); ok {
 		return series{}, fmt.Errorf("stored recurrence rule %q: %s is written twice; a rule takes each part once (RFC 5545)", line, name)
 	}
-	if err := refuseNumbers(parts, ""); err != nil {
+	if err := refuseValues(parts, ""); err != nil {
 		return series{}, fmt.Errorf("stored recurrence rule %q: %v", line, err)
 	}
 	opt, err := parseStored(line, loc)

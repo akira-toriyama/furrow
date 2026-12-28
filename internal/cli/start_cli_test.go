@@ -129,6 +129,27 @@ func TestCLIStartAfterDuePrintsTheSecondsThatTellThemApart(t *testing.T) {
 	}
 }
 
+// Dates less than a second apart are one instant on disk, so a start behind its
+// due by a fraction alone lands. It was refused, with two dates that read the
+// same to the second (t-s000).
+func TestCLIStartAndDueAreComparedAsTheyAreStored(t *testing.T) {
+	initStore(t)
+	const due = "2027-01-10T05:00:00Z"
+	for _, start := range []string{"2027-01-10T05:00:00.5Z", "2027-01-10T05:00:00.999999999Z", due} {
+		id := addTask(t, "from "+start, "--start", start, "--due", due)
+		mustRun(t, "set", id, "--start", start)
+		for _, field := range []string{"start", "due"} {
+			if out := mustRun(t, "--json", "show", id); !strings.Contains(out, `"`+field+`": "`+due+`"`) {
+				t.Errorf("--start %s --due %s: %s is not stored as %s:\n%s", start, due, field, due, out)
+			}
+		}
+	}
+	fe, _ := runErr(t, "add", "x", "--start", "2027-01-10T05:00:01.2Z", "--due", "2027-01-10T05:00:00.9Z")
+	if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "is after due") {
+		t.Errorf("a start that is a second later as stored = %v, want exit 2", fe)
+	}
+}
+
 // A row and `show` print the start in the board's calendar, before the due, and
 // show says when the date is what holds the task.
 func TestCLIStartIsPrinted(t *testing.T) {
