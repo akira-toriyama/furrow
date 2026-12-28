@@ -500,9 +500,9 @@ func lineCounts(body string) map[string]int {
 // both sides gave is no note.
 //
 // git's merge has such a note once as well, as it has any change the two
-// sides share. Where it takes two places for one it does not: it writes the
-// note for each side, as it writes the lines between the two places
-// (mergeBody's twice). A note at the top that holds a line of the body is
+// sides share. Where a side holds a line of the body twice it may not: its
+// diff reads the two in its own way, and that side's note is another change
+// than the other side's. A note at the top that holds a line of the body is
 // enough for that, with the same note at the end in both clones. The second
 // copy is git's, and the rewrite is meant to lose it (rearranges).
 func sharedLines(base, upstream, local, merged string) (lines []string) {

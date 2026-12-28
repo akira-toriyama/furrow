@@ -134,7 +134,7 @@ func TestSharedLinesNamesTheNoteBothSidesWroteThatTheMergedBodyHoldsOnce(t *test
 
 // The guard's second half, loosened for one kind of line: the second copy of
 // a note both sides wrote, which git's merge wrote for each side where it
-// took two places for one. The sync's own pull finds that copy and the
+// took it for two changes. The sync's own pull finds that copy and the
 // rewrite loses it. After another sync's pull the copy may be one somebody
 // has committed since, and it stays.
 func TestARewriteLosesTheSecondCopyOfANoteBothSidesWroteAfterItsOwnPullAlone(t *testing.T) {
@@ -165,7 +165,7 @@ func TestARewriteLosesTheSecondCopyOfANoteBothSidesWroteAfterItsOwnPullAlone(t *
 
 // One clone writes a note at the top that ends with the body's first line,
 // and both clones write the same note at the end. git's merge takes the top
-// and the end for one place, and writes the note once for each clone, in one
+// note's last line for the body's, and writes the same note twice, in one
 // paragraph. The body holds it once, as it does where git's merge tells the
 // two places apart, and every note is a block of its own.
 func TestSyncWritesANoteBothClonesWroteOnceWhereGitWroteItForEach(t *testing.T) {
