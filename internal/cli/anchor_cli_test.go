@@ -358,7 +358,7 @@ func TestAnchorBatchAndRm(t *testing.T) {
 		t.Fatalf("batch add exit %d:\n%s", code, out)
 	}
 	bad := `{"title": "batch bad", "follows": "` + epic + `"}` + "\n"
-	if fe, _ := runErrIn(t, bad, "add", "--batch", "-", "-e", epic); fe == nil || fe.Code != 2 || !strings.Contains(fe.Msg, "--follows needs a --due") {
+	if fe, _ := runErrIn(t, bad, "add", "--batch", "-", "-e", epic); fe == nil || fe.Code != 2 || !strings.Contains(fe.Msg, "follows needs a due or a start") {
 		t.Errorf("an undated batch line must be refused: %v", fe)
 	}
 	fe, _ := runErr(t, "epic", "rm", epic)
