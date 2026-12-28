@@ -126,6 +126,7 @@ func TestNoLineMergeStopsTheRebaseOnAFileBothSidesChanged(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			t.Cleanup(rule.Close)
 			if err := r.RebaseUpstream(ctx, "main", rule); err == nil {
 				t.Fatal("under the rule the rebase must stop on the file both sides changed")
 			}
@@ -358,6 +359,7 @@ func TestNoLineMergeRefusesWhereAnotherRuleOutranksIt(t *testing.T) {
 			t.Fatal(err)
 		}
 		rule, err := r.NoLineMerge(ctx, strings.TrimSpace(gittest.RunGit(t, git, dir, "rev-parse", "main")), glob)
+		t.Cleanup(rule.Close)
 		fe := core.AsError(err)
 		if rule != nil || fe == nil || fe.Kind != core.KindGitFailed {
 			t.Fatalf("NoLineMerge = %v, %+v; want no rule and git-failed", rule, err)
@@ -479,6 +481,19 @@ func TestNoLineMergeLeavesNoFileBehind(t *testing.T) {
 	if got := left(); len(got) != 0 {
 		t.Errorf("after a refusal the temporary directory holds %v", got)
 	}
+
+	// A temporary directory the file cannot be made in stops the call, with the
+	// directory and the way on in its error.
+	missing := filepath.Join(tmp, "missing")
+	t.Setenv("TMPDIR", missing)
+	if rule, err := r.NoLineMerge(ctx, "main", glob); rule != nil || err == nil {
+		rule.Close()
+		t.Fatalf("NoLineMerge with no temporary directory = %v, %v; want it refused", rule, err)
+	} else if fe := core.AsError(err); fe == nil || fe.Kind != core.KindGitFailed ||
+		!strings.Contains(fe.Msg, "Make "+missing+" writable for this user, then re-run furrow sync") {
+		t.Errorf("NoLineMerge with no temporary directory = %+v; want git-failed that names the directory and the way on", err)
+	}
+	t.Setenv("TMPDIR", tmp)
 
 	// No rule to make is no file, and nil is a rule to every step.
 	none, err := r.NoLineMerge(ctx, "main")
