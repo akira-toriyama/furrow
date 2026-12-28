@@ -1057,11 +1057,23 @@ func namedAfter(stderr, heading string) []string {
 	return slices.Compact(files) // a link is named once for each file beyond it
 }
 
-// shellWords joins file names as words of one command line (core.ShellQuote).
+// Pathspec is the pathspec that names the file at path and no other, for a git
+// command a message prints. git reads a path as a pattern: `n [1].txt` takes in
+// `n 1.txt` too, and a checkout of the one wrote over what was unpublished in
+// the other (t-k04f). A path git can only read as itself is returned as it is.
+func Pathspec(path string) string {
+	if strings.ContainsAny(path, `*?[\`) || strings.HasPrefix(path, ":") {
+		return ":(literal)" + path
+	}
+	return path
+}
+
+// shellWords joins file names as the pathspecs of one printed git command, each
+// a word of it (core.ShellQuote).
 func shellWords(names []string) string {
 	quoted := make([]string, len(names))
 	for i, n := range names {
-		quoted[i] = core.ShellQuote(n)
+		quoted[i] = core.ShellQuote(Pathspec(n))
 	}
 	return strings.Join(quoted, " ")
 }

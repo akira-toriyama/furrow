@@ -1,0 +1,225 @@
+package app
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/gittest"
+)
+
+// commitAndPush publishes files, whatever put them there: a sync commits no new
+// file it does not know.
+func commitAndPush(t *testing.T, git, clone string, files map[string]string) {
+	t.Helper()
+	for name := range files {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(clone, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFiles(t, clone, files)
+	gittest.RunGit(t, git, clone, "add", "-A")
+	gittest.RunGit(t, git, clone, "commit", "-qm", "files")
+	gittest.RunGit(t, git, clone, "push", "-q")
+}
+
+// git reads the path of a command as a pattern. A step that named one attached
+// file by a name such as `shot [1].txt` took upstream's version of `shot 1.txt`
+// too, over what was written there and published nowhere (t-k04f). The step is
+// typed here as printed.
+func TestSyncStepWritesOverTheFileItNamesAlone(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("windows has no file of these names")
+	}
+	for _, names := range [][2]string{{"shot [1].txt", "shot 1.txt"}, {"shot*.txt", "shot-b.txt"}, {"shot?.txt", "shot1.txt"}} {
+		for _, mode := range []string{"plain", "--pull-only"} {
+			t.Run(names[0]+", "+mode, func(t *testing.T) {
+				t.Parallel()
+				git, cloneA, cloneB := setupClones(t)
+				id := mustAdd(t, openBoard(t, cloneA), "one", AddOpts{}).ID
+				assets := ".furrow/bodies/assets/" + id + "-"
+				named, beside := assets+names[0], assets+names[1]
+				commitAndPush(t, git, cloneA, map[string]string{named: "shared\n", beside: "shared\n"})
+				syncGoesOn(t, git, cloneB)
+
+				writeFiles(t, cloneA, map[string]string{named: "upstream's\n"})
+				syncGoesOn(t, git, cloneA)
+				writeFiles(t, cloneB, map[string]string{named: "this checkout's\n", beside: "only here\n"})
+
+				fe := syncStopsAs(t, git, cloneB, mode == "--pull-only")
+				steps := printedSteps(fe.Msg)
+				want := "git -C " + toplevel(t, cloneB) + " checkout @{u} -- ':(literal)" + named + "'"
+				if len(steps) != 1 || steps[0] != want {
+					t.Fatalf("the message prints the commands %q; want %q alone:\n%s", steps, want, fe.Msg)
+				}
+				if out, err := typeStep(t, git, cloneB, steps[0]); err != nil {
+					t.Fatalf("%s: %v\n%s", steps[0], err, out)
+				}
+				if got := readFile(t, cloneB, named); got != "upstream's\n" {
+					t.Errorf("%s = %q; want upstream's version", named, got)
+				}
+				if got := readFile(t, cloneB, beside); got != "only here\n" {
+					t.Errorf("%s = %q; want what this checkout wrote", beside, got)
+				}
+
+				goesThrough(t, cloneB, mode == "--pull-only")
+				sameBoards(t, git, cloneA, cloneB)
+				if got := readFile(t, cloneA, beside); got != "only here\n" {
+					t.Errorf("%s = %q in the other clone; want what this checkout wrote", beside, got)
+				}
+			})
+		}
+	}
+}
+
+// The stops over files that are not the board's name them the same way, and
+// where the reader puts the name in, the mark is printed around the placeholder.
+func TestStrandedConflictStepsReadNoPattern(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("windows has no file of these names")
+	}
+	const named, beside = "notes?.md", "notes1.md"
+	for _, tc := range []struct {
+		name, here string // here is B's version of the named file, "" for removed
+		step, want string // the step typed, up to the file, and the named file after it
+	}{
+		{"discard this checkout's change", "from B\n", " checkout HEAD -- ", "from A\n"},
+		{"take this checkout's version", "from B\n", " checkout 'stash@{0}' -- ", "from B\n"},
+		{"take this checkout's removal", "", " rm -- ", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			git, cloneA, cloneB := setupClones(t)
+			commitAndPush(t, git, cloneA, map[string]string{named: "base\n", beside: "base\n"})
+			syncGoesOn(t, git, cloneB)
+			commitAndPush(t, git, cloneA, map[string]string{named: "from A\n"})
+			writeFiles(t, cloneB, map[string]string{named: tc.here, beside: "only here\n"})
+			if tc.here == "" {
+				if err := os.Remove(filepath.Join(cloneB, named)); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			_, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{})
+			fe := core.AsError(err)
+			if fe == nil || fe.Kind != core.KindSyncStashStranded {
+				t.Fatalf("Sync = %v; want sync-stash-stranded", err)
+			}
+			typed := strings.ReplaceAll(fe.Msg, "<path>", named)
+			runPrinted(t, git, typed, tc.step+"':(literal)"+named+"'")
+			if got, err := os.ReadFile(filepath.Join(cloneB, named)); string(got) != tc.want || (tc.want == "") != os.IsNotExist(err) {
+				t.Errorf("%s = %q, %v; want %q", named, got, err, tc.want)
+			}
+			if got := readFile(t, cloneB, beside); got != "only here\n" {
+				t.Errorf("%s = %q; want this checkout's edit", beside, got)
+			}
+		})
+	}
+}
+
+// A board can sit in a directory whose name git reads as a pattern: the
+// config.toml of the board beside it went back to upstream's too.
+func TestSyncStepsStayInABoardWhoseDirectoryIsAPattern(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("windows has no directory of this name")
+	}
+	git, cloneA, cloneB := setupClones(t)
+	const named, beside = "b?", "b1"
+	for _, dir := range []string{named, beside} {
+		if err := os.Mkdir(filepath.Join(cloneA, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Init(filepath.Join(cloneA, dir)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commitAndPush(t, git, cloneA, nil)
+	gittest.RunGit(t, git, cloneB, "pull", "-q", "--rebase")
+	defineMeta(t, filepath.Join(cloneA, named), "weather", "string")
+	commitAndPush(t, git, cloneA, nil)
+	defineMeta(t, filepath.Join(cloneB, named), "paths", "array")
+	defineMeta(t, filepath.Join(cloneB, beside), "only_here", "string")
+
+	_, err := openBoard(t, filepath.Join(cloneB, named)).Sync(context.Background(), SyncOpts{PullOnly: true})
+	fe := core.AsError(err)
+	if fe == nil || fe.Kind != core.KindSyncConflict {
+		t.Fatalf("Sync --pull-only = %v; want sync-conflict", err)
+	}
+	config := "/.furrow/config.toml"
+	if want := " diff HEAD @{u} -- ':(literal)" + named + config + "'`"; !strings.Contains(fe.Msg, want) {
+		t.Errorf("the message lacks %q:\n%s", want, fe.Msg)
+	}
+	runPrinted(t, git, fe.Msg, " checkout @{u} -- ")
+	if got := readFile(t, cloneB, named+config); !strings.Contains(got, "[meta.weather]") || strings.Contains(got, "[meta.paths]") {
+		t.Errorf("%s is not upstream's:\n%s", named+config, got)
+	}
+	if got := readFile(t, cloneB, beside+config); !strings.Contains(got, "[meta.only_here]") {
+		t.Errorf("%s lost what was defined there", beside+config)
+	}
+
+	// The restore of a lost meta.json, with the one of the board beside lost too.
+	b := openBoard(t, filepath.Join(cloneB, named))
+	for _, dir := range []string{named, beside} {
+		if err := os.Remove(filepath.Join(cloneB, dir, ".furrow", "meta.json")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err = b.Sync(context.Background(), SyncOpts{PullOnly: true})
+	if fe = core.AsError(err); fe == nil || fe.Kind != core.KindMetaMissing {
+		t.Fatalf("Sync = %v; want meta-missing", err)
+	}
+	runPrinted(t, git, fe.Msg, " restore --source=HEAD --staged --worktree -- ")
+	if _, err := os.Stat(filepath.Join(cloneB, named, ".furrow", "meta.json")); err != nil {
+		t.Errorf("the lost meta.json is not back: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(cloneB, beside, ".furrow", "meta.json")); !os.IsNotExist(err) {
+		t.Errorf("the step restored the meta.json of the board beside too: %v", err)
+	}
+}
+
+// The step for a file the index lost stages that file alone.
+func TestTrackAgainStepAddsTheFileItNamesAlone(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("windows has no file of this name")
+	}
+	const named, beside = "notes?.md", "notes1.md"
+	git, clone, _ := setupClones(t)
+	commitAndPush(t, git, clone, map[string]string{named: "notes\n", beside: "notes\n"})
+	gittest.RunGit(t, git, clone, "rm", "-q", "--cached", "--", ":(literal)"+named)
+	writeFiles(t, clone, map[string]string{beside: "an edit\n"})
+	a := openBoard(t, clone)
+	a.sleep = func(time.Duration) {}
+	_, err := a.Sync(context.Background(), SyncOpts{})
+	fe := core.AsError(err)
+	if fe == nil || fe.Kind != core.KindGitFailed {
+		t.Fatalf("Sync = %v; want git-failed", err)
+	}
+	runPrinted(t, git, fe.Msg, " add -- ':(literal)"+named+"'")
+	if got := gittest.RunGit(t, git, clone, "status", "--porcelain"); got != " M "+beside+"\n" {
+		t.Errorf("status after the step = %q; want the edit of %s left out of the index", got, beside)
+	}
+}
+
+// A shard's path is quoted once: a second time, git was handed the quotes as
+// part of the name, and found no such file.
+func TestCloseRemedyQuotesAShardsPathOnce(t *testing.T) {
+	t.Parallel()
+	for path, want := range map[string]string{
+		"my board/.furrow/tasks/t-k3m9p.json":     "'my board/.furrow/tasks/t-k3m9p.json'",
+		"my board [1]/.furrow/tasks/t-k3m9p.json": "':(literal)my board [1]/.furrow/tasks/t-k3m9p.json'",
+	} {
+		msg := closeRemedy("/r", []closeDispute{{ID: "t-k3m9p", Path: path, Take: true}}, false, false)
+		if want = "`git -C /r checkout @{u} -- " + want + "`"; !strings.Contains(msg, want) {
+			t.Errorf("the remedy lacks %s:\n%s", want, msg)
+		}
+	}
+}

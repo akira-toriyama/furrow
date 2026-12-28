@@ -8,6 +8,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
@@ -145,29 +146,35 @@ func unmergedSteps(ctx context.Context, r *gitrepo.Repo, unmerged []string, entr
 			both = append(both, p)
 		}
 	}
+	// The reader puts a file's name for this one, so it has the mark that name
+	// would be printed with (gitrepo.Pathspec).
+	path := "<path>"
+	if slices.ContainsFunc(unmerged, func(p string) bool { return gitrepo.Pathspec(p) != p }) {
+		path = "':(literal)<path>'"
+	}
 	var steps []string
 	if len(both) > 0 {
 		in := ""
 		if len(both) < len(unmerged) {
 			in = " in " + strings.Join(both, ", ")
 		}
-		step := fmt.Sprintf("Resolve the conflict markers%s and %s add` each file; %s checkout HEAD -- <path>` "+
-			"discards your change to one", in, git, git)
+		step := fmt.Sprintf("Resolve the conflict markers%s and %s add` each file; %s checkout HEAD -- %s` "+
+			"discards your change to one", in, git, git, path)
 		if entry != "" {
-			step += fmt.Sprintf(", and %s checkout %s -- <path>` takes your version whole, which a file without markers "+
-				"(a binary one) has nothing of", git, entry)
+			step += fmt.Sprintf(", and %s checkout %s -- %s` takes your version whole, which a file without markers "+
+				"(a binary one) has nothing of", git, entry, path)
 		}
 		steps = append(steps, step+".")
 	}
 	if len(removedHere) > 0 {
 		steps = append(steps, fmt.Sprintf("You had removed %s, which HEAD has changed since, and the working tree holds HEAD's "+
-			"version, with no markers: %s rm -- %s` takes your removal, and %s add -- <path>` keeps HEAD's version of a file instead.",
-			strings.Join(removedHere, ", "), git, shellWords(removedHere), git))
+			"version, with no markers: %s rm -- %s` takes your removal, and %s add -- %s` keeps HEAD's version of a file instead.",
+			strings.Join(removedHere, ", "), git, shellWords(removedHere), git, path))
 	}
 	if len(removedInHead) > 0 {
 		steps = append(steps, fmt.Sprintf("You had changed %s, which HEAD has removed since, and the working tree holds your "+
-			"version, with no markers: %s add -- %s` keeps your version, and %s rm -- <path>` takes HEAD's removal of a file instead.",
-			strings.Join(removedInHead, ", "), git, shellWords(removedInHead), git))
+			"version, with no markers: %s add -- %s` keeps your version, and %s rm -- %s` takes HEAD's removal of a file instead.",
+			strings.Join(removedInHead, ", "), git, shellWords(removedInHead), git, path))
 	}
 	return strings.Join(steps, " ")
 }

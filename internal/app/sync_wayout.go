@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
 )
 
 // boardSpot is where a commit holds a task or an epic.
@@ -243,7 +244,7 @@ func (s *syncRun) wayOut(cs []shardConflict) string {
 		// and the next sync stops on it again (t-jqty).
 		steps = append(steps, fmt.Sprintf("Both sides changed the same lines of %s: `git -C %s diff HEAD @{u} -- %s` prints what differs. "+
 			"Take upstream's file with `git -C %s checkout @{u} -- %s`, re-run furrow sync, then set yours again with furrow config set.",
-			config, top, core.ShellQuote(config), top, core.ShellQuote(config)))
+			config, top, shellWords([]string{config}), top, shellWords([]string{config})))
 	}
 	if len(other) > 0 {
 		// git begins no rebase over an uncommitted change, and a sync leaves some
@@ -272,12 +273,13 @@ func itIsOrTheyAre(n int) string {
 	return "they are"
 }
 
-// shellWords joins paths as words of one printed command (core.ShellQuote): a
-// board can sit in a directory whose name holds a space.
+// shellWords joins paths as the pathspecs of one printed git command, each a
+// word of it (gitrepo.Pathspec, core.ShellQuote): a board can sit in a directory
+// whose name holds a space.
 func shellWords(paths []string) string {
 	quoted := make([]string, len(paths))
 	for i, p := range paths {
-		quoted[i] = core.ShellQuote(p)
+		quoted[i] = core.ShellQuote(gitrepo.Pathspec(p))
 	}
 	return strings.Join(quoted, " ")
 }
