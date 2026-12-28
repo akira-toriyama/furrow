@@ -222,7 +222,7 @@ func TestRmKeepsAssetAnotherBodyShows(t *testing.T) {
 		t.Fatalf("note: %s", out)
 	}
 	out, code = run(t, "rm", owner, "--yes")
-	if code != 0 || !strings.Contains(out, "asset kept in the store: bodies/"+att.Ref+" — still held by "+reader) {
+	if code != 0 || !strings.Contains(out, "asset kept in the board's files: bodies/"+att.Ref+" — still held by "+reader) {
 		t.Fatalf("rm must say what it kept and for whom: exit %d\n%s", code, out)
 	}
 	if _, err := os.Stat(filepath.Join(os.Getenv(app.EnvDir), "bodies", att.Ref)); err != nil {

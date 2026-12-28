@@ -74,6 +74,7 @@ func TestEveryOtherWordNamesWhatThereIs(t *testing.T) {
 		{"set t-x --blocked-by t-y", "--add-dep"}, {"add x --blocked-by t-y", "--dep"},
 		{"add x --description y", "--body"}, {"add x --message y", "--body"}, {"add x -m y", "--body"},
 		{"done t-x -m y", "--note"}, {"epic done e-x --message y", "--note"},
+		{"rm t-x -f", "--force"}, {"rm t-x -y", "--yes"}, {"epic rm e-x -f", "--force"},
 		{"set t-x --remove-label y", "--rm-label"}, {"set t-x --remove-dep t-y", "--rm-dep"}, {"epic set e-x --remove-label y", "--rm-label"},
 	} {
 		refused(strings.Fields(c.args), core.KindValidation, []string{c.want})
