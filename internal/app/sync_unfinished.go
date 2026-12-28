@@ -43,6 +43,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -227,6 +228,11 @@ func (s *syncRun) endPull(start *gitrepo.PullStart, err error) error {
 	if !over {
 		return err
 	}
+	// In a note, since the error may be one a retry leaves behind: no entry goes
+	// untold.
+	if dropped := s.dropHeld(*start); len(dropped) > 0 {
+		s.a.note("this sync's pull stopped, and what this checkout held uncommitted is in the working tree as it was: %s", droppedClause(dropped))
+	}
 	s.forgetPull()
 	if len(put.Restored)+len(put.Kept) == 0 {
 		// git's own words say what stopped it and nothing of this checkout. An
@@ -237,7 +243,7 @@ func (s *syncRun) endPull(start *gitrepo.PullStart, err error) error {
 		return err
 	}
 	msg := fmt.Sprintf(". git had begun to write upstream's files into the working tree when it stopped: %s",
-		putBackClause(put, *start, s.r.StashHolding(ctx, start.Snapshot)))
+		putBackClause(put, *start, nil))
 	if len(put.Kept) == 0 {
 		msg += ", and nothing this checkout wrote is changed"
 	}
@@ -282,28 +288,84 @@ func (s *syncRun) keepUncommitted(start gitrepo.PullStart, before map[string]boo
 
 // bringBackStranded puts this checkout's uncommitted changes back into the
 // working tree when the abort of the pull's rebase left them in the stash,
-// from what beginPull took down. It returns the stash entry that still holds
-// git's copy of them, and "" when nothing was stranded or nothing could be
-// done: the caller's message then names the `git stash pop`.
+// from what beginPull took down, and drops git's copy of them (dropHeld).
+// dropped is the commits of the entries that went. copied is the entry that
+// still holds git's copy, where it could not be dropped. Both are empty when
+// nothing was stranded or nothing could be done: the caller's message then
+// names the `git stash pop`.
 //
 // endPull did this a moment later, after resolveRebaseStop had worded the
 // stop: one error said to pop the entry and, further on, not to (t-v565's
 // review).
-func (s *syncRun) bringBackStranded() (copied string) {
+func (s *syncRun) bringBackStranded() (copied string, dropped []string) {
 	if !s.stranded || s.start == nil || s.start.Snapshot == "" {
-		return ""
+		return "", nil
 	}
 	ctx := context.WithoutCancel(s.ctx)
 	if _, over, err := undoPull(ctx, s.r, *s.start); err != nil || !over {
-		return ""
+		return "", nil
 	}
 	if missing, err := s.r.SnapshotMissing(ctx, *s.start); err != nil || len(missing) > 0 {
-		return ""
+		return "", nil
 	}
-	if copied = s.r.StashHolding(ctx, s.start.Snapshot); copied != "" {
+	dropped = s.dropHeld(*s.start)
+	if copied = s.r.StashHolding(ctx, s.start.Snapshot); copied != "" || len(dropped) > 0 {
 		s.stranded = false
 	}
-	return copied
+	return copied, dropped
+}
+
+// dropHeld is App.dropHeld for a pull of this sync, and reads the stash again
+// after it: what the sync has told of the stash by then names entries by their
+// numbers, which a drop moves.
+func (s *syncRun) dropHeld(start gitrepo.PullStart) []string {
+	dropped := s.a.dropHeld(context.WithoutCancel(s.ctx), s.r, start)
+	if len(dropped) > 0 {
+		s.stashAgain()
+	}
+	return dropped
+}
+
+// stashAgain reads the stash again where this sync has read it before: once a
+// pull is undone, the entry that held what was put back is dropped
+// (App.dropHeld), by the sync itself or by settlePull under it. A dead rebase's
+// autostash that went that way is in the stash no more (ClearedRebase.Stashed),
+// and a pull whose entry went has stranded nothing.
+func (s *syncRun) stashAgain() {
+	c := s.p.ClearedRebase
+	if c == nil && len(s.p.PendingStash) == 0 {
+		return
+	}
+	var fresh bool
+	s.p.PendingStash, fresh = strandedStash(context.WithoutCancel(s.ctx), s.r, s.stashBefore)
+	s.stranded = s.stranded && fresh
+	if c != nil && c.Stashed {
+		c.Stashed = slices.ContainsFunc(s.p.PendingStash, func(e StashEntry) bool { return e.Commit == c.Autostash })
+	}
+}
+
+// dropHeld drops the stash entries that hold what start's snapshot does, once
+// undoPull has put the files back from it, and returns their commits
+// (gitrepo.DropHeldStash). It comes before the pull's record is removed: a
+// writer that is killed in between leaves the record, and the next one looks
+// again.
+func (a *App) dropHeld(ctx context.Context, r *gitrepo.Repo, start gitrepo.PullStart) []string {
+	dropped, err := r.DropHeldStash(ctx, start.Snapshot)
+	if err != nil {
+		why := err.Error()
+		if fe := core.AsError(err); fe != nil {
+			why = fe.Msg
+		}
+		a.note("%s", why)
+	}
+	return dropped
+}
+
+// droppedClause words the stash entries dropHeld dropped. The commits stay in
+// the repository until git prunes them, and are the only name they have left.
+func droppedClause(dropped []string) string {
+	return fmt.Sprintf("%s (%s %s)", plural(len(dropped), "the stash entry that held the same changes is dropped",
+		"the %d stash entries that held the same changes are dropped"), plural(len(dropped), "commit", "commits"), strings.Join(dropped, ", "))
 }
 
 // forgetPull removes the record of a pull that is over. A record that cannot
@@ -402,15 +464,21 @@ func (a *App) settlePullOf(ctx context.Context, whose, next string, outcome func
 		}
 		return nil
 	}
+	dropped := a.dropHeld(ctx, r, start)
 	if len(put.Restored)+len(put.Kept) == 0 {
 		a.mergeBodiesLeft(ctx, r, start, whose)
 	}
+	// Said before the record is removed, which can fail: no entry goes untold.
+	switch {
+	case len(put.Restored)+len(put.Kept) > 0:
+		a.note("%s stopped while git was writing upstream's files into the working tree (%s): %s — %s",
+			whose, at.UTC().Format(time.RFC3339), putBackClause(put, start, dropped), next)
+	case len(dropped) > 0:
+		a.note("%s stopped in the middle of its pull (%s), and what this checkout held uncommitted then is in the working tree: %s",
+			whose, at.UTC().Format(time.RFC3339), droppedClause(dropped))
+	}
 	if err := removePullRecord(a.Dir); err != nil {
 		return refuse(err)
-	}
-	if len(put.Restored)+len(put.Kept) > 0 {
-		a.note("%s stopped while git was writing upstream's files into the working tree (%s): %s — %s",
-			whose, at.UTC().Format(time.RFC3339), putBackClause(put, start, r.StashHolding(ctx, start.Snapshot)), next)
 	}
 	return nil
 }
@@ -461,12 +529,11 @@ func leftRebasing(top, whose, outcome string) *core.Error {
 	}
 }
 
-// putBackClause words what RestorePull did. stored is the stash entry that
-// holds the uncommitted changes too (StashHolding), "" for none: git put them
-// there when it could not bring them back, or sync did when it cleared a
-// rebase that had died, and the entry is a second copy of what is in the
-// working tree again.
-func putBackClause(put gitrepo.PutBack, start gitrepo.PullStart, stored string) string {
+// putBackClause words what RestorePull did, and after it the stash entries
+// that held the same uncommitted changes and were dropped for it (dropHeld),
+// by their commits. An entry that stays is not told of here: the files and the
+// index did not hold all of it, and the sync that reads the stash says so.
+func putBackClause(put gitrepo.PutBack, start gitrepo.PullStart, dropped []string) string {
 	var parts []string
 	if n := len(put.Restored); n > 0 {
 		parts = append(parts, fmt.Sprintf("%s (%s)", plural(n, "the file it had changed is back as this checkout had it",
@@ -481,12 +548,8 @@ func putBackClause(put gitrepo.PutBack, start gitrepo.PullStart, stored string) 
 		}
 		parts = append(parts, kept)
 	}
-	if stored != "" {
-		stash := fmt.Sprintf("what this checkout held uncommitted is in the stash as well (%s)", stored)
-		if len(put.Kept) == 0 {
-			stash += fmt.Sprintf(", and in the working tree again: that entry is a copy to drop (`git stash drop %s`), not to pop", core.ShellQuote(stored))
-		}
-		parts = append(parts, stash)
+	if len(dropped) > 0 {
+		parts = append(parts, droppedClause(dropped))
 	}
 	return strings.Join(parts, "; ")
 }

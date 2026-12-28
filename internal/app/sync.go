@@ -889,6 +889,7 @@ func (s *syncRun) preflight(beforeFetch bool) error {
 	if err := s.a.settlePull(ctx, func() string { return "nothing was committed, pulled or pushed — re-run furrow sync" }); err != nil {
 		return err
 	}
+	s.stashAgain()
 	// Unmerged paths with NO operation in progress is the aftermath of a stash git
 	// could not re-apply: it merges what it can, leaves conflict markers in the
 	// files and unmerged entries in the index, and walks away. Every later git that
@@ -1436,6 +1437,7 @@ func (s *syncRun) pullOnce() error {
 	}); err != nil {
 		return err
 	}
+	s.stashAgain()
 	before := autostashCommits(ctx, r)
 	s.stashBefore = before
 	// After the fetch (syncRun.fetch), so every pull runs it — the transient
@@ -1748,12 +1750,13 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 		}
 	}
 	p.PendingStash, s.stranded = strandedStash(ctx, r, before)
+	// Before the message and the details: what they say of the stash depends on
+	// where the uncommitted changes are once sync has done what it can, and an
+	// entry it drops then is in neither.
+	copied, dropped := s.bringBackStranded()
 	if len(p.PendingStash) > 0 {
 		details["pending_stash"] = p.PendingStash
 	}
-	// Before the message: what it says of the stash depends on where the
-	// uncommitted changes are once sync has done what it can.
-	copied := s.bringBackStranded()
 	// Read only now: the lineage is HEAD against upstream, and until the abort
 	// HEAD was detached mid-rebase (not the local tip).
 	disputes, read := closeDisputes(ctx, r, s.spec, localSide(ctx, r, s.spec, s.pullOnly), s.upstream, unresolved)
@@ -1841,10 +1844,14 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 		}
 		msg += ", then re-run furrow sync: it stops on the conflicts again and names the steps for them"
 	}
-	if copied != "" {
-		msg += fmt.Sprintf(". git could not put this checkout's uncommitted changes back after the abort, so sync did, from "+
-			"the copy it took before the pull: they are in the working tree again, and git's own copy is still in the stash "+
-			"(%s) — `git -C %s stash drop %s` removes that entry, which is not one to pop", copied, core.ShellQuote(r.Toplevel()), core.ShellQuote(copied))
+	const broughtBack = ". git could not put this checkout's uncommitted changes back after the abort, so sync did, from " +
+		"the copy it took before the pull: they are in the working tree again, and "
+	switch {
+	case len(dropped) > 0:
+		msg += broughtBack + droppedClause(dropped)
+	case copied != "":
+		msg += broughtBack + fmt.Sprintf("git's own copy is still in the stash (%s) — `git -C %s stash drop %s` removes that entry, "+
+			"which is not one to pop", copied, core.ShellQuote(r.Toplevel()), core.ShellQuote(copied))
 	}
 	return &core.Error{
 		Code:    core.CodeInternal,

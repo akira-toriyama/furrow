@@ -850,8 +850,9 @@ func TestSyncPutsBackAtItsNextTryWhatItCouldNotAtOnce(t *testing.T) {
 // writes were then in the stash alone: the board every later command read had
 // lost them until somebody ran `git stash pop`, and a write to one of those
 // files in between met that pop as a conflict. Whoever puts the pull back
-// puts them back too, from the pull's own snapshot, and names the entry git
-// stored for the copy it now is.
+// puts them back too, from the pull's own snapshot, and drops the entry git
+// stored, which is a second copy from then on: it stayed, named as a copy to
+// drop by hand, and the next sync named it as changes to pop back.
 func TestTheNextWriterPutsBackWhatGitHadStoredInTheStash(t *testing.T) {
 	t.Parallel()
 	git, cloneA, cloneB, noted, other := tornClones(t)
@@ -893,20 +894,23 @@ func TestTheNextWriterPutsBackWhatGitHadStoredInTheStash(t *testing.T) {
 		t.Fatalf("the next write: %v", err)
 	}
 	notes := strings.Join(w.TakeNotes(), "\n")
-	for _, want := range []string{"stash@{0}", "git stash drop"} {
-		if !strings.Contains(notes, want) {
-			t.Errorf("the note must carry %q: %s", want, notes)
+	if want := "; the stash entry that held the same changes is dropped (commit "; !strings.Contains(notes, want) {
+		t.Errorf("the note must carry %q: %s", want, notes)
+	}
+	for _, not := range []string{"stash@{", "stash drop", "stash pop"} {
+		if strings.Contains(notes, not) {
+			t.Errorf("the note says %q of an entry that is gone: %s", not, notes)
 		}
 	}
 	assertNoPullRecord(t, cloneB)
 	if got := laneOf(t, cloneB, other); got != "done" {
 		t.Fatalf("lane = %q after the next write; want the done this checkout held uncommitted", got)
 	}
-	if out := gittest.RunGit(t, git, cloneB, "stash", "list"); strings.Count(out, "\n") != 1 {
-		t.Errorf("git stash list = %q; want git's entry left alone", out)
+	if out := gittest.RunGit(t, git, cloneB, "stash", "list"); out != "" {
+		t.Errorf("git stash list = %q; want the entry git stored gone", out)
 	}
-	if p, err := openBoard(t, cloneB).Sync(ctx, SyncOpts{}); err != nil || !p.Pushed || len(p.PendingStash) != 1 {
-		t.Fatalf("the next sync = %+v, %v; want it to push, and to name the entry still in the stash", p, err)
+	if p, err := openBoard(t, cloneB).Sync(ctx, SyncOpts{}); err != nil || !p.Pushed || len(p.PendingStash) != 0 {
+		t.Fatalf("the next sync = %+v, %v; want it to push, with nothing in the stash to name", p, err)
 	}
 	if _, err := openBoard(t, cloneA).Sync(ctx, SyncOpts{}); err != nil {
 		t.Fatal(err)

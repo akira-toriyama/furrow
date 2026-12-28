@@ -612,7 +612,7 @@ func (r *Repo) MergeBase(ctx context.Context, a, b string) string {
 // into a sync commit. app.Sync passes an explicit, class-filtered path set
 // (machine-written shards always; hand-edited bodies only when new or opted in).
 // An empty pathspec set is a no-op (no empty commit). Both read the paths on
-// stdin (pathspecStdin). A commit git or a hook refused carries all that was
+// stdin (pathspecStdin). A step git or a hook refused carries all that was
 // printed in its details (said).
 func (r *Repo) Commit(ctx context.Context, message string, pathspecs ...string) error {
 	if len(pathspecs) == 0 {
@@ -637,7 +637,7 @@ func (r *Repo) Commit(ctx context.Context, message string, pathspecs ...string) 
 			if isTransientRace(stderr) {
 				return fmt.Errorf("%w: git add: %s", ErrTransientRace, whyFailed(stderr, err))
 			}
-			return gitFailed("git add: %s", whyFailed(stderr, err))
+			return said(CommandAdd, stderr, gitFailed("git add: %s", whyFailed(stderr, err)))
 		}
 	}
 	if _, stderr, err := runGitStdin(ctx, r.git, r.top, nulList(pathspecs), append([]string{"commit", "-q", "-m", message}, pathspecStdin...)...); err != nil {
@@ -652,9 +652,11 @@ func (r *Repo) Commit(ctx context.Context, message string, pathspecs ...string) 
 	return nil
 }
 
-// CommandCommit, CommandRebase and CommandPush name the git command whose
-// output a failure carries in its details (said).
+// The Command… constants name the git command whose output a failure carries in
+// its details (said).
 const (
+	CommandFetch  = "git fetch"
+	CommandAdd    = "git add"
 	CommandCommit = "git commit"
 	CommandRebase = "git rebase"
 	CommandPush   = "git push"
@@ -662,10 +664,11 @@ const (
 
 // said puts all that a failed command printed into e's details, under "stderr",
 // beside the command's name: a hook's reason is as long as its author made it,
-// and the message holds one line. For a commit the message becomes the end of
-// it (lastWords): a hook of the repository refuses with words of its own, which
-// git sends to stderr whichever stream the hook wrote to, and the first line of
-// those was often only what the hook set out to check.
+// an ssh says why it was refused below what it warned of, and the message holds
+// one line. For a commit the message becomes the end of it (lastWords): a hook
+// of the repository refuses with words of its own, which git sends to stderr
+// whichever stream the hook wrote to, and the first line of those was often
+// only what the hook set out to check.
 func said(command, output string, e *core.Error) *core.Error {
 	all := strings.TrimSpace(output)
 	if all == "" {
@@ -686,15 +689,109 @@ var pathspecStdin = []string{"--pathspec-from-file=-", "--pathspec-file-nul"}
 
 func nulList(paths []string) string { return strings.Join(paths, "\x00") }
 
-// HeadMessage returns HEAD's sha and its whole commit message, both "" when
-// HEAD cannot be read.
-func (r *Repo) HeadMessage(ctx context.Context) (sha, message string) {
-	out, _, err := runGit(ctx, r.git, r.top, "log", "-1", "--no-show-signature", "--format=%H%n%B")
+// CommitAside commits the files at paths, relative to the toplevel, as the
+// working tree has them, on top of HEAD: a commit its caller takes back
+// (Uncommit, Unstage), authored at the time given. No hook of the
+// repository's judges or rewords it, and it is not signed. `git commit
+// --no-verify` would still run prepare-commit-msg and post-commit, and git 2.54
+// runs the hooks a configuration names with core.hooksPath pointing nowhere, so
+// it is made with `git commit-tree`, which runs none (measured).
+//
+// The commit is made from an index of its own, and only then does the
+// repository's follow and the branch move: a failure leaves the files, the
+// index and the branch as they were. It is ErrTransientRace for a lock another
+// git holds, and ErrNothingToCommit when HEAD has the files as they are.
+func (r *Repo) CommitAside(ctx context.Context, message string, at time.Time, paths []string) error {
+	dir, err := os.MkdirTemp("", "furrow-aside-")
 	if err != nil {
-		return "", ""
+		return gitFailed("an index for a commit: %v", err)
 	}
-	sha, message, _ = strings.Cut(out, "\n")
-	return sha, message
+	defer func() { _ = os.RemoveAll(dir) }()
+	aside := []string{"GIT_INDEX_FILE=" + filepath.Join(dir, "index")}
+	step := func(env []string, stdin string, args ...string) (string, error) {
+		out, stderr, err := runGitWith(ctx, r.git, r.top, env, stdin, args...)
+		if err == nil {
+			return strings.TrimSpace(out), nil
+		}
+		command := "git " + args[0]
+		if isTransientRace(stderr) {
+			return "", fmt.Errorf("%w: %s: %s", ErrTransientRace, command, whyFailed(stderr, err))
+		}
+		return "", said(command, stderr, gitFailed("%s: %s", command, whyFailed(stderr, err)))
+	}
+	// A path that is gone is taken out of the index, which `git add` refuses for
+	// one the index no longer has.
+	take := func(env []string) error {
+		_, err := step(env, nulList(paths)+"\x00", "update-index", "--add", "--remove", "-z", "--stdin")
+		return err
+	}
+	head, err := step(nil, "", "rev-parse", "HEAD", "HEAD^{tree}")
+	if err != nil {
+		return err
+	}
+	head, was, _ := strings.Cut(head, "\n")
+	if _, err := step(aside, "", "read-tree", head); err != nil {
+		return err
+	}
+	if err := take(aside); err != nil {
+		return err
+	}
+	tree, err := step(aside, "", "write-tree")
+	if err != nil {
+		return err
+	}
+	if tree == was {
+		return ErrNothingToCommit
+	}
+	commit, err := step([]string{fmt.Sprintf("GIT_AUTHOR_DATE=@%d %s", at.Unix(), at.Format("-0700"))}, message, "commit-tree", "-p", head, tree)
+	if err != nil {
+		return err
+	}
+	if err := take(nil); err != nil {
+		return err
+	}
+	if _, err := step(nil, "", "update-ref", "-m", "furrow sync: hold uncommitted files", "HEAD", commit, head); err != nil {
+		// Best effort, the failure is what counts. A git that was stopped may
+		// have moved the branch first.
+		back := context.WithoutCancel(ctx)
+		if r.Head(back) == commit {
+			_ = r.Uncommit(back, commit)
+		}
+		_ = r.Unstage(back, paths)
+		return err
+	}
+	return nil
+}
+
+// NewestAuthored is the newest author date among the commits a rebase onto
+// upstream can end on: upstream itself, and HEAD's that upstream lacks.
+func (r *Repo) NewestAuthored(ctx context.Context, upstream string) (time.Time, error) {
+	out, stderr, err := runGit(ctx, r.git, r.top, "log", "--no-show-signature", "--format=%at", "HEAD", upstream, "--not", upstream+"^@")
+	if err != nil {
+		return time.Time{}, gitFailed("git log: %s", whyFailed(stderr, err))
+	}
+	var newest int64
+	for _, at := range strings.Fields(out) {
+		if n, err := strconv.ParseInt(at, 10, 64); err == nil {
+			newest = max(newest, n)
+		}
+	}
+	return time.Unix(newest, 0), nil
+}
+
+// HeadAuthored returns HEAD's sha and author date, which a rebase keeps where a
+// hook of it rewords the message; "" when HEAD cannot be read.
+func (r *Repo) HeadAuthored(ctx context.Context) (sha string, at time.Time) {
+	out, _, err := runGit(ctx, r.git, r.top, "log", "-1", "--no-show-signature", "--format=%H %at")
+	if err != nil {
+		return "", time.Time{}
+	}
+	sha, date, _ := strings.Cut(strings.TrimSpace(out), " ")
+	n, err := strconv.ParseInt(date, 10, 64)
+	if err != nil {
+		return "", time.Time{}
+	}
+	return sha, time.Unix(n, 0)
 }
 
 // Uncommit takes the commit head off the checked-out branch and leaves what it
@@ -770,8 +867,9 @@ func (r *Repo) cleanAgainstHead(ctx context.Context, pathspecs []string) bool {
 // With "" it is that plain fetch. A co-writer's concurrent fetch can
 // transiently lose a ref/index-lock race here, returned wrapped in
 // ErrTransientRace so app.Sync retries it; any other failure (offline, a
-// remote that is gone) is git-failed. A fetch still running after limit is
-// stopped (runGitLimited); 0 is no limit.
+// remote that is gone) is git-failed, with all that git printed in its details
+// (said). A fetch still running after limit is stopped (runGitLimited); 0 is no
+// limit.
 func (r *Repo) Fetch(ctx context.Context, remote string, limit time.Duration) error {
 	args := []string{"fetch", "-q"}
 	if remote != "" {
@@ -788,7 +886,7 @@ func (r *Repo) Fetch(ctx context.Context, remote string, limit time.Duration) er
 		if isTransientRace(stderr) {
 			return fmt.Errorf("%w: %s", ErrTransientRace, whyFailed(stderr, err))
 		}
-		return gitFailed("git fetch: %s", whyFailed(stderr, err))
+		return said(CommandFetch, stderr, gitFailed("git fetch: %s", whyFailed(stderr, err)))
 	}
 	return nil
 }
@@ -875,7 +973,7 @@ func (r *Repo) RebaseUpstream(ctx context.Context, upstream string, rule *NoLine
 			}
 			return said(CommandRebase, stderr, gitFailed("git rebase: %s", why))
 		}
-		return gitFailed("git rebase: %s", whyFailed(stderr, err))
+		return said(CommandRebase, stderr, gitFailed("git rebase: %s", whyFailed(stderr, err)))
 	}
 	return nil
 }
@@ -1076,10 +1174,12 @@ const AutostashSubject = "autostash"
 // StashEntry is one entry of `git stash list`: its ref spelling at the time of the
 // listing (stash@{N} — an index that SHIFTS as entries are pushed and dropped), the
 // stash commit oid (the stable handle), and the reflog subject that says where it
-// came from (AutostashSubject for one git stored on our behalf).
+// came from (AutostashSubject for one git stored on our behalf). Tree is the
+// commit's tree: the tracked files as the entry holds them.
 type StashEntry struct {
 	Ref     string
 	Commit  string
+	Tree    string
 	Subject string
 }
 
@@ -1096,8 +1196,9 @@ func (r *Repo) StashEntries(ctx context.Context) []StashEntry {
 // StashList is StashEntries for a caller that has to tell an empty stash from
 // one git could not list.
 func (r *Repo) StashList(ctx context.Context) ([]StashEntry, error) {
-	// %gd = the stash@{N} selector, %H = the commit, %gs = the reflog subject.
-	out, _, err := runGit(ctx, r.git, r.top, "stash", "list", "--format=%gd%x09%H%x09%gs")
+	// %gd = the stash@{N} selector, %H = the commit, %T = its tree, %gs = the
+	// reflog subject.
+	out, _, err := runGit(ctx, r.git, r.top, "stash", "list", "--format=%gd%x09%H%x09%T%x09%gs")
 	if err != nil {
 		return nil, err
 	}
@@ -1106,11 +1207,11 @@ func (r *Repo) StashList(ctx context.Context) ([]StashEntry, error) {
 		if l = strings.TrimSpace(l); l == "" {
 			continue
 		}
-		parts := strings.SplitN(l, "\t", 3)
-		if len(parts) < 3 {
+		parts := strings.SplitN(l, "\t", 4)
+		if len(parts) < 4 {
 			continue
 		}
-		entries = append(entries, StashEntry{Ref: parts[0], Commit: parts[1], Subject: parts[2]})
+		entries = append(entries, StashEntry{Ref: parts[0], Commit: parts[1], Tree: parts[2], Subject: parts[3]})
 	}
 	return entries, nil
 }

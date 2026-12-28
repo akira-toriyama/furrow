@@ -174,8 +174,9 @@ func unmergedSteps(ctx context.Context, r *gitrepo.Repo, unmerged []string, entr
 
 // ClearedRebase is SyncProgress.ClearedRebase: the commit the dead rebase had
 // stashed the working tree into (absent when it died before that), and whether
-// it is now an entry of the stash, listed in PendingStash too. Stashed is false
-// when the working tree still held all of it.
+// it is an entry of the stash as the sync ends, listed in PendingStash too.
+// Stashed is false when the working tree still held all of it, and when the
+// sync stored it, put the files back and dropped the entry again (dropHeld).
 type ClearedRebase struct {
 	Autostash string `json:"autostash,omitempty"`
 	Stashed   bool   `json:"stashed"`
