@@ -120,15 +120,15 @@ func TestAReadOfOneEpicSaysWhatTheRepoScopeHides(t *testing.T) {
 	addTask(t, "handed here", "-e", e, "-r", "o/b", "--assignee-repo", "o/a", "--lane", "ready")
 	for _, cmd := range []string{"next", "brief"} {
 		got := notes(cmd, "-e", e)
-		if !strings.Contains(got, "note: 1 draft(s) hidden — furrow ls -q is:draft --all-repos") || !strings.Contains(got, "note: "+count) {
+		if !strings.Contains(got, "note: 1 draft(s) hidden — furrow ls -e "+e+" -q is:draft --all-repos") || !strings.Contains(got, "note: "+count) {
 			t.Errorf("%s -e: want the draft and the two tasks:\n%s", cmd, got)
 		}
 	}
 }
 
-// A checkout of one repo asks about another with -r, and the notes that name an
-// `ls` keep it: without the -r the line listed the checkout's own tasks, or none.
-func TestTheLsANoteNamesKeepsTheRepo(t *testing.T) {
+// A checkout of one repo asks about another with -r, and the read a note names
+// keeps to it: without the -r the line listed the checkout's own tasks, or none.
+func TestTheReadANoteNamesKeepsTheRepo(t *testing.T) {
 	initStore(t)
 	addTask(t, "handed over", "-r", "o/b", "--assignee-repo", "o/c", "--lane", "ready", "-l", "x")
 	addTask(t, "handed over, no label", "-r", "o/b", "--assignee-repo", "o/c", "--lane", "ready")
@@ -137,17 +137,17 @@ func TestTheLsANoteNamesKeepsTheRepo(t *testing.T) {
 	mustRun(t, "config", "set", "default_repo", "o/a")
 	for _, cmd := range []string{"next", "brief"} {
 		_, stderr := mustSplit(t, cmd, "-r", "o/b", "-l", "x")
-		for note, title := range map[string]string{
-			"note: 1 task(s) held back by a start date still ahead — furrow ":                               "not yet  [x]",
-			"note: 1 actionable task(s) of o/b left to another repo's next (their assignee repo) — furrow ": "handed over  [x]",
+		for _, c := range []struct{ note, read, title string }{
+			{"note: 1 task(s) held back by a start date still ahead — furrow ", "ls -l x -r o/b -q ", "not yet  [x]"},
+			{"note: 1 actionable task(s) of o/b left to another repo's next (their assignee repo) — furrow ", "next -l x --all-repos -q 'repo:o/b ", "handed over  [x]"},
 		} {
-			_, rest, ok := strings.Cut(stderr, note)
+			_, rest, ok := strings.Cut(stderr, c.note)
 			line, _, _ := strings.Cut(rest, "\n")
-			if !ok || !strings.HasPrefix(line, "ls -l x -r o/b -q ") {
-				t.Errorf("%s: want %q and an ls that keeps the filters:\n%s", cmd, note, stderr)
+			if !ok || !strings.HasPrefix(line, c.read) {
+				t.Errorf("%s: want %q and a read that keeps the filters:\n%s", cmd, c.note, stderr)
 				continue
 			}
-			if got := mustRun(t, shellWords(line)...); strings.Count(got, "(o/b)") != 1 || !strings.Contains(got, title) {
+			if got := mustRun(t, shellWords(line)...); strings.Count(got, "(o/b)") != 1 || !strings.Contains(got, c.title) {
 				t.Errorf("%s: `furrow %s` must list the one task counted:\n%s", cmd, line, got)
 			}
 		}

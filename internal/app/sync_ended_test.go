@@ -252,7 +252,7 @@ func TestSyncSaysThatASeriesThisCheckoutEndedGoesOnUpstream(t *testing.T) {
 
 			if run.stops {
 				fe := syncStops(t, git, cloneB)
-				if want := "redo the work on " + carrierOf[chores[0]] + ", the live task that carries " + chores[0] + "'s series upstream"; !strings.Contains(fe.Msg, want) {
+				if want := "redo the work on " + carrierOf[chores[0]] + ", the open task that carries " + chores[0] + "'s series upstream"; !strings.Contains(fe.Msg, want) {
 					t.Errorf("the stop on two stamps lacks %q:\n%s", want, fe.Msg)
 				}
 				gittest.RunGit(t, git, cloneB, "checkout", "@{u}", "--", ".furrow/tasks/"+chores[0]+".json")

@@ -166,7 +166,7 @@ func TestCLIHiddenDraftsHintOnStderr(t *testing.T) {
 	}
 
 	_, se, _ = runSplit(t, "--json", "next", "-r", "furrow")
-	if !strings.Contains(se, "1 draft(s) hidden — "+lsDraftsRemedy+draftRepoRemedy+"\n") {
+	if !strings.Contains(se, "1 draft(s) hidden — furrow next -q is:draft --all-repos"+draftRepoRemedy+"\n") {
 		t.Errorf("next -r should hint on stderr, got %q", se)
 	}
 
