@@ -250,7 +250,7 @@ func TestUpgradeSaysWhatAFlagDayTakes(t *testing.T) {
 		t.Fatal(err)
 	}
 	preview := mustRun(t, "upgrade")
-	for _, want := range []string{"in a shard: an epic's `pinned` goes", "FLAG DAY", "on every other clone that holds unpushed board work", "`furrow upgrade --yes` before its next `furrow sync`"} {
+	for _, want := range []string{"in a shard: an epic's `pinned` goes", "FLAG DAY", "in every other clone, run `furrow sync`; if it stops and asks for", "`furrow upgrade --yes` there, run that, then `furrow sync` again"} {
 		if !strings.Contains(preview, want) {
 			t.Errorf("the preview lacks %q:\n%s", want, preview)
 		}
@@ -262,7 +262,7 @@ func TestUpgradeSaysWhatAFlagDayTakes(t *testing.T) {
 		"An epic gets a `lane` instead, by its role in the board's [epic.lanes]", "`epics_by_lane`: [{lane, count}]",
 		"active_over_limit [{repo, limit, epics}]", "undefined_meta [{key, epics}]",
 		"The start is schema v13, which every furrow v11 release writes", "(schema-too-old, exit 2)",
-		"In every other clone that holds unpushed board work, run `furrow upgrade --yes` before its next `furrow sync`",
+		"In every other clone, run `furrow sync`. If it stops and asks for `furrow upgrade --yes` there, run that, then `furrow sync` again",
 		"Run it again after one that stopped part-way, and when `furrow lint` reports shard-outdated"} {
 		if !strings.Contains(help, want) {
 			t.Errorf("upgrade --help lacks %q:\n%s", want, help)
@@ -393,7 +393,7 @@ func TestUpgradeFinishesAShardLeftInTheOlderShape(t *testing.T) {
 		"  dropped: `repos` — 2 declared, 1 named by a task of its epic, 1 lost on 1 epic(s):\n    " + late + "  [standing]  pinned on a clone before it pulled the upgrade — o/gone\n",
 		"An epic's `repos` goes, and its repos are those of its tasks", "epic lanes: standing 1\n", "in a shard: an epic's `pinned` goes",
 		"An epic's `active` and `standing` go, and it gets a `lane`",
-		"this is no flag day", "`furrow lint --code shard-outdated`", "re-run with --yes"} {
+		"this is no flag day", "  shards: " + late + ", ", "re-run with --yes"} {
 		if !strings.Contains(human, want) {
 			t.Errorf("the preview lacks %q:\n%s", want, human)
 		}

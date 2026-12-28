@@ -147,8 +147,10 @@ func TestUpgradeDropsAClaimFromABoardThatDeclaresV14(t *testing.T) {
 	before := storeFiles(t, a.Dir)
 
 	want := []UpgradeStore{
-		{Path: a.Dir, From: core.SchemaVersion, To: core.SchemaVersion, Tasks: 2, Dropped: UpgradeDropped{Claims: 1, ReposLost: []UpgradeLostRepos{}}, EpicsByLane: []UpgradeLaneCount{}},
-		{Path: filepath.Join(a.Dir, "archive"), From: core.SchemaVersion, To: core.SchemaVersion, Tasks: 1, Dropped: UpgradeDropped{Claims: 1, ReposLost: []UpgradeLostRepos{}}, EpicsByLane: []UpgradeLaneCount{}},
+		{Path: a.Dir, From: core.SchemaVersion, To: core.SchemaVersion, Tasks: 2, Dropped: UpgradeDropped{Claims: 1, ReposLost: []UpgradeLostRepos{}}, EpicsByLane: []UpgradeLaneCount{},
+			Leftover: slices.Sorted(slices.Values([]string{held, null}))},
+		{Path: filepath.Join(a.Dir, "archive"), From: core.SchemaVersion, To: core.SchemaVersion, Tasks: 1, Dropped: UpgradeDropped{Claims: 1, ReposLost: []UpgradeLostRepos{}}, EpicsByLane: []UpgradeLaneCount{},
+			Leftover: []string{archived}},
 	}
 	rep, err := a.Upgrade(false)
 	if err != nil {

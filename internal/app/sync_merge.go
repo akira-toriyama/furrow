@@ -427,24 +427,45 @@ func conflictValues(cs []shardConflict) map[string]map[string][2]string {
 		}
 		vs := make(map[string][2]string, len(c.Fields))
 		for _, f := range c.Fields {
-			vs[f] = [2]string{fieldValue(c.Upstream, f), fieldValue(c.Local, f)}
+			vs[f] = bothValues(fieldValue(c.Upstream, f), fieldValue(c.Local, f))
 		}
 		out[c.Path] = vs
 	}
 	return out
 }
 
-// fieldValue is one side's value for the error line: the compact JSON, cut to
-// a length a line can carry (a checklist is long), or "unset" for a key the
-// side does not carry.
+// fieldValue is one side's value for the error line: the compact JSON, or
+// "unset" for a key the side does not carry.
 func fieldValue(side map[string]string, field string) string {
-	v, ok := side[field]
-	if !ok {
-		return "unset"
+	if v, ok := side[field]; ok {
+		return v
 	}
-	const limit = 60
-	if r := []rune(v); len(r) > limit {
-		return string(r[:limit-1]) + "…"
+	return "unset"
+}
+
+// bothValues cuts the two values of a field to a length a line can carry. The
+// cut is made around the first place they differ: two checklists of a task
+// open alike, and cut at their start they read as one and the same value.
+func bothValues(upstream, local string) [2]string {
+	const limit, lead = 60, 30
+	u, l := []rune(upstream), []rune(local)
+	if len(u) <= limit && len(l) <= limit {
+		return [2]string{upstream, local}
 	}
-	return v
+	from := 0
+	for from < len(u) && from < len(l) && u[from] == l[from] {
+		from++
+	}
+	from = max(0, from-lead)
+	cut := func(v []rune) string {
+		head, tail := "", ""
+		if from > 0 {
+			head = "…"
+		}
+		if v = v[from:]; len(v) > limit {
+			v, tail = v[:limit], "…"
+		}
+		return head + string(v) + tail
+	}
+	return [2]string{cut(u), cut(l)}
 }

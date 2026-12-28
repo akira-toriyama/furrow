@@ -37,8 +37,8 @@ func newUpgradeCmd() *cobra.Command {
 			"  1. Release the furrow that ships the schema.\n" +
 			"  2. Bump every pinned sync-task-lane.yml@vX.Y.Z caller.\n" +
 			"  3. Only THEN `furrow upgrade --yes`, and `furrow sync`.\n" +
-			"  4. In every other clone that holds unpushed board work, run `furrow upgrade\n" +
-			"     --yes` before its next `furrow sync`.\n" +
+			"  4. In every other clone, run `furrow sync`. If it stops and asks for `furrow\n" +
+			"     upgrade --yes` there, run that, then `furrow sync` again.\n" +
 			"\n" +
 			"On a standalone board only the third step applies, and its `sync` only commits.\n" +
 			"\n" +
@@ -134,6 +134,8 @@ func printUpgradeHuman(rep *app.UpgradeReport, standalone bool) {
 		}
 		if s.From == s.To {
 			fmt.Fprintf(out, "%s\n  schema: v%d already, with shards left in the older shape (%d task shard(s) re-serialized)\n", s.Path, s.To, s.Tasks)
+			n, more := app.CapNames(len(s.Leftover))
+			fmt.Fprintf(out, "  shards: %s%s\n", strings.Join(s.Leftover[:n], ", "), more)
 		} else {
 			flagDay = true
 			fmt.Fprintf(out, "%s\n  schema: %s -> v%d (%d task shard(s) re-serialized)\n", s.Path, from, s.To, s.Tasks)
@@ -191,8 +193,7 @@ func printUpgradeHuman(rep *app.UpgradeReport, standalone bool) {
 		if !flagDay {
 			fmt.Fprintf(out, "\nThe board already declares schema v%d, so this is no flag day: the shards above\n", rep.To)
 			fmt.Fprint(out, "reached it in the older shape afterwards (an unpushed write an older furrow made,\n")
-			fmt.Fprint(out, "or a branch merged after the upgrade);\n")
-			fmt.Fprint(out, "`furrow lint --code shard-outdated` names each one.\n")
+			fmt.Fprint(out, "or a branch merged after the upgrade).\n")
 			fmt.Fprint(out, "\npreview — re-run with --yes to apply\n")
 			return
 		}
@@ -208,8 +209,8 @@ func printUpgradeHuman(rep *app.UpgradeReport, standalone bool) {
 		fmt.Fprint(out, "  1. release a furrow that ships this schema\n")
 		fmt.Fprint(out, "  2. bump every caller's sync-task-lane.yml@vX.Y.Z pin to it\n")
 		fmt.Fprint(out, "  3. re-run with --yes, then `furrow sync`\n")
-		fmt.Fprint(out, "  4. on every other clone that holds unpushed board work, run\n")
-		fmt.Fprint(out, "     `furrow upgrade --yes` before its next `furrow sync`\n")
+		fmt.Fprint(out, "  4. in every other clone, run `furrow sync`; if it stops and asks for\n")
+		fmt.Fprint(out, "     `furrow upgrade --yes` there, run that, then `furrow sync` again\n")
 		fmt.Fprint(out, "\npreview — re-run with --yes to apply\n")
 		return
 	}
