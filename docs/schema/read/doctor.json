@@ -14,13 +14,15 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["store","scopes","repo","exists","on_disk","lanes","next_lanes","default_lane","done_lane","terminal","start_ignore_lanes","due_ignore_lanes","epic_id_prefix","epic_lanes","epic_default_lane","epic_active_lane","epic_standing_lane","epic_done_lane","epic_closed_lanes","epic_max_active_per_repo","stale_days","archive_older_than_days","timezone","meta_keys","schema_version","binary_schema_version","schema_state","writable","git"],
+        "required": ["store","scopes","repo","exists","on_disk","mode","autocommit","lanes","next_lanes","default_lane","done_lane","terminal","start_ignore_lanes","due_ignore_lanes","id_prefix","id_width","epic_id_prefix","epic_lanes","epic_default_lane","epic_active_lane","epic_standing_lane","epic_done_lane","epic_closed_lanes","epic_max_active_per_repo","stale_days","archive_older_than_days","timezone","meta_keys","schema_version","binary_schema_version","schema_state","writable","git"],
         "properties": {
           "store": { "type": "string" },
           "scopes": { "type": "array", "items": { "type": "string" } },
           "repo": { "type": "string" },
           "exists": { "type": "boolean" },
           "on_disk": { "type": "boolean" },
+          "mode": { "type": "string", "enum": ["shared","standalone",""] },
+          "autocommit": { "type": "boolean" },
           "lanes": { "type": "array", "items": { "type": "string" } },
           "next_lanes": { "type": "array", "items": { "type": "string" } },
           "default_lane": { "type": "string" },
@@ -28,6 +30,8 @@
           "terminal": { "type": "array", "items": { "type": "string" } },
           "start_ignore_lanes": { "type": "array", "items": { "type": "string" } },
           "due_ignore_lanes": { "type": "array", "items": { "type": "string" } },
+          "id_prefix": { "type": "string" },
+          "id_width": { "type": "integer" },
           "epic_id_prefix": { "type": "string" },
           "epic_lanes": { "type": "array", "items": { "type": "string" } },
           "epic_default_lane": { "type": "string" },
@@ -58,11 +62,12 @@
           "git": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["state","ahead","behind"],
+            "required": ["state","ahead","behind","uncommitted_bodies"],
             "properties": {
               "state": { "type": "string" },
               "ahead": { "type": "integer" },
-              "behind": { "type": "integer" }
+              "behind": { "type": "integer" },
+              "uncommitted_bodies": { "type": "integer" }
             }
           }
         }
