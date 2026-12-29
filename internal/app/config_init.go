@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -49,8 +50,11 @@ type GlobalConfigInit struct {
 // refusing to overwrite an existing file. It fills the central board's path and
 // scopes from context when it can: flagPath/flagScopes win; otherwise the board
 // path is the nearest .furrow enclosing startDir and the scope is that board
-// repo's parent (…/<org>/<repo>/.furrow -> …/<org>). With nothing to derive and
-// no flags it writes the placeholder template (Derived=false). Like `furrow init`
+// repo's parent (…/<org>/<repo>/.furrow -> …/<org>). A flagPath discovery would
+// refuse as no store, such as the repo that holds the .furrow, is refused here,
+// before the file is there and in the way of the next `config init`; one that
+// does not exist is written, since its board may be yet to clone. With nothing
+// to derive and no flags it writes the placeholder template (Derived=false). Like `furrow init`
 // it writes directly — the read-only-config rule's "just write a template"
 // exception. It returns what it wrote, values included: run inside a
 // repo-local board it makes that board the central board of every sibling
@@ -67,6 +71,16 @@ func InitGlobalConfig(startDir, flagPath string, flagScopes []string) (*GlobalCo
 		return nil, core.Validationf("", "%s already exists; edit it directly or remove it first", cfgPath)
 	}
 
+	if flagPath != "" {
+		// As discovery will read it: relative to the file's directory, ~ aware.
+		store, err := resolvePathRelTo(filepath.Dir(cfgPath), flagPath)
+		if err != nil {
+			return nil, err
+		}
+		if err := notStoreErr(fmt.Sprintf("--path %q", flagPath), store); err != nil {
+			return nil, err
+		}
+	}
 	boardPath := flagPath
 	if boardPath == "" {
 		if p, ok := nearestFurrow(startDir); ok {
