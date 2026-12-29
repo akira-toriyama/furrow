@@ -566,7 +566,7 @@ func (r *SearchRun) epicHits(o EpicSearchOpts, show bool) ([]EpicSearchHit, erro
 		for _, ref := range o.Epics {
 			id, err := r.a.resolveEpicIn(ref, src.epics)
 			if err != nil {
-				return nil, err
+				return nil, r.a.epicRefMiss(ref, err)
 			}
 			only[id] = true
 		}
