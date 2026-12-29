@@ -128,7 +128,7 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     # Every step that waits on the network has a `timeout-minutes` of its own,
-    # and this limit stays above their sum (13). A step that reaches its limit
+    # and this limit stays above their sum (14). A step that reaches its limit
     # FAILS, so the report step's `failure()` runs. A job that reaches this one
     # is CANCELLED: a `git fetch` that hung for 10 minutes took the whole job
     # with it, every step after it was skipped, and nothing told the merged PR
@@ -516,7 +516,8 @@ jobs:
       #
       # `failure()` is false in a cancelled run, on purpose: someone cancelled it,
       # or a caller's `concurrency` group put a newer run of the PR in its place.
-      # No wait in this job ends as a cancel (see the job's `timeout-minutes`).
+      # No step's wait ends as a cancel (see the job's `timeout-minutes`). When the
+      # runner cannot download the actions, no step runs, this one included.
       #
       # RECOVERY IS A RE-RUN, and that is measured, not hoped: re-running replays
       # the same closed+merged payload, the gate reads nothing but that payload, so
@@ -537,8 +538,8 @@ jobs:
           script: |
             // A PR without a footer had nothing to write, so its failed run lost
             // nothing. furrow may not be installed at this point, so this is the
-            // start of its own rule (directiveShape in internal/app/apply.go),
-            // without the code blocks and comments that rule leaves out.
+            // start of its own rule (directiveShape in internal/app/apply.go). It
+            // also takes a footer in a code block or a comment, which furrow skips.
             const pr = context.payload.pull_request;
             if (!/^[ \t>*-]*SetLane-task:[ \t]*\S/im.test(pr.body || '')) return;
             const mode = process.env.MODE;
@@ -589,6 +590,7 @@ jobs:
       # scripts/check-apply-step.sh runs this script and the step below it.
       - name: Comment refused directives on the PR
         if: steps.gate.outputs.proceed == 'true' && (steps.publish.outputs.code || steps.apply.outputs.code) != '0'
+        timeout-minutes: 1
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           MODE: ${{ steps.gate.outputs.mode }}
