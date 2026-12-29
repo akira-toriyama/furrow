@@ -31,7 +31,6 @@ nix run github:akira-toriyama/furrow -- version                     # Nix, witho
 furrow version                                                      # confirms that it is on PATH
 ```
 
-- A `go install` build reports its version as `dev`. That is not a failed install.
 - Some examples on this page pipe to `jq`. furrow does not need it.
 - To verify an archive from the [Releases page](https://github.com/akira-toriyama/furrow/releases), run `gh attestation verify <file> --repo akira-toriyama/furrow`. Each archive has an SPDX SBOM beside it (`<archive>.spdx.sbom.json`), verified with `--predicate-type https://spdx.dev/Document/v2.3` added.
 

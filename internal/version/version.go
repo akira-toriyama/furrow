@@ -1,7 +1,9 @@
 // Package version carries the build identity, overridden at release time via
-// -ldflags "-X github.com/akira-toriyama/furrow/v12/internal/version.<Field>=...".
-// Defaults describe a from-source build: Version "dev", with Commit/Date left
-// for the runtime/debug VCS stamp to fill in (see build.sh / .goreleaser.yaml).
+// -ldflags "-X github.com/akira-toriyama/furrow/v12/internal/version.<Field>=..."
+// (see build.sh / .goreleaser.yaml). What the linker did not inject, Resolve
+// takes from what the Go toolchain embedded in the binary (runtime/debug): the
+// commit and date in a build from a checkout, the version in a
+// `go install <package>@<version>`.
 package version
 
 import (
@@ -10,10 +12,10 @@ import (
 )
 
 // Build identity, injected by the linker at release/install time. Do not set
-// these here: "dev" with empty Commit/Date is the only shape a bare `go build`
-// starts from — Resolve then backfills Commit/Date from the Go VCS stamp.
+// these here: "dev" with empty Commit/Date is how Resolve recognizes a build
+// that the linker did not stamp.
 var (
-	// Version is the semver tag (or `git describe`) of the build; "dev" from source.
+	// Version is the semver tag (or `git describe`) of the build.
 	Version = "dev"
 	// Commit is the full VCS revision the binary was built from.
 	Commit = ""
@@ -21,9 +23,7 @@ var (
 	Date = ""
 )
 
-// Info is the resolved build identity: the ldflags values, with Commit/Date
-// backfilled from the Go build's VCS stamp when they were not injected (so even
-// a plain `go build` binary can report which commit it came from).
+// Info is the resolved build identity.
 type Info struct {
 	Version  string `json:"version"`
 	Commit   string `json:"commit"`
@@ -31,21 +31,32 @@ type Info struct {
 	Modified bool   `json:"modified"`
 }
 
-// Resolve reads the injected build vars and, when Commit or Date is missing,
-// falls back to runtime/debug.ReadBuildInfo (vcs.revision/vcs.time/vcs.modified).
-// It never panics and is safe to call repeatedly.
+// Resolve returns the build identity of the running binary. It never panics and
+// is safe to call repeatedly.
 func Resolve() Info {
 	info := Info{Version: Version, Commit: Commit, Date: Date}
 	if info.Commit != "" && info.Date != "" {
 		return info
 	}
-	bi, ok := debug.ReadBuildInfo()
-	if !ok {
-		return info
+	if bi, ok := debug.ReadBuildInfo(); ok {
+		info = resolve(info, bi)
 	}
+	return info
+}
+
+// resolve fills what the linker did not inject from bi. It is split from Resolve
+// because a test binary cannot carry the build info of a `go install`.
+//
+// The module version counts only in a build without VCS stamps, which is what
+// `go install <package>@<version>` makes. A build from a checkout stays "dev",
+// although Go gives it a module version too: past the tag v12.0.0 that is
+// v12.0.1-0.<time>-<commit>, which looks like a release and repeats the stamps.
+func resolve(info Info, bi *debug.BuildInfo) Info {
+	checkout := false
 	for _, s := range bi.Settings {
 		switch s.Key {
 		case "vcs.revision":
+			checkout = true
 			if info.Commit == "" {
 				info.Commit = s.Value
 			}
@@ -58,6 +69,10 @@ func Resolve() Info {
 				info.Modified = true
 			}
 		}
+	}
+	// "(devel)" is a build from a directory without VCS stamps.
+	if v := bi.Main.Version; info.Version == "dev" && !checkout && v != "" && v != "(devel)" {
+		info.Version = v
 	}
 	return info
 }

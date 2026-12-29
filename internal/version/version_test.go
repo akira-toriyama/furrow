@@ -4,11 +4,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"strings"
 	"testing"
 )
 
-// A from-source build (no ldflags) reports "dev"; Resolve never panics and its
+// An un-stamped checkout build reports "dev"; Resolve never panics and its
 // human string always leads with the binary name.
 func TestResolveDefault(t *testing.T) {
 	info := Resolve()
@@ -17,6 +18,49 @@ func TestResolveDefault(t *testing.T) {
 	}
 	if !strings.HasPrefix(info.String(), "furrow ") {
 		t.Errorf("String() = %q, want it to start with %q", info.String(), "furrow ")
+	}
+}
+
+// The build infos have the shapes that go1.27.5 embeds, as `go version -m` prints
+// them.
+func TestResolveFromBuildInfo(t *testing.T) {
+	const (
+		commit = "7fdd39ee824e867113f83d7d365b238b6a113aa6"
+		date   = "2026-12-28T23:55:01Z"
+		pseudo = "v12.0.1-0.20261228235501-7fdd39ee824e"
+	)
+	stamps := func(modified string) []debug.BuildSetting {
+		return []debug.BuildSetting{
+			{Key: "vcs", Value: "git"},
+			{Key: "vcs.revision", Value: commit},
+			{Key: "vcs.time", Value: date},
+			{Key: "vcs.modified", Value: modified},
+		}
+	}
+	source := Info{Version: "dev"}
+	nix := Info{Version: "12.0.0", Commit: "deadbeef"}
+	cases := []struct {
+		name     string
+		in       Info
+		main     string
+		settings []debug.BuildSetting
+		want     Info
+	}{
+		{"go install of a tag", source, "v12.0.0", nil, Info{Version: "v12.0.0"}},
+		{"go install of an untagged commit", source, pseudo, nil, Info{Version: pseudo}},
+		{"checkout", source, pseudo, stamps("false"), Info{Version: "dev", Commit: commit, Date: date}},
+		{"dirty checkout", source, pseudo + "+dirty", stamps("true"), Info{Version: "dev", Commit: commit, Date: date, Modified: true}},
+		{"directory without VCS stamps", source, "(devel)", nil, source},
+		{"no module version", source, "", nil, source},
+		{"linker values win", nix, "v1.2.3", nil, nix},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			bi := &debug.BuildInfo{Main: debug.Module{Version: c.main}, Settings: c.settings}
+			if got := resolve(c.in, bi); got != c.want {
+				t.Errorf("resolve() = %#v, want %#v", got, c.want)
+			}
+		})
 	}
 }
 
