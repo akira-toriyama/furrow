@@ -156,9 +156,6 @@ func TestRemoveTasksChainAndAllOrNothing(t *testing.T) {
 	}
 }
 
-// An epic's references are its members, the epics that wait on it, and the
-// [[e-…]] links in other bodies; --force unfiles, drops the edge, de-links,
-// and deletes shard + body.
 // A removal reads a title more strictly than -e: with a second epic that fits,
 // the same command run twice deleted both.
 func TestRemoveEpicTakesOnlyATitleNoOtherEpicHolds(t *testing.T) {
@@ -216,6 +213,9 @@ func TestRemoveEpicTakesOnlyATitleNoOtherEpicHolds(t *testing.T) {
 	}
 }
 
+// An epic's references are its members, the epics that wait on it, and the
+// [[e-…]] links in other bodies; --force unfiles, drops the edge, de-links,
+// and deletes shard + body.
 func TestRemoveEpicRefusesThenForceSevers(t *testing.T) {
 	a := newApp()
 	box, _ := a.EpicAdd("epic", EpicAddOpts{})

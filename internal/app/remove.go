@@ -330,8 +330,8 @@ func (a *App) referencesTo(idx *core.Index, targets map[string]bool, linkRe *reg
 }
 
 // RemoveEpic deletes one epic — shard, body, and the assets nothing else still
-// holds — resolving ref more strictly than the other epic commands
-// (resolveEpicToRemove). Its references are its members (the `epic` field of each), the followers of its day (the
+// holds — resolving ref by resolveEpicToRemove, not ResolveEpic. Its references
+// are its members (the `epic` field of each), the followers of its day (the
 // `follows` field of each), the epics whose deps name it, the epics declaring it
 // as their successor, and the live [[e-id]] links in the board's other bodies. A
 // link in an archived body does not count: `lint` reports it (dangling-link)
