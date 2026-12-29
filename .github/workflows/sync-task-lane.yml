@@ -127,11 +127,14 @@ permissions:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    # Four external waits inside (curl --retry, gh attestation verify ×3,
-    # furrow sync ×3 with backoff, in up to three rounds) and a measured 1–2
-    # min run: the 360-minute default would let a wedged wait hold a runner
-    # for six hours, on every repo that calls this reusable.
-    timeout-minutes: 10
+    # Every step that waits on the network has a `timeout-minutes` of its own,
+    # and this limit stays above their sum (13). A step that reaches its limit
+    # FAILS, so the report step's `failure()` runs. A job that reaches this one
+    # is CANCELLED: a `git fetch` that hung for 10 minutes took the whole job
+    # with it, every step after it was skipped, and nothing told the merged PR
+    # that its task was still open (t-5d3x). A new step that waits needs a limit
+    # too, and this one raised by as much. The usual run takes under a minute.
+    timeout-minutes: 15
     steps:
       - name: Gate — resolve event mode and PAT auth
         id: gate
@@ -161,10 +164,15 @@ jobs:
           echo "proceed=$proceed" >> "$GITHUB_OUTPUT"
           echo "action=$ACTION merged=$MERGED mode=$mode proceed=$proceed"
 
+      # Usually 6 to 9 seconds. Its failure is not the job's: the step below
+      # tries once more, since a fetch that hangs says nothing about the next.
       - name: Checkout the tracker repo
+        id: checkout
         if: steps.gate.outputs.proceed == 'true'
+        continue-on-error: true
+        timeout-minutes: 2
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        with: &checkout
           repository: ${{ inputs.tracker-owner }}/${{ inputs.tracker-repo }}
           # Never rely on checkout's default ref: on a self-referential caller
           # (the tracker's own PRs carry footers too) the default is the PR's
@@ -179,6 +187,12 @@ jobs:
           # stores the credential outside the workdir and this job uploads no
           # artifacts. t-yaxa
           persist-credentials: true
+
+      - name: Checkout the tracker repo (second attempt)
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *checkout
 
       # Resolve the binary version from the tag the caller pinned this reusable
       # to. job.workflow_ref is <owner>/<repo>/<path>@refs/tags/vX.Y.Z for a tag
@@ -208,6 +222,7 @@ jobs:
 
       - name: Install furrow (pinned release binary, checksum + provenance verified)
         if: steps.gate.outputs.proceed == 'true'
+        timeout-minutes: 3
         # No token on purpose: nothing here may read the GitHub API. The jobs of
         # one repo share one API limit, and `gh attestation verify` without
         # --bundle reads the attestation through it. While a busy hour had the
@@ -354,6 +369,7 @@ jobs:
       - name: Commit and push lane changes
         id: publish
         if: steps.gate.outputs.proceed == 'true'
+        timeout-minutes: 5
         working-directory: tracker
         env:
           REF: ${{ github.event.repository.name }}#${{ github.event.pull_request.number }}
@@ -487,62 +503,85 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           exit 1
 
-      # A LOST write was the QUIETEST failure here and is the most serious one.
+      # A LOST write is the most serious failure here, and it was the quietest: on
+      # a merged PR its only trace was a red non-required check. So this step says
+      # it twice, as a run annotation and as a PR comment. It covers every failure
+      # that leaves the board without the lane change: a publish that gave up
+      # (`outcome=lost`), and a step that failed or timed out before the publish
+      # step could end, which leaves no `outcome`.
       #
-      # An invalid directive (t-rb4c) keeps the job green and gets both a run
-      # annotation and a PR comment — correctly, since nothing was lost and the
-      # author can fix it. A failed publish got neither, because both of those
-      # steps are gated on `apply.outputs.code != 0` and a lost write has
-      # `code == 0`: apply SUCCEEDED, the push did not. So the worse failure had
-      # the weaker signal, and on a merged PR its only trace was a red
-      # non-required check that t-rb4c had already trained everyone to read as
-      # noise.
-      #
-      # The job stays red here (unlike the invalid-directive path) because the
-      # board really is wrong and a human has to act; red does not block anything,
+      # The job stays red (unlike with a refused directive, below) because the
+      # board really is wrong and someone has to act; red does not block anything,
       # the PR is already merged in the mode that matters.
+      #
+      # `failure()` is false in a cancelled run, on purpose: someone cancelled it,
+      # or a caller's `concurrency` group put a newer run of the PR in its place.
+      # No wait in this job ends as a cancel (see the job's `timeout-minutes`).
       #
       # RECOVERY IS A RE-RUN, and that is measured, not hoped: re-running replays
       # the same closed+merged payload, the gate reads nothing but that payload, so
       # it re-resolves mode=merge — and `furrow apply` is idempotent, so the lane
       # is simply re-applied. (t-q27d's body records this working in the field.)
-      - name: Report a lost tracker write on the PR
-        if: failure() && steps.publish.outputs.outcome == 'lost'
+      #
+      # scripts/check-apply-step.sh runs this script.
+      - name: Report a lost tracker write
+        if: failure() && steps.gate.outputs.proceed == 'true'
+        timeout-minutes: 1
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
+          OUTCOME: ${{ steps.publish.outputs.outcome }}
           ERROR_KIND: ${{ steps.publish.outputs.error_kind }}
           PATHS: ${{ steps.publish.outputs.paths }}
           MODE: ${{ steps.gate.outputs.mode }}
         with:
           script: |
+            // A PR without a footer had nothing to write, so its failed run lost
+            // nothing. furrow may not be installed at this point, so this is the
+            // start of its own rule (directiveShape in internal/app/apply.go),
+            // without the code blocks and comments that rule leaves out.
+            const pr = context.payload.pull_request;
+            if (!/^[ \t>*-]*SetLane-task:[ \t]*\S/im.test(pr.body || '')) return;
+            const mode = process.env.MODE;
             const id = process.env.ERROR_KIND || 'unknown';
             const paths = (process.env.PATHS || '').trim();
-            const mode = process.env.MODE || '?';
+            const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const applied = process.env.OUTCOME === 'lost';
+            // First, because the comment needs the API, which can refuse it.
+            core.error(
+              (applied
+                ? `the lane was applied but not published (${id}); the board is behind. Paths: ${paths || 'none'}.`
+                : 'the job stopped before it published the lane; the board is behind. Its other error says why.') +
+                ' Re-run this job — furrow apply is idempotent.',
+              { title: 'furrow tracker write lost' },
+            );
             const body = [
-              '❌ **furrow: this PR\'s task lane was applied but could not be published.**',
-              '',
-              `The \`${mode}\` lane change was computed and written to the tracker checkout, then`,
-              `publishing it failed (\`${id}\`) — so **the board still shows the old lane**. Nothing about this`,
-              'PR is blocked; the tracker is simply behind.',
-              paths ? `\nConflicted path(s): \`${paths}\`` : '',
+              ...(applied
+                ? [
+                    '❌ **furrow: this PR\'s task lane was applied but could not be published.**',
+                    '',
+                    `The \`${mode}\` lane change was computed and written to the tracker checkout, then`,
+                    `publishing it failed (\`${id}\`) — so **the board still shows the old lane**. Nothing about this`,
+                    'PR is blocked; the tracker is simply behind.',
+                    ...(paths ? ['', `Conflicted path(s): \`${paths}\``] : []),
+                  ]
+                : [
+                    '❌ **furrow: this PR\'s task lane did not reach the board.**',
+                    '',
+                    `The job stopped before it published the \`${mode}\` lane change — so **the board still shows the`,
+                    'old lane**. Nothing about this PR is blocked; the tracker is simply behind.',
+                    '',
+                    `[The run](${run}) names the error. If it asks for a fix, make that first.`,
+                  ]),
               '',
               '**Re-run this job to fix it** — `furrow apply` is idempotent, so a re-run re-applies',
               'the same lane cleanly. Or set it by hand: `furrow move <id> <lane>` then `furrow sync`.',
-            ].filter(Boolean).join('\n');
+            ].join('\n');
             await github.rest.issues.createComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              issue_number: context.payload.pull_request.number,
+              issue_number: pr.number,
               body,
             });
-
-      - name: Surface a lost tracker write as an error annotation
-        if: failure() && steps.publish.outputs.outcome == 'lost'
-        env:
-          ERROR_KIND: ${{ steps.publish.outputs.error_kind }}
-          PATHS: ${{ steps.publish.outputs.paths }}
-        run: |
-          echo "::error title=furrow tracker write lost::the lane was applied but not published (${ERROR_KIND}); the board is behind. Paths: ${PATHS:-none}. Re-run this job — furrow apply is idempotent."
 
       # `code` is the publish step's when it applied the directives again (it is
       # then set, "0" included), else the Apply step's. apply.json is the report

@@ -24,6 +24,11 @@
 # report of each kind: a task that waits on an unfinished dep has a correct
 # footer, and both steps told its author to fix it (t-7ahy).
 #
+# The step that reports a lost write it runs as a failed publish leaves it, and
+# as a job leaves it that never got to publish: a checkout that hung to the
+# job's limit left a merged PR's task open and told nobody (t-5d3x). A PR
+# without a footer lost nothing, so the step says nothing there.
+#
 # Of the pre-flight it holds that a board this furrow cannot write fails the
 # job with the advice for that board: raise the pin for a newer one, raise the
 # board for an older one, restore the file for an unreadable one. One message
@@ -77,18 +82,23 @@ extract_step() {
 extract_step "Pre-flight — the pinned furrow must speak the board's schema" 'furrow board' "$work/preflight.sh"
 extract_step "Apply SetLane-task directives" 'furrow apply' "$work/step.sh"
 extract_step "Surface refused directives as a warning (job stays green)" '::warning' "$work/warn.sh"
-# The comment step is a `script: |` that actions/github-script runs.
-awk '
-  $0 == "      - name: Comment refused directives on the PR" { step = 1; next }
-  step && /^      - / { exit }
-  step && /^          script: \|$/ { run = 1; next }
-  run && !/^            / && !/^[[:space:]]*$/ { exit }
-  run { sub(/^            /, ""); print }
-' "$wf" > "$work/comment.js"
-grep -q 'createComment' "$work/comment.js" || {
-  echo "✖ could not extract the comment step's script from $wf — the step was renamed or reshaped; update this guard" >&2
-  exit 1
+# $1 = step name, $2 = file. The step's `script: |`, which actions/github-script
+# runs.
+extract_script() {
+  awk -v name="$1" '
+    $0 == "      - name: " name { step = 1; next }
+    step && /^      - / { exit }
+    step && /^          script: \|$/ { run = 1; next }
+    run && !/^            / && !/^[[:space:]]*$/ { exit }
+    run { sub(/^            /, ""); print }
+  ' "$wf" > "$2"
+  grep -q 'createComment' "$2" || {
+    echo "✖ could not extract the \"$1\" step's script from $wf — the step was renamed or reshaped; update this guard" >&2
+    exit 1
+  }
 }
+extract_script "Comment refused directives on the PR" "$work/comment.js"
+extract_script "Report a lost tracker write" "$work/lost.js"
 if grep -qE '^(    )?defaults:' "$wf"; then
   echo "✖ $wf now carries a defaults: block, which can replace the shell the steps start in — this guard assumes the runner's default, \`bash -e\`; read the block, and run the scripts the way it declares" >&2
   exit 1
@@ -161,18 +171,35 @@ grep -qx 'code=1' "$work/out" || die "the Apply step did not hand on code=1 for 
 grep -q '"id": "t-nosuchtask"' "$work/rt/apply.json" || die "the Apply step's report does not carry the failed directive"
 grep -qF 'guard#1' "$work/board/.furrow/bodies/$id.md" || die "the valid directive beside a failed one was not applied"
 
+# $1 = the script, stdin = the PR body. Runs it as actions/github-script does,
+# with an API that prints the comment, or refuses it when REFUSE is set. An
+# annotation goes to $work/annotation.
+github_script() {
+  : > "$work/annotation"
+  # Not under the XDG_CONFIG_HOME above: a `node` that is a version manager's
+  # shim reads its own config there.
+  RUNNER_TEMP="$work/rt" ANNOTATION="$work/annotation" env -u XDG_CONFIG_HOME node -e '
+    const fs = require("fs");
+    const run = Object.getPrototypeOf(async () => {}).constructor;
+    const core = { error: (m, p) => fs.appendFileSync(process.env.ANNOTATION, `${p.title}::${m}\n`) };
+    const createComment = async (c) => {
+      if (process.env.REFUSE) throw new Error("API rate limit exceeded");
+      console.log(c.body);
+    };
+    const github = { rest: { issues: { createComment } } };
+    const context = {
+      serverUrl: "https://github.example", runId: 7, repo: { owner: "o", repo: "r" },
+      payload: { pull_request: { number: 1, body: fs.readFileSync(0, "utf8") || null } },
+    };
+    new run("github", "context", "core", "require", fs.readFileSync(process.argv[1], "utf8"))(github, context, core, require);
+  ' "$1"
+}
+
 # What the two steps after a non-zero code say, for the report that the last
 # run_step left. $1 = the mode, $2 = what the comment and the warning must
 # hold, $3 = what neither may.
 follow_up() {
-  # Not under the XDG_CONFIG_HOME above: a `node` that is a version manager's
-  # shim reads its own config there.
-  RUNNER_TEMP="$work/rt" MODE="$1" OPEN_LANE=in-progress env -u XDG_CONFIG_HOME node -e '
-    const run = Object.getPrototypeOf(async () => {}).constructor;
-    const github = { rest: { issues: { createComment: async (c) => console.log(c.body) } } };
-    const context = { repo: { owner: "o", repo: "r" }, payload: { pull_request: { number: 1 } } };
-    new run("github", "context", "require", require("fs").readFileSync(process.argv[1], "utf8"))(github, context, require);
-  ' "$work/comment.js" > "$work/comment.md" || die "the comment step failed on this report"
+  MODE="$1" OPEN_LANE=in-progress github_script "$work/comment.js" </dev/null > "$work/comment.md" || die "the comment step failed on this report"
   RUNNER_TEMP="$work/rt" CODE=1 bash -e "$work/warn.sh" > "$work/warning" || die "the warning step failed on this report"
   # The report itself is in the comment, below the words.
   sed '/^```json$/,$d' "$work/comment.md" > "$work/words"
@@ -264,6 +291,37 @@ SetLane-task: $id in-progress"
 [ "$rc" -eq 0 ] || die "a PR body of $(printf '%s' "$long" | wc -c | tr -d ' ') bytes ended the Apply step with exit $rc"
 grep -q "\"id\": \"$id\"" "$work/rt/apply.json" || die "the directive at the end of a long PR body was not read"
 
+# The report of a lost write. The variables are the outputs of the publish step:
+# all empty when an earlier step failed or timed out, or when the publish step
+# itself timed out.
+lost_die() {
+  echo "✖ $1" >&2
+  echo "--- comment ---" >&2
+  cat "$work/lost.md" >&2
+  echo "--- annotation ---" >&2
+  cat "$work/annotation" >&2
+  exit 1
+}
+footer="Some words.
+
+> SetLane-task: https://github.com/o/tracker/blob/main/.furrow/bodies/$id.md done"
+printf '%s' "$footer" | OUTCOME= ERROR_KIND= PATHS= MODE=merge github_script "$work/lost.js" > "$work/lost.md" || lost_die "the report of a job that never published failed"
+grep -qF 'did not reach the board' "$work/lost.md" && grep -qF 'https://github.example/o/r/actions/runs/7' "$work/lost.md" || lost_die "the comment on a job that never published does not say so, or does not link the run"
+grep -q '^furrow tracker write lost::the job stopped before' "$work/annotation" || lost_die "a job that never published leaves no annotation of the lost write"
+printf '%s' "$footer" | OUTCOME=lost ERROR_KIND=sync-conflict PATHS="tasks/$id.json" MODE=merge github_script "$work/lost.js" > "$work/lost.md" || lost_die "the report of a failed publish failed"
+grep -qF 'could not be published' "$work/lost.md" && grep -qF "\`tasks/$id.json\`" "$work/lost.md" || lost_die "the comment on a failed publish does not say so, or does not name the conflicted path"
+grep -q "^furrow tracker write lost::.*(sync-conflict).*tasks/$id.json" "$work/annotation" || lost_die "the annotation of a failed publish does not name its kind and path"
+if printf '%s' "$footer" | REFUSE=1 OUTCOME= ERROR_KIND= PATHS= MODE=merge github_script "$work/lost.js" > "$work/lost.md" 2>&1; then
+  lost_die "a refused comment did not fail its step"
+fi
+[ -s "$work/annotation" ] || lost_die "a refused comment also lost the annotation"
+for body in "" "No footer here, only a mention of SetLane-task: in prose."; do
+  printf '%s' "$body" | OUTCOME= ERROR_KIND= PATHS= MODE=merge github_script "$work/lost.js" > "$work/lost.md" || lost_die "the report failed on a PR without a footer"
+  if [ -s "$work/lost.md" ] || [ -s "$work/annotation" ]; then
+    lost_die "a failed job of a PR without a footer was reported as a lost write"
+  fi
+done
+
 # The report-less fixture is a directory with no board; what apply itself
 # exits with there is the code the step must fail with.
 want=0
@@ -274,4 +332,5 @@ run_step "$work/empty" "SetLane-task: $id in-progress"
 
 echo "  the pre-flight tells a newer, an older and an unreadable board apart"
 echo "  the comment and the warning tell a task that waits on a dep from a footer to fix"
+echo "  a lost write is reported whether the publish failed or never ran, and only on a PR with a footer"
 echo "  the Apply step keeps a failed directive non-blocking, takes an empty and a long PR body, logs no text from it, reads no directive in a code block or a comment, and fails on a report-less apply"
