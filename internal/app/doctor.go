@@ -96,7 +96,7 @@ type DoctorBoard struct {
 // closed vocabulary: "ok" (upstream compared), "not-a-repo" (a board in a
 // plain, un-git-ed directory — legitimate, never a problem), "no-upstream" (a
 // repo with no tracking ref — what a STANDALONE board reports: `mode =
-// "standalone"` means git-with-no-remote, not git-less), "unavailable" (the probe itself failed — no git binary, or rev-list
+// "standalone"` means git-with-no-remote, not git-less), "unavailable" (the probe itself failed — no git binary, or a git call
 // errored), and "unprobed" (the board is not on disk, or not a furrow store, so
 // there was nothing to ask).
 //
@@ -587,7 +587,7 @@ func uncommittedBodies(ctx context.Context, repo *gitrepo.Repo) (int, error) {
 		return 0, err
 	}
 	_, committed, pending, _ := partitionSync(repo.DirSpec(), append(changes, ignored...), SyncOpts{})
-	return len(committed) + len(pending), nil
+	return len(slices.Compact(committed)) + len(pending), nil // a body out of the index but still on disk is two changes
 }
 
 // unionAttrProblems warns when a GIT-BACKED board lacks the union merge rule

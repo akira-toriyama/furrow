@@ -40,7 +40,7 @@ func newDoctorCmd() *cobra.Command {
 			"[[board]] entry declares, or its own config.toml if it has no entry.\n" +
 			"`git.uncommitted_bodies` counts the bodies written, edited or removed since the\n" +
 			"last commit. For the keys that `furrow board --json` has too, read\n" +
-			"`furrow board --help`.",
+			"`furrow board --help`. `mode` is \"\" when the config.toml was not read.",
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// An asserted dir must exist — a typo'd path is bad usage (exit 2,

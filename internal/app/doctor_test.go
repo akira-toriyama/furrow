@@ -915,6 +915,8 @@ func TestDoctorCountsTheUncommittedBodies(t *testing.T) {
 	}
 	writeFile(t, cfg, string(b)+"\n# edited\n")
 	want("only files that are no body", 0)
+	gittest.RunGit(t, git, dir, "rm", "-q", "--cached", DirName+"/"+core.BodyPath(edited))
+	want("one taken out of the index and left on disk", 1)
 }
 
 // The standalone recipe without its `git init`: the code repo around the board

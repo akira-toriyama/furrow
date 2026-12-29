@@ -53,7 +53,7 @@ func newBoardCmd() *cobra.Command {
 			"the key. epic_max_active_per_repo is how many epics of the active lane may use\n" +
 			"one repo (0 = no limit).\n" +
 			"\n" +
-			"A new task's id is id_prefix and id_width random characters, 0-9 and a-z. An\n" +
+			"A new task's id is id_prefix and id_width characters of [0-9a-hjkmnp-tv-z]. An\n" +
 			"epic's is epic_id_prefix and as many. Ids drawn before a change of these keep\n" +
 			"their old shape.\n" +
 			"\n" +
