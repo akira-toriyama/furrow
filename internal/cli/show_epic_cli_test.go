@@ -205,11 +205,11 @@ func TestCLIShowEpicMisses(t *testing.T) {
 		t.Errorf("show and epic show disagree on the same miss:\n show      %+v\n epic show %+v", fe, peer)
 	}
 
-	// A title two epics match is the resolver's epic-ambiguous, candidates
+	// A part of two epics' titles is the resolver's epic-ambiguous, candidates
 	// included, on both entrances.
 	other := addEpic(t, "an epic too")
-	fe, _ = runErr(t, "show", "an epic")
-	peer, _ = runErr(t, "epic", "show", "an epic")
+	fe, _ = runErr(t, "show", "an ep")
+	peer, _ = runErr(t, "epic", "show", "an ep")
 	if fe == nil || fe.Kind != core.KindEpicAmbiguous || !reflect.DeepEqual(fe, peer) {
 		t.Errorf("an ambiguous title want epic show's epic-ambiguous, got %+v vs %+v", fe, peer)
 	}

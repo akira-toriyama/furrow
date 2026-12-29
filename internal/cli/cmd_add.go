@@ -179,7 +179,7 @@ func newAddCmd() *cobra.Command {
 	cmd.Flags().StringSliceVarP(&repos, "repo", "r", nil, "repo the task belongs to (owner/repo or a unique short name; repeatable; comma-separated; default: the board repo)")
 	cmd.Flags().BoolVar(&draft, "draft", false, "create as a draft, in no repo; conflicts with -r")
 	cmd.Flags().StringVar(&assignee, "assignee-repo", "", "name the one repo that works the task (owner/repo or a unique short name; it need not be one of the task's repos)")
-	cmd.Flags().StringVarP(&epicRef, "epic", "e", "", "epic to file the task under (id, unique id prefix, or unique title substring; default: the active epic)")
+	cmd.Flags().StringVarP(&epicRef, "epic", "e", "", "epic to file the task under (id, unique id prefix, title, or unique title substring; default: the active epic)")
 	cmd.Flags().BoolVar(&unfiled, "unfiled", false, "create in no epic; conflicts with -e")
 	cmd.MarkFlagsMutuallyExclusive("epic", "unfiled")
 	cmd.Flags().StringVar(&start, "start", "", "the date before which the task is not to be started, spelled as --due is")

@@ -89,7 +89,7 @@ func newSetCmd() *cobra.Command {
 	cmd.Flags().StringVar(&f.title, "title", "", "rename the task, and the heading that opens its body, if it has one")
 	cmd.Flags().StringVar(&f.lane, "lane", "", "move to this lane")
 	addNoteFlag(cmd, &f.note, "with --lane: append why it moves to each task's body")
-	cmd.Flags().StringVarP(&f.epicRef, "epic", "e", "", "file under this epic (id, unique id prefix, or unique title substring)")
+	cmd.Flags().StringVarP(&f.epicRef, "epic", "e", "", "file under this epic (id, unique id prefix, title, or unique title substring)")
 	cmd.Flags().BoolVar(&f.clearEpic, "clear-epic", false, "unfile the task (it then belongs to no epic)")
 	cmd.Flags().IntVarP(&f.priority, "priority", "p", 0, "set the place in the lane as a number, -1000000000..1000000000 (lower is higher up)")
 	cmd.Flags().StringVar(&f.before, "before", "", "place just before this task")

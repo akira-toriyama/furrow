@@ -57,9 +57,9 @@ type AddOpts struct {
 	// (full owner/repo, or a short name naming exactly one repo in the board's
 	// universe — see resolveRepoIn).
 	Repos []string
-	// Epic is the epic to file this task under: an epic REFERENCE (id, unique id
-	// prefix, or unique title substring), resolved by Add through ResolveEpic so a
-	// typo is exit 2 with candidates rather than a task filed under nothing.
+	// Epic is the epic to file this task under: an epic REFERENCE, resolved by
+	// Add through ResolveEpic so a typo is exit 2 with candidates rather than a
+	// task filed under nothing.
 	// Resolution lives here, not in the CLI, so every front-end gets the same
 	// spelling rules. "" INHERITS the board scope's single active epic when there
 	// is exactly one (see inheritableEpic) — the epic mirror of placeAdd's

@@ -465,7 +465,7 @@ func (a *App) validateSetOpts(id string, o SetOpts) error {
 		case o.ClearEpic:
 			return core.Validationf(id, "-e and --clear-epic say two different things about the task's epic; pass one")
 		case strings.TrimSpace(*o.Epic) == "":
-			return core.Validationf(id, "-e needs an epic (id, unique id prefix, or unique title substring); use --clear-epic to unfile the task")
+			return core.Validationf(id, "-e needs an epic (id, unique id prefix, title, or unique title substring); use --clear-epic to unfile the task")
 		}
 		if _, err := a.ResolveEpic(*o.Epic); err != nil {
 			return err

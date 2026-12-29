@@ -75,6 +75,8 @@ func newEpicRmCmd() *cobra.Command {
 			"  furrow epic rm e-k3m9p --force --yes   # sever the references\n\n" +
 			"To close one, use `furrow epic done`. --force leaves its members with no\n" +
 			"epic: refile them with `furrow set <id> -e <epic>`.\n\n" +
+			"A title names the epic only when no other epic's title holds it, open or closed:\n" +
+			"else it is exit 2 (epic-ambiguous), and the epic is named by its id.\n\n" +
 			rmLongTail + "\n\n" +
 			"--json is one object: {dry_run, force, epics, references, assets}.",
 		Args: cobra.ExactArgs(1),
