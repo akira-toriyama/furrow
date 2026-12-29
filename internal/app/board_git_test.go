@@ -125,3 +125,47 @@ func TestBoardGitDirtySeesANestedStore(t *testing.T) {
 		t.Errorf("an untracked nested store is dirty: %+v", g)
 	}
 }
+
+// The standalone recipe without its `git init`: the code repo around the board
+// ignores it, so git status lists nothing, and the board read as clean with not
+// one file of it in a commit (t-t1es).
+func TestBoardGitDirtySeesABoardThatGitIgnores(t *testing.T) {
+	t.Parallel()
+	git := gittest.GitOrSkip(t)
+	code := t.TempDir()
+	gittest.RunGit(t, git, code, "init", "-q", "-b", "main")
+	writeFile(t, filepath.Join(code, ".gitignore"), "board/\n")
+	gittest.RunGit(t, git, code, "add", "-A")
+	gittest.RunGit(t, git, code, "commit", "-q", "-m", "code")
+	board := filepath.Join(code, "board")
+	mustInitBoard(t, board)
+	if _, err := openBoard(t, board).Add("in no commit", AddOpts{}); err != nil {
+		t.Fatal(err)
+	}
+
+	g := openBoard(t, board).Board().Git
+	if !g.Dirty {
+		t.Errorf("a board that git ignores is in no commit, so dirty: %+v", g)
+	}
+	if g.State != GitNoUpstream || g.Subject != "code" {
+		t.Errorf("the rest is what the repo around it answers: %+v", g)
+	}
+}
+
+// An ignored file that is not the board's leaves a committed board clean:
+// .local/, which every board ignores, and what a user's own excludes name.
+func TestBoardGitDirtyLeavesOutIgnoredFilesThatAreNotTheBoards(t *testing.T) {
+	t.Parallel()
+	_, clone, _ := setupClones(t)
+	store := filepath.Join(clone, DirName)
+	writeFile(t, filepath.Join(clone, ".git", "info", "exclude"), ".DS_Store\n*.swp\n")
+	if err := writeLocal(store, "record", []byte("x\n")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(store, ".DS_Store"), "x")
+	writeFile(t, filepath.Join(store, "bodies", ".t-aaaa.md.swp"), "x")
+
+	if g := openBoard(t, clone).Board().Git; g.State != GitOK || g.Dirty {
+		t.Errorf("every file of the board is committed, so clean: %+v", g)
+	}
+}

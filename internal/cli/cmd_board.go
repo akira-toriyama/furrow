@@ -69,10 +69,11 @@ func newBoardCmd() *cobra.Command {
 			"  copy_of                 the board that this store is a git worktree's copy of\n" +
 			"                          (\"\" = no copy). Writes here are refused;\n" +
 			"                          FURROW_DIR=<copy_of> reaches the board\n" +
-			"An archive has a schema of its own, and schema_version and schema_state give the\n" +
-			"worse of the two. So `writable` true beside another state than current means\n" +
-			"that only what opens the archive is refused: `ls --archived`, `lint`, `archive`\n" +
-			"and `rm`.",
+			"An archive has its own schema: schema_version and schema_state give the worse of\n" +
+			"the two. With `writable` true, a state other than current refuses only what\n" +
+			"opens the archive: `ls --archived`, `lint`, `archive` and `rm`.\n" +
+			"\n" +
+			"git.dirty takes in the board's files that git ignores.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()

@@ -77,7 +77,7 @@ type BoardGit struct {
 	Commit     string     `json:"commit,omitempty"`      // HEAD's full sha ("" when there are no commits yet)
 	CommitTime *time.Time `json:"commit_time,omitempty"` // HEAD's committer time, UTC
 	Subject    string     `json:"subject,omitempty"`     // HEAD's message subject
-	Dirty      bool       `json:"dirty"`                 // .furrow/ has uncommitted changes
+	Dirty      bool       `json:"dirty"`                 // a file of the store is in no commit as it is now (storeDirty)
 	Ahead      int        `json:"ahead"`                 // commits not pushed (0 unless state == ok)
 	Behind     int        `json:"behind"`                // commits not pulled, as of the last fetch
 }
@@ -262,16 +262,10 @@ func (a *App) boardGit() BoardGit {
 		g.Commit, g.CommitTime, g.Subject = c.SHA, &when, c.Subject
 		hasHEAD = true
 	}
-	// Scoped to the store's own directory deliberately: a co-located operator's
-	// dirty code file is not the board's business, and on a repo-local board it
-	// would report dirty for every ordinary edit. The pathspec is the store's
-	// path RELATIVE to the toplevel (sync's and autocommit's spelling) — a
-	// constant `.furrow` matched nothing for a nested `sub/.furrow` or a
-	// FURROW_DIR of any other name, so Dirty was false there forever (t-3t68).
-	if changes, derr := repo.DirtyChanges(ctx, repo.DirSpec()); derr != nil {
+	if dirty, derr := storeDirty(ctx, repo); derr != nil {
 		g.State = GitUnavailable
 	} else {
-		g.Dirty = len(changes) > 0
+		g.Dirty = dirty
 	}
 	if g.State != GitOK {
 		return g
@@ -289,6 +283,34 @@ func (a *App) boardGit() BoardGit {
 		g.Ahead, g.Behind = ahead, behind
 	}
 	return g
+}
+
+// storeDirty reports whether the store holds anything the last commit does not.
+//
+// Scoped to the store's own directory deliberately: a co-located operator's
+// dirty code file is not the board's business, and on a repo-local board it
+// would report dirty for every ordinary edit. The pathspec is the store's
+// path RELATIVE to the toplevel (sync's and autocommit's spelling) — a
+// constant `.furrow` matched nothing for a nested `sub/.furrow` or a
+// FURROW_DIR of any other name, so Dirty was false there forever (t-3t68).
+//
+// git status is silent about a store in a directory that the code repo ignores,
+// with no `git init` of its own, and nothing there is in any commit (t-t1es).
+// Of the ignored files only the board's own count, by partitionSync's rule:
+// .local/ is always ignored, and so is a .DS_Store wherever the user's global
+// excludes name it, which would leave a clean board dirty for good.
+func storeDirty(ctx context.Context, repo *gitrepo.Repo) (bool, error) {
+	spec := repo.DirSpec()
+	changes, err := repo.DirtyChanges(ctx, spec)
+	if err != nil || len(changes) > 0 {
+		return len(changes) > 0, err
+	}
+	ignored, err := repo.Ignored(ctx, spec)
+	if err != nil {
+		return false, err
+	}
+	own, _, _, _ := partitionSync(spec, ignored, SyncOpts{})
+	return len(own) > 0, nil
 }
 
 // schemaTriple builds the shared introspection triple, not writable. It is here
