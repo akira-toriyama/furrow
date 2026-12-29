@@ -1050,9 +1050,10 @@ func (a *App) editEpicProse(ref string, expectUpdated *time.Time, edit bodyEdit)
 	return before, after, sec, wrote, nil
 }
 
-// RefTargetsEpic reports whether an id-keyed command's ref belongs to the EPIC
-// store rather than the task index — the one routing decision behind `furrow
-// note` / `edit` / `show` taking either entity.
+// Route is a ref of an id-keyed command read on the board: whether it belongs
+// to the EPIC store rather than the task index — the one routing decision
+// behind `furrow note` / `edit` / `show` taking either entity — and the index
+// that was loaded to say so.
 //
 // MEMBERSHIP in the epic store decides, never the id's prefix, so a custom
 // [ids] prefix cannot fool the routing — and a prefix guess really does
@@ -1068,12 +1069,51 @@ func (a *App) editEpicProse(ref string, expectUpdated *time.Time, edit bodyEdit)
 // that epic; else the epic resolver's verdict decides (routeRef) — and only to
 // pick whose ERROR the caller gets (a ref several epics match, or an unknown
 // `e-` id, deserves the epic resolver's exit 2 + candidates, an unknown task id
-// the task path's exit 1), never where a write lands. It therefore returns an
-// error only when the store cannot be read: an unresolvable ref is a routing
-// answer, not a failure, which is what keeps the write paths' own validation
-// order intact (an empty note is still exit 2 before any lookup).
+// the task path's exit 1), never where a write lands.
+//
+// The writes of a task's body are asked of the Route (AddNote, SetBody, …),
+// and the first one starts from the index the ref was read on: routed by the
+// App and then written by id, a note loaded the board twice (t-r7fw). A write
+// to an epic resolves the ref itself (EpicNote, EpicSetBody, …).
+type Route struct {
+	// Epic says the ref goes to the epic path: it resolves to an epic, or the
+	// epic resolver's error is the one the caller is owed.
+	Epic bool
+
+	a   *App
+	ref string
+	// idx is the load the ref was read on, until a write takes it (board).
+	idx *core.Index
+}
+
+// Route reads ref on the board. It returns an error only when the store cannot
+// be read: an unresolvable ref is a routing answer, not a failure, which is
+// what keeps the write paths' own validation order intact (an empty note is
+// still exit 2 before any lookup).
+func (a *App) Route(ref string) (*Route, error) {
+	idx, epic, miss, err := a.routeRef(ref)
+	if err != nil {
+		return nil, err
+	}
+	return &Route{Epic: epic || miss != nil, a: a, ref: ref, idx: idx}, nil
+}
+
+// board is the index a write of the route's task starts from: the load the ref
+// was read on, handed out once. A write that is refused may leave its edit in
+// the index it was given, so a later write of the same Route loads the board
+// again.
+func (r *Route) board() (*core.Index, error) {
+	if idx := r.idx; idx != nil {
+		r.idx = nil
+		return idx, nil
+	}
+	return r.a.load()
+}
+
+// RefTargetsEpic is Route's answer alone, for a caller that makes no write
+// after it.
 func (a *App) RefTargetsEpic(ref string) (bool, error) {
-	epic, miss, err := a.routeRef(ref)
+	_, epic, miss, err := a.routeRef(ref)
 	return epic || miss != nil, err
 }
 
@@ -1085,7 +1125,7 @@ func (a *App) RefTargetsEpic(ref string) (bool, error) {
 // reader of the kind). nil for a ref that is a task, resolves to an epic (which
 // the batch read handles itself), or reads as neither.
 func (a *App) EpicRefMiss(ref string) (*core.Error, error) {
-	_, miss, err := a.routeRef(ref)
+	_, _, miss, err := a.routeRef(ref)
 	return miss, err
 }
 
@@ -1095,25 +1135,26 @@ func (a *App) EpicRefMiss(ref string) (*core.Error, error) {
 // and resolves to one epic. miss is the epic resolver's error for a ref that
 // reads as an epic and names none: several epics match it, or it is shaped
 // like an epic id. A task, and a ref that reads as neither, have both zero.
-func (a *App) routeRef(ref string) (epic bool, miss *core.Error, err error) {
-	idx, err := a.load()
+// idx is the index it loaded to ask.
+func (a *App) routeRef(ref string) (idx *core.Index, epic bool, miss *core.Error, err error) {
+	idx, err = a.load()
 	if err != nil {
-		return false, nil, err
+		return nil, false, nil, err
 	}
 	if idx.Has(idx.ResolveID(ref)) {
-		return false, nil, nil
+		return idx, false, nil, nil
 	}
 	epics, err := a.Store.LoadEpics()
 	if err != nil {
-		return false, nil, err
+		return nil, false, nil, err
 	}
 	if _, err = a.resolveEpicIn(ref, epics); err == nil {
-		return true, nil, nil
+		return idx, true, nil, nil
 	}
 	if ce := core.AsError(err); ce.Kind == core.KindEpicAmbiguous || a.isEpicIDShape(ref) {
-		return false, ce, nil
+		return idx, false, ce, nil
 	}
-	return false, nil, nil
+	return idx, false, nil, nil
 }
 
 // isTaskIDShape reports whether ref LOOKS like a task id ([ids].prefix +

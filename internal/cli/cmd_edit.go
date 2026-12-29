@@ -170,8 +170,8 @@ func editReplace(cmd *cobra.Command, a *app.App, lock func() error, ref, src str
 		return err
 	}
 	return emitBodyEdit(cmd, a, lock, ref, bodyEdit{
-		task: func(expect *time.Time) (t *core.Task, sec core.Section, wrote bool, err error) {
-			t, wrote, err = a.ReplaceInBody(ref, reps, expect)
+		task: func(on *app.Route, expect *time.Time) (t *core.Task, sec core.Section, wrote bool, err error) {
+			t, wrote, err = on.ReplaceInBody(reps, expect)
 			return t, sec, wrote, err
 		},
 		epic: func(expect *time.Time) (before, after *core.Epic, sec core.Section, wrote bool, err error) {
@@ -195,8 +195,8 @@ func editSetBody(cmd *cobra.Command, a *app.App, lock func() error, ref string, 
 	}
 	if section != "" {
 		return emitBodyEdit(cmd, a, lock, ref, bodyEdit{
-			task: func(expect *time.Time) (*core.Task, core.Section, bool, error) {
-				return a.SetSection(ref, section, text, expect)
+			task: func(on *app.Route, expect *time.Time) (*core.Task, core.Section, bool, error) {
+				return on.SetSection(section, text, expect)
 			},
 			epic: func(expect *time.Time) (*core.Epic, *core.Epic, core.Section, bool, error) {
 				return a.EpicSetSection(ref, section, text, expect)
@@ -210,8 +210,8 @@ func editSetBody(cmd *cobra.Command, a *app.App, lock func() error, ref string, 
 	// the normalizer guarantees (a test pins this against the disk).
 	written := len(strings.TrimRight(text, "\n")) + 1
 	return emitBodyEdit(cmd, a, lock, ref, bodyEdit{
-		task: func(expect *time.Time) (t *core.Task, sec core.Section, wrote bool, err error) {
-			t, wrote, err = a.SetBody(ref, text, expect)
+		task: func(on *app.Route, expect *time.Time) (t *core.Task, sec core.Section, wrote bool, err error) {
+			t, wrote, err = on.SetBody(text, expect)
 			return t, sec, wrote, err
 		},
 		epic: func(expect *time.Time) (before, after *core.Epic, sec core.Section, wrote bool, err error) {
@@ -222,12 +222,13 @@ func editSetBody(cmd *cobra.Command, a *app.App, lock func() error, ref string, 
 	})
 }
 
-// bodyEdit is one write of `edit` to a body: the write itself for a task and
+// bodyEdit is one write of `edit` to a body: the write itself for a task (asked
+// of the route that read the ref, app.Route) and
 // for an epic, and the envelope key that says what it did. sec is the section
 // the write was for, as the body holds it afterwards, the zero one when it named
 // none; changed is false when the body read so already.
 type bodyEdit struct {
-	task  func(expect *time.Time) (t *core.Task, sec core.Section, changed bool, err error)
+	task  func(on *app.Route, expect *time.Time) (t *core.Task, sec core.Section, changed bool, err error)
 	epic  func(expect *time.Time) (before, after *core.Epic, sec core.Section, changed bool, err error)
 	wrote func(sec core.Section) map[string]any
 }
@@ -254,11 +255,11 @@ func emitBodyEdit(cmd *cobra.Command, a *app.App, lock func() error, ref string,
 		}
 		return sectionEffect(e.wrote(sec), sec)
 	}
-	epic, err := a.RefTargetsEpic(ref)
+	route, err := a.Route(ref)
 	if err != nil {
 		return err
 	}
-	if epic {
+	if route.Epic {
 		before, after, s, changed, err := e.epic(expect)
 		if err != nil {
 			return err
@@ -269,9 +270,9 @@ func emitBodyEdit(cmd *cobra.Command, a *app.App, lock func() error, ref string,
 		printEpicMutation(a, verb, before, after, effect())
 		return nil
 	}
-	return emitMutationVerb(a, func() string { return verb }, ref,
+	return emitMutationVerb(a, func() string { return verb },
 		func() (*core.Task, error) {
-			t, s, changed, err := e.task(expect)
+			t, s, changed, err := e.task(route, expect)
 			if sec = s; changed {
 				verb = "edited"
 			}

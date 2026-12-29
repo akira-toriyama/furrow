@@ -1,4 +1,4 @@
-// Reads: Get/GetBatch/ShowBatch, the list evaluator (List/ListItems/Next) and
+// Reads: Get/ShowBatch, the list evaluator (List/ListItems/Next) and
 // the backlink scan. Read-only — nothing here calls Store.Save.
 
 package app
@@ -31,8 +31,8 @@ func (a *App) Get(id string) (*core.Task, string, error) {
 	return t, body, nil
 }
 
-// ShowItem is one result of GetBatch: a task plus its body (empty when the
-// batch was read without bodies) and the derived facts a reader needs to act on
+// ShowItem is one result of a batch read (ShowBatch, GetBatchArchived): a task
+// plus its body (empty when the batch was read without bodies) and the derived facts a reader needs to act on
 // it without a second command.
 //
 // Deps / Actionable / BlockedBy mirror what the epic already had: EpicDetail
@@ -82,24 +82,14 @@ type ShowItem struct {
 	HandedOnTo *TaskRef
 }
 
-// GetBatch resolves a set of ids in one index load: the found tasks come back
+// getBatchFrom resolves a set of ids in one index: the found tasks come back
 // in input order (duplicates collapse to their first occurrence, misses too),
 // and the ids that named no task come back in missing. A miss is data, not an
 // error — partial success stays representable, the caller decides what a
-// non-empty missing means. err is reserved for load/IO failures. withBody
-// loads each found task's body; without it the body files are never touched.
-func (a *App) GetBatch(ids []string, withBody bool) ([]ShowItem, []string, error) {
-	idx, err := a.load()
-	if err != nil {
-		return nil, nil, err
-	}
-	return a.getBatchFrom(idx, a.doneSet(idx), a.Store.LoadBody, ids, withBody)
-}
-
-// getBatchFrom resolves ids in input order (duplicates collapse to their first
-// occurrence, misses collected), loading each found task's body via loadBody
-// when withBody. It is the shared core of the hot GetBatch and the archive
-// GetBatchArchived. The ids and their edges are looked up in idx alone: asking
+// non-empty missing means. err is reserved for IO failures. withBody loads
+// each found task's body via loadBody; without it the body files are never
+// touched. It is the core of the archive's GetBatchArchived. The ids and their
+// edges are looked up in idx alone: asking
 // for an archived id must not hand back a live task. doneIDs is the read's done
 // set (readDone), one for the batch.
 func (a *App) getBatchFrom(idx *core.Index, doneIDs map[string]bool, loadBody func(string) (string, error), ids []string, withBody bool) ([]ShowItem, []string, error) {
@@ -157,7 +147,7 @@ type ShowEntry struct {
 // the command takes). MEMBERSHIP routes each ref, the same
 // rule RefTargetsEpic states: a ref naming a real task is that task, else a ref
 // the epic store resolves is that epic, else it is missing. Duplicates collapse
-// to their first occurrence, as in GetBatch.
+// to their first occurrence, as in getBatchFrom.
 //
 // A miss stays a MISS here rather than becoming the epic resolver's exit 2: a
 // batch's partial failure is data, and a resolution error would throw away the

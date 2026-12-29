@@ -1,6 +1,10 @@
 package app
 
-import "github.com/akira-toriyama/furrow/v12/internal/core"
+import (
+	"time"
+
+	"github.com/akira-toriyama/furrow/v12/internal/core"
+)
 
 // The single-target conveniences the tests read naturally — one task in, one
 // task out — over the batch entry points production actually has. They live
@@ -57,6 +61,39 @@ func (a *App) EpicRemoveDeps(ref string, deps []string) (*core.Epic, *core.Epic,
 	return before, after, err
 }
 func (a *App) AddCheck(id, text string) (*core.Task, error) { return a.AddChecks(id, []string{text}) }
+
+// GetBatch is getBatchFrom over the hot index: the batch read the archive's
+// GetBatchArchived makes of archive/, which no command makes of the board.
+func (a *App) GetBatch(ids []string, withBody bool) ([]ShowItem, []string, error) {
+	idx, err := a.load()
+	if err != nil {
+		return nil, nil, err
+	}
+	return a.getBatchFrom(idx, a.doneSet(idx), a.Store.LoadBody, ids, withBody)
+}
+
+// The writes of a task's body by its id. Production reads the ref first, as a
+// task or an epic (App.Route), and asks the Route for the write; a test names
+// the task, and taskRoute is the Route of a ref no read has routed.
+func taskRoute(a *App, id string) *Route { return &Route{a: a, ref: id} }
+
+func (a *App) AddNote(id, text string) (*core.Task, error) { return taskRoute(a, id).AddNote(text) }
+
+func (a *App) PrependNote(id, text string) (*core.Task, error) {
+	return taskRoute(a, id).PrependNote(text)
+}
+
+func (a *App) AddNoteToSection(id, section, text string) (*core.Task, core.Section, error) {
+	return taskRoute(a, id).AddNoteToSection(section, text)
+}
+
+func (a *App) SetBody(id, text string, expectUpdated *time.Time) (*core.Task, bool, error) {
+	return taskRoute(a, id).SetBody(text, expectUpdated)
+}
+
+func (a *App) ReplaceInBody(id string, reps []core.Replacement, expectUpdated *time.Time) (*core.Task, bool, error) {
+	return taskRoute(a, id).ReplaceInBody(reps, expectUpdated)
+}
 
 // Backlinks is BacklinksBatch for one id; an id the batch does not know is
 // NotFound, the single-read contract the batch answers with omission.

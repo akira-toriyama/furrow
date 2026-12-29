@@ -36,7 +36,7 @@ func newReconcileCmd() *cobra.Command {
 				return err
 			}
 			var recs map[string]app.Reconciliation
-			return emitMutationManyTagged(a, "reconciled", args, nil,
+			return emitMutationManyTagged(a, "reconciled",
 				func() ([]*core.Task, error) {
 					after, r, err := a.Reconcile(args)
 					recs = r

@@ -18,7 +18,7 @@ import (
 // empty one if needed) and returns its absolute path for the CLI to hand to
 // $EDITOR.
 //
-// ref may name a TASK or an EPIC, routed by RefTargetsEpic — store membership,
+// ref may name a TASK or an EPIC, routed by Route — store membership,
 // never the id's prefix. There is nothing to specialize beyond the lookup: both
 // entities' prose lives in the one bodies/ directory (core.BodyPath), so the
 // path this returns is the same kind of file either way. An unresolvable ref
@@ -26,18 +26,18 @@ import (
 // one, the epic resolver's exit 2 + candidates for an `e-` one.
 func (a *App) EditPath(ref string) (string, error) {
 	id := ref
-	epic, err := a.RefTargetsEpic(ref)
+	route, err := a.Route(ref)
 	if err != nil {
 		return "", err
 	}
-	if epic {
+	if route.Epic {
 		e, err := a.resolveEpicRecord(ref)
 		if err != nil {
 			return "", err
 		}
 		id = e.ID
 	} else {
-		idx, lerr := a.load()
+		idx, lerr := route.board()
 		if lerr != nil {
 			return "", lerr
 		}
@@ -77,10 +77,10 @@ func (a *App) EditPath(ref string) (string, error) {
 // progress was recorded only in prose; a note keeps Updated honest, so that
 // check stays trustworthy.
 //
-// NotFound (exit 1) when id names no task; an empty/whitespace-only note is a
-// validation error (exit 2).
-func (a *App) AddNote(id, text string) (*core.Task, error) {
-	task, _, err := a.noteProse(id, text, noteLast)
+// NotFound (exit 1) when the ref names no task; an empty/whitespace-only note
+// is a validation error (exit 2).
+func (r *Route) AddNote(text string) (*core.Task, error) {
+	task, _, err := r.noteProse(text, noteLast)
 	return task, err
 }
 
@@ -115,13 +115,13 @@ func noteIn(section string) notePlace {
 
 // noteProse is the one note write of a task: normalizeNote's refusal, then text
 // placed in the stored body by place, in one write (editProse).
-func (a *App) noteProse(id, text string, place notePlace) (*core.Task, core.Section, error) {
-	text, err := normalizeNote(id, text)
+func (r *Route) noteProse(text string, place notePlace) (*core.Task, core.Section, error) {
+	text, err := normalizeNote(r.ref, text)
 	if err != nil {
 		return nil, core.Section{}, err
 	}
 	var repeated []string
-	task, sec, wrote, err := a.editProse(id, nil, func(id, _, body string) (string, core.Section, error) {
+	task, sec, wrote, err := r.editProse(nil, func(id, _, body string) (string, core.Section, error) {
 		next, sec, err := place(id, body, text)
 		if err == nil {
 			repeated = core.RepeatedHeadings(body, next)
@@ -129,7 +129,7 @@ func (a *App) noteProse(id, text string, place notePlace) (*core.Task, core.Sect
 		return next, sec, err
 	})
 	if err == nil && wrote {
-		a.noteRepeated(nil, task.ID, repeated)
+		r.a.noteRepeated(nil, task.ID, repeated)
 	}
 	return task, sec, err
 }
@@ -156,19 +156,21 @@ func (a *App) noteRepeated(idx *core.Index, id string, headings []string) {
 type bodyEdit func(id, title, body string) (next string, sec core.Section, err error)
 
 // editProse is the one write of a task's body, behind every note and every
-// replacement: edit composes the body from the stored one, inside the
+// replacement, on the board the route hands it (board): edit composes the body
+// from the stored one, inside the
 // mutation, so an id that names no task is refused before its body is read. A
 // body edit leaves as it stands is not a write (wrote is false, and nothing is
 // stamped or journaled). expectUpdated is SetBody's guard, nil for a write
 // that loses nothing another writer made (a note); it is compared before a
 // refusal of edit's own and not at all when there is nothing to write, so a
 // replacement that landed can be sent again with the arguments it had.
-func (a *App) editProse(id string, expectUpdated *time.Time, edit bodyEdit) (task *core.Task, sec core.Section, wrote bool, err error) {
-	idx, err := a.load()
+func (r *Route) editProse(expectUpdated *time.Time, edit bodyEdit) (task *core.Task, sec core.Section, wrote bool, err error) {
+	a := r.a
+	idx, err := r.board()
 	if err != nil {
 		return nil, core.Section{}, false, err
 	}
-	id = idx.ResolveID(id)
+	id := idx.ResolveID(r.ref)
 	task, wrote, err = a.mutateProse(idx, id, func(t *core.Task) (string, bool, error) {
 		cur, err := a.Store.LoadBody(id)
 		if err != nil {
@@ -223,8 +225,8 @@ func (a *App) mutateProse(idx *core.Index, id string, compose func(*core.Task) (
 // end of a long record to find the current plan), and the only way to do it
 // before was a whole-body replacement through `edit --body` with the heading
 // peeled off and re-attached by hand (t-91ks).
-func (a *App) PrependNote(id, text string) (*core.Task, error) {
-	task, _, err := a.noteProse(id, text, noteFirst)
+func (r *Route) PrependNote(text string) (*core.Task, error) {
+	task, _, err := r.noteProse(text, noteFirst)
 	return task, err
 }
 
@@ -234,8 +236,8 @@ func (a *App) PrependNote(id, text string) (*core.Task, error) {
 // Nothing outside that section changes (core.AppendToSection). A heading the
 // body does not have, or has several of, is refused with nothing written and
 // no stamp: a note never makes the section it names.
-func (a *App) AddNoteToSection(id, section, text string) (*core.Task, core.Section, error) {
-	return a.noteProse(id, text, noteIn(section))
+func (r *Route) AddNoteToSection(section, text string) (*core.Task, core.Section, error) {
+	return r.noteProse(text, noteIn(section))
 }
 
 // normalizeNote trims a note's trailing newlines and rejects an
@@ -266,18 +268,18 @@ func normalizeNote(id, text string) (string, error) {
 //
 // An empty/whitespace-only body is a validation error (exit 2) — a caller
 // piping an unset variable or a closed stream means a bug, and a body is
-// never cleared by accident. NotFound (exit 1) when id names no task.
+// never cleared by accident. NotFound (exit 1) when the ref names no task.
 //
 // expectUpdated, when non-nil, is the `updated` stamp of the read the
 // replacement was written from (`edit --expect-updated`): a task stamped
 // otherwise is refused with stale-read and nothing written (see staleRead),
 // unless there is nothing to write.
-func (a *App) SetBody(id, text string, expectUpdated *time.Time) (*core.Task, bool, error) {
-	text, err := normalizeBody(id, text)
+func (r *Route) SetBody(text string, expectUpdated *time.Time) (*core.Task, bool, error) {
+	text, err := normalizeBody(r.ref, text)
 	if err != nil {
 		return nil, false, err
 	}
-	task, _, replaced, err := a.editProse(id, expectUpdated, wholeBody(text))
+	task, _, replaced, err := r.editProse(expectUpdated, wholeBody(text))
 	return task, replaced, err
 }
 
@@ -303,8 +305,8 @@ func sectionBody(section, text string) bodyEdit {
 // is left alone with the clock, and a task written since the read is refused.
 // A heading the body does not have, or has several of, is refused with
 // nothing written — a section is never made by naming it.
-func (a *App) SetSection(id, section, text string, expectUpdated *time.Time) (*core.Task, core.Section, bool, error) {
-	return a.editProse(id, expectUpdated, sectionBody(section, text))
+func (r *Route) SetSection(section, text string, expectUpdated *time.Time) (*core.Task, core.Section, bool, error) {
+	return r.editProse(expectUpdated, sectionBody(section, text))
 }
 
 // ReplaceInBody makes every one of reps in the task's body, or none
@@ -314,8 +316,8 @@ func (a *App) SetSection(id, section, text string, expectUpdated *time.Time) (*c
 // which only `furrow set --title` changes along with the shard.
 //
 // replaced and expectUpdated are SetBody's.
-func (a *App) ReplaceInBody(id string, reps []core.Replacement, expectUpdated *time.Time) (*core.Task, bool, error) {
-	task, _, replaced, err := a.editProse(id, expectUpdated, func(id, _, body string) (string, core.Section, error) {
+func (r *Route) ReplaceInBody(reps []core.Replacement, expectUpdated *time.Time) (*core.Task, bool, error) {
+	task, _, replaced, err := r.editProse(expectUpdated, func(id, _, body string) (string, core.Section, error) {
 		next, err := core.ReplaceText(id, body, "furrow set "+id+" --title", reps)
 		return next, core.Section{}, err
 	})

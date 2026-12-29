@@ -354,6 +354,22 @@ func (a *App) Unchanged(t *core.Task) bool {
 	return err == nil && same
 }
 
+// Before is the task id as the board held it when this process first read it
+// (load's preWrite): the `before` of what a write reports, asked after the
+// write, so reporting one costs no second read of the board. nil for a task
+// the board did not have then, and for a process that has read no board.
+func (a *App) Before(id string) *core.Task {
+	if a.preWrite == nil {
+		return nil
+	}
+	was, i := a.preWrite.Find(id)
+	if i < 0 {
+		return nil
+	}
+	t := core.CloneTask(*was)
+	return &t
+}
+
 // shardChanged is the comparison itself, for the batch paths: they stamp every
 // task they touched with ONE instant, so they decide the stamp themselves rather
 // than letting each task read the clock a second apart.
