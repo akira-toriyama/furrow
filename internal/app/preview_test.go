@@ -548,7 +548,7 @@ func TestPreviewForkFieldsClassified(t *testing.T) {
 func TestPreviewStorePortClassified(t *testing.T) {
 	class := map[string]string{
 		"Load": "read", "ForUpgrade": "read", "BoardVersion": "read", "LoadMeta": "read", "Writable": "read",
-		"LoadBody": "read", "BodyExists": "read", "ListBodyIDs": "read", "ListTaskIDs": "read",
+		"LoadBody": "read", "LoadBodies": "read", "BodyExists": "read", "ListBodyIDs": "read", "ListTaskIDs": "read",
 		"ListAssets": "read", "LoadAsset": "read", "NextID": "read",
 		"LoadEpic": "read", "LoadEpics": "read", "ListEpicIDs": "read",
 		"StaleEpicShards": "read", "NextEpicID": "read", "BodyFile": "read",

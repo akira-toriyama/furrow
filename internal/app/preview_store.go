@@ -131,6 +131,32 @@ func (s *previewStore) LoadBody(id string) (string, error) {
 	return s.real.LoadBody(id)
 }
 
+// LoadBodies answers each id as LoadBody does: a body this pass staged, else
+// the real store's, which reads the rest in one call.
+func (s *previewStore) LoadBodies(ids []string) ([]string, error) {
+	out := make([]string, len(ids))
+	var rest []string
+	var at []int
+	for i, id := range ids {
+		if b, ok := s.bodies[id]; ok {
+			out[i] = b
+			continue
+		}
+		rest, at = append(rest, id), append(at, i)
+	}
+	if len(rest) == 0 {
+		return out, nil
+	}
+	read, err := s.real.LoadBodies(rest)
+	if err != nil {
+		return nil, err
+	}
+	for k, i := range at {
+		out[i] = read[k]
+	}
+	return out, nil
+}
+
 func (s *previewStore) BodyExists(id string) bool {
 	if _, ok := s.bodies[id]; ok {
 		return true

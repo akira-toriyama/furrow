@@ -291,14 +291,16 @@ func TestQueryFreeTextAndBody(t *testing.T) {
 	}
 }
 
-// countingStore counts LoadBody calls — the probe that a query with no
+// countingStore counts the bodies read — the probe that a query with no
 // body-reading term never pays for a body. A search reads bodies on several
 // goroutines at once, so the count is locked; a test reads loads only after
-// the read it counts has returned.
+// the read it counts has returned. batches counts the LoadBodies calls, the
+// one read `ls -q` makes for all the bodies it asks for.
 type countingStore struct {
 	Store
-	mu    sync.Mutex
-	loads int
+	mu      sync.Mutex
+	loads   int
+	batches int
 }
 
 func (c *countingStore) LoadBody(id string) (string, error) {
@@ -308,9 +310,32 @@ func (c *countingStore) LoadBody(id string) (string, error) {
 	return c.Store.LoadBody(id)
 }
 
+func (c *countingStore) LoadBodies(ids []string) ([]string, error) {
+	c.mu.Lock()
+	c.loads += len(ids)
+	c.batches++
+	c.mu.Unlock()
+	return c.Store.LoadBodies(ids)
+}
+
+// bodiesOneByOne is LoadBodies for a test store that changes LoadBody: the
+// loop the port says LoadBodies answers as.
+func bodiesOneByOne(load func(string) (string, error), ids []string) ([]string, error) {
+	out := make([]string, len(ids))
+	for i, id := range ids {
+		b, err := load(id)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = b
+	}
+	return out, nil
+}
+
 // TestQueryBodyLoadIsLazy pins the cost contract: no body-matching term = zero
 // body reads; a free-text term reads bodies only for tasks whose title missed;
-// and each body is read at most once per query run.
+// and each body is read at most once per query run, all of them in one call of
+// the store.
 func TestQueryBodyLoadIsLazy(t *testing.T) {
 	a := newApp()
 	mustAdd(t, a, "needle title", AddOpts{Lane: "ready"})
@@ -322,8 +347,8 @@ func TestQueryBodyLoadIsLazy(t *testing.T) {
 	if _, err := a.List(QueryOpts{Query: "lane:ready is:open no:value"}); err != nil {
 		t.Fatal(err)
 	}
-	if cs.loads != 0 {
-		t.Errorf("a query with no body term must not read bodies; read %d", cs.loads)
+	if cs.loads != 0 || cs.batches != 0 {
+		t.Errorf("a query with no body term must not read bodies; read %d in %d calls", cs.loads, cs.batches)
 	}
 
 	if _, err := a.List(QueryOpts{Query: "needle"}); err != nil {
@@ -331,8 +356,54 @@ func TestQueryBodyLoadIsLazy(t *testing.T) {
 	}
 	// "needle title" matched by title (no body read); the other two missed and
 	// paid one body read each.
-	if cs.loads != 2 {
-		t.Errorf("free text should read only the title-missed bodies once: %d loads, want 2", cs.loads)
+	if cs.loads != 2 || cs.batches != 1 {
+		t.Errorf("free text should read only the title-missed bodies once, together: %d loads in %d calls, want 2 in 1", cs.loads, cs.batches)
+	}
+
+	// A term before the one on the body drops a task without its body.
+	cs.loads, cs.batches = 0, 0
+	if _, err := a.List(QueryOpts{Query: "lane:ready needle"}); err != nil {
+		t.Fatal(err)
+	}
+	if cs.loads != 1 || cs.batches != 1 {
+		t.Errorf("`lane:ready needle` read %d bodies in %d calls, want the 1 of the ready task whose title missed", cs.loads, cs.batches)
+	}
+}
+
+// A query that reads bodies ahead of its walk answers as the walk that read
+// them one by one did: the same rows, and of several bodies that cannot be
+// read, the error of the first the walk meets. A task the query drops before
+// its term on the body does not fail the read with a body nobody asked for.
+func TestAQueryThatReadsBodiesAheadFailsAsTheWalkDid(t *testing.T) {
+	a := newApp()
+	first := mustAdd(t, a, "first", AddOpts{Lane: "ready", Body: "an otter"})
+	second := mustAdd(t, a, "second", AddOpts{Lane: "ready", Body: "an otter"})
+	parked := mustAdd(t, a, "parked", AddOpts{Body: "an otter"})
+	real := a.Store
+
+	a.Store = &unreadableBody{Store: real, ids: []string{parked.ID}}
+	got, err := a.List(QueryOpts{Query: "lane:ready otter"})
+	if err != nil {
+		t.Fatalf("the unreadable body of a task `lane:ready` drops failed the read: %v", err)
+	}
+	if ids := idsOf(got); !slices.Equal(ids, []string{first.ID, second.ID}) {
+		t.Errorf("`lane:ready otter` = %v, want the two ready tasks", ids)
+	}
+
+	// The walk goes in the index's order, which is by id, and ids are random.
+	idx, err := a.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var met []string
+	for _, task := range idx.Tasks {
+		if task.ID != first.ID {
+			met = append(met, task.ID)
+		}
+	}
+	a.Store = &unreadableBody{Store: real, ids: []string{met[1], met[0]}}
+	if _, err = a.List(QueryOpts{Query: "otter"}); !errors.Is(err, errUnreadable) || !strings.HasSuffix(err.Error(), met[0]) {
+		t.Errorf("with two unreadable bodies the read failed with %v, want the error of %s, the first the walk meets", err, met[0])
 	}
 }
 

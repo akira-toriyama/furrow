@@ -107,6 +107,10 @@ type refusingBodyLoad struct{ Store }
 
 func (refusingBodyLoad) LoadBody(string) (string, error) { return "", errors.New("body unreadable") }
 
+func (r refusingBodyLoad) LoadBodies(ids []string) ([]string, error) {
+	return bodiesOneByOne(r.LoadBody, ids)
+}
+
 // bodySaves records every body write on its way to the store.
 type bodySaves struct {
 	Store

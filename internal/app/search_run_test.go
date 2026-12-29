@@ -28,6 +28,10 @@ func (b *bodyReads) LoadBody(id string) (string, error) {
 	return b.Store.LoadBody(id)
 }
 
+func (b *bodyReads) LoadBodies(ids []string) ([]string, error) {
+	return bodiesOneByOne(b.LoadBody, ids)
+}
+
 // unreadableBody fails LoadBody for the ids it holds, the way a directory
 // standing where the body file was fails it; the error names the id.
 type unreadableBody struct {
@@ -42,6 +46,10 @@ func (u *unreadableBody) LoadBody(id string) (string, error) {
 		return "", fmt.Errorf("%w: %s", errUnreadable, id)
 	}
 	return u.Store.LoadBody(id)
+}
+
+func (u *unreadableBody) LoadBodies(ids []string) ([]string, error) {
+	return bodiesOneByOne(u.LoadBody, ids)
 }
 
 // A search makes several reads for one term: its own hits, then the counts

@@ -36,18 +36,30 @@ type HaltedEpic struct {
 
 // NextFocus explains a Next read with o, over one snapshot.
 func (a *App) NextFocus(o QueryOpts) (NextFocus, error) {
+	return a.NewReadRun().NextFocus(o)
+}
+
+// NextFocus is App.NextFocus on the run's snapshot.
+func (r *ReadRun) NextFocus(o QueryOpts) (NextFocus, error) {
 	f := NextFocus{Repo: o.here()}
 	if o.Epic != "" || o.AllEpics {
 		return f, nil
 	}
-	idx, err := a.load()
+	idx, err := r.board()
 	if err != nil {
 		return f, err
 	}
-	epics, err := a.Store.LoadEpics()
+	epics, err := r.epicList()
 	if err != nil {
 		return f, err
 	}
+	return r.a.nextFocusIn(idx, epics, o), nil
+}
+
+// nextFocusIn is NextFocus over the index and the epics the caller holds, for
+// a read that names no epic and does not lift the scope.
+func (a *App) nextFocusIn(idx *core.Index, epics []core.Epic, o QueryOpts) NextFocus {
+	f := NextFocus{Repo: o.here()}
 	members := a.membersIn(idx, epics, a.Clock.Now())
 	f.Scope = a.nextScopeIn(epics, members.repos, o)
 	switch {
@@ -85,7 +97,7 @@ func (a *App) NextFocus(o QueryOpts) (NextFocus, error) {
 			f.Advice = a.planAdvice(idle, s)
 		}
 	}
-	return f, nil
+	return f
 }
 
 // planAdvice is idleAdvice where the epic to open is declared (s) and is in no

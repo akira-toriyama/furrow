@@ -41,6 +41,11 @@ func readErr[T any](k core.Shards[T], file string, err error) error {
 // shard. Each shard is its own entry, so two that hold one id (a hand copy)
 // both come back, for lint to report and a save to refuse, and are not merged.
 // A shard that does not parse fails the read and is named (shardErr).
+//
+// The shards are read and decoded on several goroutines (eachOf), through one
+// open of their directory (tree.within), and the result is what reading them
+// one after the other gives: the same order, and of several shards that fail,
+// the error of the first by name.
 func readShards[T any](s *Store, k core.Shards[T]) ([]met[T], error) {
 	t, err := s.open()
 	if os.IsNotExist(err) {
@@ -57,22 +62,41 @@ func readShards[T any](s *Store, k core.Shards[T]) ([]met[T], error) {
 	if err != nil {
 		return nil, failed(err, k.Dir, "read %s/: %v", k.Dir, err)
 	}
-	out := make([]met[T], 0, len(entries))
+	names := make([]string, 0, len(entries))
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
 			continue
 		}
-		b, err := t.readFile(join(k.Dir, e.Name()))
+		names = append(names, e.Name())
+	}
+	read, done := t.within(k.Dir)
+	defer done()
+	out := make([]met[T], len(names))
+	// One of the two per shard that failed. They are worded after the walk:
+	// shardErr asks the app for the way out, which looks at the checkout.
+	readErrs, parseErrs := make([]error, len(names)), make([]error, len(names))
+	eachOf(len(names), func(i int) {
+		b, err := read(names[i])
 		if err != nil {
-			return nil, readErr(k, e.Name(), err)
+			readErrs[i] = err
+			return
 		}
 		rec, err := k.Unmarshal(b)
 		if err != nil {
-			return nil, s.shardErr(k.Dir, e.Name(), err)
+			parseErrs[i] = err
+			return
 		}
-		stem := strings.TrimSuffix(e.Name(), ".json")
+		stem := strings.TrimSuffix(names[i], ".json")
 		k.NoteFile(rec, stem)
-		out = append(out, met[T]{stem: stem, data: b, rec: rec})
+		out[i] = met[T]{stem: stem, data: b, rec: rec}
+	})
+	for i, name := range names {
+		if readErrs[i] != nil {
+			return nil, readErr(k, name, readErrs[i])
+		}
+		if parseErrs[i] != nil {
+			return nil, s.shardErr(k.Dir, name, parseErrs[i])
+		}
 	}
 	return out, nil
 }

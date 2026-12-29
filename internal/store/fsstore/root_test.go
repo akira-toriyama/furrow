@@ -150,12 +150,14 @@ func TestALinkOutOfTheStoreIsRefused(t *testing.T) {
 	}{
 		{"a body", "bodies/t-0001.md", "../" + toSecret, map[string]func(s *Store) error{
 			"LoadBody":   func(s *Store) error { _, err := s.LoadBody("t-0001"); return err },
+			"LoadBodies": func(s *Store) error { _, err := s.LoadBodies([]string{"t-0002", "t-0001"}); return err },
 			"SaveBody":   func(s *Store) error { return s.SaveBody("t-0001", "mine\n") },
 			"SaveBodies": func(s *Store) error { return s.SaveBodies(map[string]string{"t-0001": "mine\n", "t-0002": "two\n"}) },
 			"DeleteBody": func(s *Store) error { return s.DeleteBody("t-0001") },
 		}},
 		{"bodies/", "bodies", toEmpty, map[string]func(s *Store) error{
 			"LoadBody":    func(s *Store) error { _, err := s.LoadBody("t-0001"); return err },
+			"LoadBodies":  func(s *Store) error { _, err := s.LoadBodies([]string{"t-0001"}); return err },
 			"SaveBody":    func(s *Store) error { return s.SaveBody("t-0001", "mine\n") },
 			"SaveBodies":  func(s *Store) error { return s.SaveBodies(map[string]string{"t-0001": "mine\n"}) },
 			"ListBodyIDs": func(s *Store) error { _, err := s.ListBodyIDs(); return err },
@@ -272,6 +274,126 @@ func TestALinkInsideTheStoreIsFollowedByAReadAndReplacedByAWrite(t *testing.T) {
 	}
 	if got, _ := s.LoadBody("t-0002"); got != "two\n" {
 		t.Errorf("the body the link pointed at = %q, want it untouched", got)
+	}
+}
+
+// A load reads a kind's shards, and LoadBodies its bodies, through one open
+// of their directory, which refuses a link the store follows: one that leaves
+// that directory and stays in the store. Such a file is read as it was read
+// one file at a time, and so is every other: each body is what LoadBody
+// answers, a missing one included.
+func TestAReadOfManyFilesFollowsALinkThatStaysInTheStore(t *testing.T) {
+	s := seeded(t)
+	if err := s.Save(&core.Index{Tasks: []core.Task{
+		mkTask("t-0001", "one", "ready", 100), mkTask("t-0002", "two", "ready", 200),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	for id, body := range map[string]string{"t-0002": "two\n", "t-0003": "three\n"} {
+		if err := s.SaveBody(id, body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Each file moves to kept/, a directory of the store beside its own, and a
+	// link stands where it was.
+	for _, name := range []string{"tasks/t-0002.json", "bodies/t-0002.md"} {
+		kept := "kept/" + filepath.Base(name)
+		if err := os.MkdirAll(filepath.Join(s.root, "kept"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(filepath.Join(s.root, filepath.FromSlash(name)), filepath.Join(s.root, filepath.FromSlash(kept))); err != nil {
+			t.Fatal(err)
+		}
+		link(t, s, name, "../"+kept)
+	}
+	link(t, s, "bodies/t-0004.md", "t-0003.md")
+
+	idx, err := s.Load()
+	if err != nil {
+		t.Fatalf("Load with a shard that links into kept/: %v", err)
+	}
+	if got := []string{idx.Tasks[0].ID, idx.Tasks[len(idx.Tasks)-1].ID}; len(idx.Tasks) != 2 || got[0] != "t-0001" || got[1] != "t-0002" {
+		t.Errorf("Load = %d tasks %v, want t-0001 and t-0002", len(idx.Tasks), got)
+	}
+
+	ids := []string{"t-0004", "t-0002", "t-0009", "t-0001", "t-0003", "t-0002"}
+	got, err := s.LoadBodies(ids)
+	if err != nil {
+		t.Fatalf("LoadBodies: %v", err)
+	}
+	for i, id := range ids {
+		want, err := s.LoadBody(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got[i] != want {
+			t.Errorf("LoadBodies answers %q for %s, and LoadBody %q", got[i], id, want)
+		}
+	}
+	if want := []string{"three\n", "two\n", "", "# one\n", "three\n", "two\n"}; !slices.Equal(got, want) {
+		t.Errorf("LoadBodies(%v) = %q, want %q", ids, got, want)
+	}
+	if got, err := New(filepath.Join(s.root, "absent"), nil, "t-", "e-", 4).LoadBodies(ids[:2]); err != nil || !slices.Equal(got, []string{"", ""}) {
+		t.Errorf("LoadBodies of a store that is not there = %q, %v; want no body and no error, as LoadBody answers", got, err)
+	}
+}
+
+// Of several files a read of many cannot read, the error is the one reading
+// them in order stops at: the first shard by name, whether it is the read
+// that fails or the parse, and the first body in the order asked.
+func TestAReadOfManyFilesFailsWithTheFirstFailure(t *testing.T) {
+	s := seeded(t)
+	var tasks []core.Task
+	for _, id := range []string{"t-0001", "t-0002", "t-0003", "t-0004", "t-0005", "t-0006"} {
+		tasks = append(tasks, mkTask(id, id, "ready", 100))
+	}
+	if err := s.Save(&core.Index{Tasks: tasks}); err != nil {
+		t.Fatal(err)
+	}
+	// A directory where a file would be fails the read of it.
+	asDir := func(name string) {
+		t.Helper()
+		at := filepath.Join(s.root, filepath.FromSlash(name))
+		if err := os.RemoveAll(at); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(at, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	garbled := func(name string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(s.root, filepath.FromSlash(name)), []byte("{not json"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	garbled("tasks/t-0003.json")
+	garbled("tasks/t-0005.json")
+	if _, err := s.Load(); err == nil || !strings.Contains(err.Error(), "t-0003.json") {
+		t.Errorf("Load with t-0003 and t-0005 garbled failed with %v, want the error of t-0003.json", err)
+	}
+	garbled("tasks/t-0002.json")
+	if _, err := s.Load(); err == nil || !strings.Contains(err.Error(), "t-0002.json") {
+		t.Errorf("Load with t-0002 garbled too failed with %v, want the error of t-0002.json", err)
+	}
+
+	for _, id := range []string{"t-0002", "t-0004", "t-0005"} {
+		asDir("bodies/" + id + ".md")
+	}
+	for _, c := range []struct {
+		ids   []string
+		first string // the first of ids whose body cannot be read
+	}{
+		{[]string{"t-0001", "t-0005", "t-0002", "t-0004"}, "t-0005"},
+		{[]string{"t-0004", "t-0001", "t-0002"}, "t-0004"},
+		{[]string{"t-0009", "t-0003", "t-0002", "t-0005"}, "t-0002"},
+	} {
+		_, want := s.LoadBody(c.first)
+		_, err := s.LoadBodies(c.ids)
+		if want == nil || err == nil || err.Error() != want.Error() {
+			t.Errorf("LoadBodies(%v) failed with %v, want what LoadBody(%s) fails with: %v", c.ids, err, c.first, want)
+		}
 	}
 }
 

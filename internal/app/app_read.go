@@ -589,27 +589,11 @@ func (a *App) NamesClosed(o QueryOpts) bool {
 // this is its guard. With a sort, Limit applies AFTER ordering (the top N of the
 // sorted set), so it collects all matches first; without a sort the result is
 // identical to the old canonical-order-first-N.
+//
+// It is one read of a ReadRun; a command that reads more than once, for its
+// rows and then for what its notes count, opens the run itself (NewReadRun).
 func (a *App) List(o QueryOpts) ([]core.Task, error) {
-	tasks, _, err := a.listMatched(o)
-	return tasks, err
-}
-
-// listMatched is List's engine, returning the matched+sorted+limited tasks AND
-// the loaded index — so ListItems (and Tree) can enrich the exact same result
-// set without a second load.
-func (a *App) listMatched(o QueryOpts) ([]core.Task, *core.Index, error) {
-	if err := a.validateLaneFilter(o.Lane); err != nil {
-		return nil, nil, err
-	}
-	if err := validateSortField(o.Sort); err != nil {
-		return nil, nil, err
-	}
-	idx, err := a.listIndex(o)
-	if err != nil {
-		return nil, nil, err
-	}
-	tasks, err := a.matchIn(idx, o)
-	return tasks, idx, err
+	return a.NewReadRun().List(o)
 }
 
 // matchIn applies o to an already-loaded index: filter, -q, sort, limit. The
@@ -618,27 +602,47 @@ func (a *App) listMatched(o QueryOpts) ([]core.Task, *core.Index, error) {
 // unless it is set. Callers holding a snapshot
 // (EpicShow's member list) match against it here rather than loading again.
 func (a *App) matchIn(idx *core.Index, o QueryOpts) ([]core.Task, error) {
+	return a.matchWith(idx, o, queryRead{})
+}
+
+// matchWith is matchIn for a caller that holds more of the board than the
+// index: r names where the read finds the bodies, the store it does not scan
+// and the epics, each of which it otherwise loads itself (a ReadRun names its
+// own snapshots, so the reads of one command load each once).
+func (a *App) matchWith(idx *core.Index, o QueryOpts, r queryRead) ([]core.Task, error) {
+	r.staleDays, r.archived = a.Cfg.RevisitStaleDays, o.Archived
+	if r.loadOther == nil {
+		r.loadOther = func() *core.Index { return a.otherIndex(o.Archived) }
+	}
 	var doneIDs map[string]bool
 	if o.Blocked {
-		doneIDs = a.readDone(idx, o.Archived)
+		doneIDs = a.readDone(idx, o.Archived, r.loadOther)
 	}
 	// Compile -q once (against the loaded index) into a per-task predicate; a
 	// parse/validation fault fails the whole read with exit 2 before any output.
 	// An archived read filters the archive index, so body-matching terms must
 	// resolve bodies in the archive store too — the loader rides along.
-	var loadBody func(string) (string, error)
-	if o.Archived && o.Query != "" {
-		arc, err := a.archiveStore()
-		if err != nil {
+	if r.loadBody == nil {
+		r.loadBody, r.loadBodies = a.Store.LoadBody, a.Store.LoadBodies
+		if o.Archived && o.Query != "" {
+			arc, err := a.archiveStore()
+			if err != nil {
+				return nil, err
+			}
+			r.loadBody, r.loadBodies = arc.LoadBody, arc.LoadBodies
+		}
+	}
+	var qc *queryCompiler
+	if o.Query != "" {
+		var err error
+		if qc, err = a.bindQuery(o.Query, idx, r); err != nil {
 			return nil, err
 		}
-		loadBody = arc.LoadBody
 	}
-	qpred, err := a.queryPred(o.Query, idx, queryRead{staleDays: a.Cfg.RevisitStaleDays, loadBody: loadBody, archived: o.Archived})
-	if err != nil {
-		return nil, err
-	}
-	var out []core.Task
+	// The rows the query is asked about. Nothing below stops the walk early
+	// (the limit applies after the sort), so the bodies the query will read
+	// are read ahead, together.
+	var cands []*core.Task
 	for i := range idx.Tasks {
 		t := &idx.Tasks[i]
 		if !o.match(t) {
@@ -647,8 +651,17 @@ func (a *App) matchIn(idx *core.Index, o QueryOpts) ([]core.Task, error) {
 		if o.Blocked && len(blockedDeps(t, doneIDs)) == 0 {
 			continue
 		}
-		if qpred != nil {
-			ok, err := qpred(t)
+		cands = append(cands, t)
+	}
+	if qc != nil {
+		if err := qc.readAhead(cands, r.loadBodies); err != nil {
+			return nil, err
+		}
+	}
+	var out []core.Task
+	for _, t := range cands {
+		if qc != nil {
+			ok, err := qc.match(t)
 			if err != nil {
 				return nil, err
 			}
@@ -678,18 +691,14 @@ type ListItem struct {
 
 // ListItems is List enriched with per-row derived facts (actionable /
 // blocked_by), for the flat `ls` human table (the glyph) and its --json. It
-// reuses listMatched's single load and computes each fact through the SAME
-// helper the tree uses (factsFor), so flat and tree never disagree.
+// reuses List's single load (ReadRun.list) and computes each fact through the
+// SAME helper the tree uses (factsFor), so flat and tree never disagree.
 //
 // The v5 `container`/`stuck` columns are gone with the type: an epic is no longer a
 // row in this list at all. Epic-level state lives on the epic, where `epic ls`
 // and `ls --tree`'s groups report it.
 func (a *App) ListItems(o QueryOpts) ([]ListItem, error) {
-	tasks, idx, err := a.listMatched(o)
-	if err != nil {
-		return nil, err
-	}
-	return a.listItemsIn(idx, tasks, a.readDone(idx, o.Archived), a.Clock.Now()), nil
+	return a.NewReadRun().ListItems(o)
 }
 
 // listItemsIn enriches tasks with the derived facts against the snapshot they
@@ -761,16 +770,7 @@ func (a *App) Next(o QueryOpts) ([]core.Task, error) {
 // epic scope included, so each one counted is a task the read lists once its day
 // comes. The limit caps the tasks and not the count.
 func (a *App) NextAndHeld(o QueryOpts) (tasks []core.Task, held int, err error) {
-	idx, err := a.load()
-	if err != nil {
-		return nil, 0, err
-	}
-	scope, err := a.nextScopeOn(idx, o)
-	if err != nil {
-		return nil, 0, err
-	}
-	o.ByAssignee = true
-	return a.nextIn(idx, scope, o)
+	return a.NewReadRun().NextAndHeld(o)
 }
 
 // NextWorkedElsewhere counts the tasks a Next read with o leaves out for one
@@ -780,18 +780,7 @@ func (a *App) NextAndHeld(o QueryOpts) (tasks []core.Task, held int, err error) 
 // the count is exactly what the assignee rule took out of this read. 0 for a
 // read of the whole board, which that rule does not narrow.
 func (a *App) NextWorkedElsewhere(o QueryOpts) (int, error) {
-	if o.here() == "" {
-		return 0, nil
-	}
-	idx, err := a.load()
-	if err != nil {
-		return 0, err
-	}
-	scope, err := a.nextScopeOn(idx, o)
-	if err != nil {
-		return 0, err
-	}
-	return a.workedElsewhereIn(idx, scope, o)
+	return a.NewReadRun().NextWorkedElsewhere(o)
 }
 
 // workedElsewhereIn is NextWorkedElsewhere over a snapshot the caller holds.
@@ -824,14 +813,7 @@ type RepoHidden struct{ Drafts, Outside int }
 // to the read's repo is in the read, wherever it belongs. Without -e the repo is
 // what next is about, and nothing is counted.
 func (a *App) NextHiddenByRepo(o QueryOpts) (RepoHidden, error) {
-	if o.Epic == "" || o.here() == "" {
-		return RepoHidden{}, nil
-	}
-	idx, err := a.load()
-	if err != nil {
-		return RepoHidden{}, err
-	}
-	return a.hiddenByRepoIn(idx, o)
+	return a.NewReadRun().NextHiddenByRepo(o)
 }
 
 // hiddenByRepoIn is NextHiddenByRepo over a snapshot the caller holds.
@@ -905,18 +887,7 @@ func (a *App) QueueLane() string {
 // not count: their start is still ahead, their own lane does not read it, and
 // the queue lane does (heldByStartOnceQueued).
 func (a *App) NextOutsideLanes(o QueryOpts) (lanes []LaneCount, startAhead int, err error) {
-	if len(o.Lanes) > 0 {
-		return nil, 0, nil
-	}
-	idx, err := a.load()
-	if err != nil {
-		return nil, 0, err
-	}
-	scope, err := a.nextScopeOn(idx, o)
-	if err != nil {
-		return nil, 0, err
-	}
-	return a.nextOutsideLanesIn(idx, scope, o)
+	return a.NewReadRun().NextOutsideLanes(o)
 }
 
 // nextOutsideLanesIn is NextOutsideLanes over a snapshot the caller holds, for
@@ -962,15 +933,7 @@ type FocusHidden struct{ Other, Unfiled int }
 // filter (-r, -l, -q, --lanes) rides along, so the count is exactly what
 // `furrow next --all-epics` would add.
 func (a *App) NextHiddenByFocus(o QueryOpts) (FocusHidden, error) {
-	idx, err := a.load()
-	if err != nil {
-		return FocusHidden{}, err
-	}
-	scope, err := a.nextScopeOn(idx, o)
-	if err != nil {
-		return FocusHidden{}, err
-	}
-	return a.hiddenByFocusIn(idx, scope, o)
+	return a.NewReadRun().NextHiddenByFocus(o)
 }
 
 // hiddenByFocusIn is NextHiddenByFocus over a snapshot the caller holds.

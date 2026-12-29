@@ -96,6 +96,13 @@ type Store interface {
 
 	// LoadBody returns the markdown body for id, or "" if the file is absent.
 	LoadBody(id string) (string, error)
+	// LoadBodies is LoadBody for each of ids, in their order. It exists for a
+	// read that asks for the bodies of most of a board (a -q word): a store on
+	// disk opens bodies/ once for all of them and reads several at a time,
+	// where a loop of LoadBody opened the directory again for each. Of several
+	// ids that fail, the error is that of the first in ids' order, the one the
+	// loop would have stopped at.
+	LoadBodies(ids []string) ([]string, error)
 	// SaveBody writes the markdown body for id (creating bodies/ as needed).
 	SaveBody(id, content string) error
 	// SaveBodies writes several bodies as ONE step: every file is prepared
