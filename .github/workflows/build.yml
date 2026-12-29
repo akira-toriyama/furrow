@@ -44,9 +44,9 @@ jobs:
       # hit this; the price of `stable` is keeping this input current.
       golangci-lint-version: v2.14.0
       # The job's limit; go-ci cuts one test package 5 minutes before it, here at
-      # 20. The default cuts one at 10, and on macOS that ended 3 of the 51 runs
-      # measured on 2026-12-27 with no test failing (t-1fff).
-      timeout-minutes: 25
+      # 35. Of the 10 finished macOS jobs measured on 2026-12-29, 9 passed in 13 to
+      # 21 minutes, and a cut at 20 ended the other with no test failing (t-j4by).
+      timeout-minutes: 40
 
   # Do the tests this pull request adds actually bite? The gate runs them against
   # the source BEFORE the pull request and fails the ones that all still pass — a
