@@ -28,7 +28,8 @@ func newEpicCmd() *cobra.Command {
 			"unique start of the id, its title or a unique part of the title, in any letter\n" +
 			"case. They are tried in that order, and each way to give the title is tried on\n" +
 			"the open epics before the closed ones. A name that fits none or several is\n" +
-			"exit 2 with candidates (epic-not-found, epic-ambiguous). A task's id fits none.\n\n" +
+			"exit 2 with candidates (epic-not-found, epic-ambiguous). A name in the form of\n" +
+			"an id, e-... or a task's t-..., is never looked for in the titles.\n\n" +
 			"Lanes: the state of an epic is its lane. The names are the board's own (`furrow\n" +
 			"board` lists them), and furrow goes by the role of each. The examples use the\n" +
 			"recommended names.\n\n" +
