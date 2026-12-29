@@ -394,11 +394,12 @@ func carriers(idx *core.Index, field, literal string) int {
 // `set -q follows:<gone> --clear-follows` reachable after `epic rm`; and past an
 // exact id, a carried pointer beside an epic the resolver found by prefix or
 // title is TWO targets, so it is epic-ambiguous with both as candidates —
-// each order of preference was measured wrong (a live epic whose title
-// mentioned a removed epic's id shadowed its carriers; a corrupt pointer
-// holding an epic's title hid that epic's members from epic: while -e listed
-// them). A miss says where else the pointer lives (the other store's tasks),
-// with the read that sees it: this read does not resolve there.
+// each order of preference was measured wrong (a live epic whose title held
+// the pointer shadowed its carriers; a corrupt pointer holding an epic's title
+// hid that epic's members from epic: while -e listed them). A removed epic's id
+// is one target, the carriers: the resolver reads no id against the titles. A
+// miss says where else the pointer lives (the other store's tasks), with the
+// read that sees it: this read does not resolve there.
 func (c *queryCompiler) resolveEpicRef(field string, v query.Value, epics []core.Epic) (string, *core.Error) {
 	lit := v.Text
 	byID := epicsByWholeID(lit, epics)
