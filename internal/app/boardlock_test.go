@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/akira-toriyama/furrow/v12/internal/core"
@@ -15,13 +16,22 @@ import (
 	"github.com/akira-toriyama/furrow/v12/internal/gittest"
 )
 
-// shortBoardLockWait makes a held lock fail fast. Not for a parallel test: the
-// wait is a package var (serial tests finish before the parallel ones resume).
-func shortBoardLockWait(t *testing.T) {
+// inFakeTime runs f in a synctest bubble and returns how long f took by the
+// bubble's clock. That clock jumps ahead once every goroutine of f waits for a
+// timer, so a wait for a held lock has its full length and takes no time. It
+// stands still while f runs git, however slow the machine is, so the limit on a
+// git that hangs never comes here (shortSyncWait).
+//
+// f runs on a goroutine of its own: it hands its results out in variables and
+// leaves t.Fatal to the caller.
+func inFakeTime(t *testing.T, f func()) (took time.Duration) {
 	t.Helper()
-	saved := BoardLockWait
-	BoardLockWait = 30 * time.Millisecond
-	t.Cleanup(func() { BoardLockWait = saved })
+	synctest.Test(t, func(*testing.T) {
+		start := time.Now()
+		f()
+		took = time.Since(start)
+	})
+	return took
 }
 
 // holdBoard takes the board lock the way another furrow process would: through
@@ -40,7 +50,6 @@ func holdBoard(t *testing.T, a *App) *dirlock.Lock {
 // sight, whether the wait ran out or was interrupted. Where it cannot be kept
 // the message says so and names no file.
 func TestLockBoardAfterStdinKeepsStdin(t *testing.T) {
-	shortBoardLockWait(t)
 	a := newFSApp(t)
 	holdBoard(t, a)
 	local := filepath.Join(a.Dir, localDir)
@@ -48,7 +57,10 @@ func TestLockBoardAfterStdinKeepsStdin(t *testing.T) {
 	cancel()
 	refuse := func(ctx context.Context, stdin string) *core.Error {
 		t.Helper()
-		_, err := a.LockBoardAfterStdin(ctx, []byte(stdin), func(path string) string { return "rerun < " + path })
+		var err error
+		inFakeTime(t, func() {
+			_, err = a.LockBoardAfterStdin(ctx, []byte(stdin), func(path string) string { return "rerun < " + path })
+		})
 		fe := core.AsError(err)
 		if fe == nil || fe.Kind != core.KindBoardBusy || !fe.Retryable || fe.Code != core.CodeInternal {
 			t.Fatalf("LockBoardAfterStdin behind a holder = %+v, want retryable board-busy (exit 3)", err)
@@ -96,11 +108,13 @@ func TestLockBoardAfterStdinKeepsStdin(t *testing.T) {
 }
 
 func TestLockBoardIsBoardBusyBehindAnotherHolder(t *testing.T) {
-	shortBoardLockWait(t)
 	a := newFSApp(t)
 	held := holdBoard(t, a)
 
-	_, err := a.LockBoard(context.Background())
+	var err error
+	if waited := inFakeTime(t, func() { _, err = a.LockBoard(context.Background()) }); waited != BoardLockWait {
+		t.Errorf("LockBoard behind a holder came back after %v, want %v", waited, BoardLockWait)
+	}
 	fe := core.AsError(err)
 	if fe == nil || fe.Kind != core.KindBoardBusy || !fe.Retryable || fe.Code != core.CodeInternal {
 		t.Fatalf("LockBoard behind a holder = %+v, want retryable board-busy (exit 3)", err)
@@ -216,7 +230,6 @@ func TestBoardLockSerializesWritersOfOneTask(t *testing.T) {
 // nothing and says board-busy, and the write it would have published is
 // still on disk for the re-run.
 func TestSyncIsBoardBusyBehindAnotherHolderAndCommitsNothing(t *testing.T) {
-	shortBoardLockWait(t)
 	_, cloneA, _ := setupClones(t)
 	a := openBoard(t, cloneA)
 	if _, err := a.Add("unpublished", AddOpts{}); err != nil {
@@ -224,7 +237,10 @@ func TestSyncIsBoardBusyBehindAnotherHolderAndCommitsNothing(t *testing.T) {
 	}
 	held := holdBoard(t, a)
 
-	p, err := openBoard(t, cloneA).Sync(context.Background(), SyncOpts{})
+	var p *SyncProgress
+	var err error
+	b := openBoard(t, cloneA)
+	inFakeTime(t, func() { p, err = b.Sync(context.Background(), SyncOpts{}) })
 	fe := core.AsError(err)
 	if fe == nil || fe.Kind != core.KindBoardBusy || !fe.Retryable {
 		t.Fatalf("sync behind a holder = %v, want retryable board-busy", err)
@@ -245,7 +261,6 @@ func TestSyncIsBoardBusyBehindAnotherHolderAndCommitsNothing(t *testing.T) {
 // failure is the same board-busy, and must not say that nothing was written: the
 // commit is in this checkout, and the re-run sends it.
 func TestSyncIsBoardBusyAfterARefusedPushAndNamesItsCommit(t *testing.T) {
-	shortBoardLockWait(t)
 	for name, refuse := range map[string]string{
 		"the push race":       "unset $(git rev-parse --local-env-vars); git -C '%s' push -q >&2",
 		"a hook on the board": "exit 1 # %s",
@@ -281,7 +296,9 @@ func TestSyncIsBoardBusyAfterARefusedPushAndNamesItsCommit(t *testing.T) {
 			if err := label(a, ids[0], "the-callers-own"); err != nil {
 				t.Fatal(err)
 			}
-			p, err := a.Sync(context.Background(), SyncOpts{})
+			var p *SyncProgress
+			var err error
+			inFakeTime(t, func() { p, err = a.Sync(context.Background(), SyncOpts{}) })
 			held := <-holding
 			if held.err != nil {
 				t.Fatal(held.err)

@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/akira-toriyama/furrow/v12/internal/core"
@@ -17,7 +19,6 @@ import (
 
 // A sync that waits says what for, once the wait has lasted, and its fetch and
 // push end at a limit (t-es53). A sync once waited minutes and printed nothing.
-// Serial, all of them: the waits and the limits are package vars.
 
 // heard collects what a sync told App.Waiting.
 type heard struct {
@@ -37,9 +38,11 @@ func (h *heard) all() []string {
 	return append([]string(nil), h.notes...)
 }
 
-// shortSyncWait makes one wait of a sync short, limit, and the note of any wait
-// come after 30ms. The other waits keep their length: with all four short, a
-// loaded machine cut the fetch of the test about the push (t-2dv4).
+// shortSyncWait makes the wait of a sync for git short, limit, and the note of
+// any wait come after 30ms: git runs in real time, so inFakeTime cannot test it.
+// The other limit keeps its length: with both short, a loaded machine cut the
+// fetch of the test about the push (t-2dv4). Not for a parallel test: the wait
+// and the limits are package vars.
 func shortSyncWait(t *testing.T, limit *time.Duration, short time.Duration) {
 	t.Helper()
 	savedNote, saved := WaitNoteAfter, *limit
@@ -81,20 +84,27 @@ func assertHeard(t *testing.T, h *heard, what string) {
 	}
 }
 
+// assertHeardOnly checks that note is all the sync said.
+func assertHeardOnly(t *testing.T, h *heard, note string) {
+	t.Helper()
+	if notes := h.all(); !slices.Equal(notes, []string{note}) {
+		t.Errorf("the sync said %q, want %q alone", notes, note)
+	}
+}
+
 func TestSyncSaysWhatItWaitsFor(t *testing.T) {
 	t.Run("the board lock", func(t *testing.T) {
-		shortSyncWait(t, &BoardLockWait, 400*time.Millisecond)
 		_, _, a, h := waitingBoard(t)
 		holdBoard(t, a)
-		_, err := a.Sync(context.Background(), SyncOpts{})
+		var err error
+		inFakeTime(t, func() { _, err = a.Sync(context.Background(), SyncOpts{}) })
 		if fe := core.AsError(err); fe == nil || fe.Kind != core.KindBoardBusy {
 			t.Fatalf("Sync behind a held board lock = %v, want board-busy", err)
 		}
-		assertHeard(t, h, "the board's write lock, which another furrow process holds; the wait ends at 400ms")
+		assertHeardOnly(t, h, "sync has waited 10s for the board's write lock, which another furrow process holds; the wait ends at 30s")
 	})
 
 	t.Run("the fetch lock", func(t *testing.T) {
-		shortSyncWait(t, &BoardLockWait, 400*time.Millisecond)
 		_, _, a, h := waitingBoard(t)
 		local := filepath.Join(a.Dir, localDir)
 		if err := ensureLocalDir(a.Dir); err != nil {
@@ -105,11 +115,13 @@ func TestSyncSaysWhatItWaitsFor(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(l.Release)
-		_, err = a.Sync(context.Background(), SyncOpts{})
+		if waited := inFakeTime(t, func() { _, err = a.Sync(context.Background(), SyncOpts{}) }); waited != BoardLockWait {
+			t.Errorf("Sync behind a held fetch lock came back after %v, want %v", waited, BoardLockWait)
+		}
 		if fe := core.AsError(err); fe == nil || fe.Kind != core.KindBoardBusy {
 			t.Fatalf("Sync behind a held fetch lock = %v, want board-busy", err)
 		}
-		assertHeard(t, h, "another furrow sync in this checkout to finish its fetch; the wait ends at 400ms")
+		assertHeardOnly(t, h, "sync has waited 10s for another furrow sync in this checkout to finish its fetch; the wait ends at 30s")
 	})
 
 	// The remote is a program that sleeps, as an ssh that stopped answering
@@ -167,21 +179,41 @@ func TestAFastSyncSaysNothingOfWaiting(t *testing.T) {
 	}
 }
 
-// Nothing is said once the wait is over: the next line on stderr is the
-// caller's.
+// A wait is said once, however long it goes on, and nothing is said once it is
+// over: the next line on stderr is the caller's.
 func TestAWaitNoteIsNeverSaidAfterItsWait(t *testing.T) {
-	saved := WaitNoteAfter
-	WaitNoteAfter = time.Millisecond
-	t.Cleanup(func() { WaitNoteAfter = saved })
-	h := &heard{}
-	a := &App{Waiting: h.say}
-	for range 200 {
-		stop := a.waitNote("x")
-		stop()
-		n := len(h.all())
-		time.Sleep(2 * time.Millisecond)
-		if after := len(h.all()); after != n {
-			t.Fatalf("a note came %d after its wait had ended", after-n)
+	synctest.Test(t, func(t *testing.T) {
+		h := &heard{}
+		a := &App{Waiting: h.say}
+		// wait is one wait of length d: the notes it brought, and those that came
+		// after it had ended.
+		wait := func(d time.Duration) (during, after int) {
+			before := len(h.all())
+			stop := a.waitNote("x")
+			time.Sleep(d)
+			stop()
+			ended := len(h.all())
+			time.Sleep(2 * WaitNoteAfter)
+			return ended - before, len(h.all()) - ended
 		}
-	}
+		for _, c := range []struct {
+			length time.Duration
+			notes  int
+		}{
+			{0, 0},
+			{WaitNoteAfter - time.Nanosecond, 0},
+			{WaitNoteAfter + time.Nanosecond, 1},
+			{10 * WaitNoteAfter, 1},
+		} {
+			if during, after := wait(c.length); during != c.notes || after != 0 {
+				t.Errorf("a wait of %v brought %d notes, and %d after it had ended; want %d and 0", c.length, during, after, c.notes)
+			}
+		}
+		// A wait that ends at the instant its note is due: either may come first.
+		for range 200 {
+			if _, after := wait(WaitNoteAfter); after != 0 {
+				t.Fatalf("a note came %d after its wait had ended", after)
+			}
+		}
+	})
 }
