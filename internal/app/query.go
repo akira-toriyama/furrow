@@ -976,7 +976,8 @@ func (c *queryCompiler) compileTerm(term query.Term) (func(*core.Task) bool, err
 
 // spacedOperator is the one term that the head of q spells with spaces in it:
 // `value >= 3`, `value >=3`. ok is false unless the second term begins with an
-// operator. The value is left out where the third is a term of its own: a quoted
+// operator, which the `<` of a placeholder is not: `epic <id>` searches for that
+// text. The value is left out where the third is a term of its own: a quoted
 // text, or a qualifier (`due > lane:ready`; the clock in `due > 2027-01-01T09:00Z`
 // makes one that names no field, and is the value).
 func spacedOperator(q query.Query) (term query.Term, ok bool) {
@@ -984,7 +985,8 @@ func spacedOperator(q query.Query) (term query.Term, ok bool) {
 		return query.Term{}, false
 	}
 	op := q[1].Raw
-	if !strings.ContainsRune("=<>", rune(op[0])) && !strings.HasPrefix(op, "!=") {
+	if !strings.ContainsRune("=<>", rune(op[0])) && !strings.HasPrefix(op, "!=") ||
+		op[0] == '<' && strings.LastIndex(op, ">") > 1 {
 		return query.Term{}, false
 	}
 	term = q[0]

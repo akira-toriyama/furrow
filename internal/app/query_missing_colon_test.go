@@ -102,7 +102,7 @@ func TestQueryQualifierWithoutItsColonIsRefused(t *testing.T) {
 // What names no qualifier stays free text, and so does anything in quotes.
 func TestQueryWordWithAnOperatorIsFreeText(t *testing.T) {
 	a := newApp()
-	for _, title := range []string{"set foo=bar here", "lane=ready was typed", "a>b", "x != y", "metadata=1", "meta.pr=5 to come", "p = q (r=s)"} {
+	for _, title := range []string{"set foo=bar here", "lane=ready was typed", "a>b", "x != y", "metadata=1", "meta.pr=5 to come", "p = q (r=s)", "furrow epic set <id>"} {
 		if _, err := a.Add(title, AddOpts{}); err != nil {
 			t.Fatal(err)
 		}
@@ -120,12 +120,13 @@ func TestQueryWordWithAnOperatorIsFreeText(t *testing.T) {
 		"p = q":          "p = q (r=s)",
 		"(r=s)":          "p = q (r=s)",
 		"q p =":          "p = q (r=s)",
+		"epic <id>":      "furrow epic set <id>",
 	} {
 		if got := qTitles(t, a, q); !slices.Equal(got, []string{want}) {
 			t.Errorf("-q %q lists %q, want %q", q, got, want)
 		}
 	}
-	if got := qTitles(t, a, `-"lane=ready"`); len(got) != 6 {
+	if got := qTitles(t, a, `-"lane=ready"`); len(got) != 7 {
 		t.Errorf("a quoted word negates as any other: %q", got)
 	}
 }
