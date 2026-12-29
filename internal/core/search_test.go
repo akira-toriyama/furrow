@@ -27,6 +27,51 @@ func TestContainsFold(t *testing.T) {
 	}
 }
 
+// lowered is what ContainsFold answers: the term in the text, both lowered by
+// strings.ToLower.
+func lowered(text, term string) bool {
+	return term != "" && strings.Contains(strings.ToLower(text), strings.ToLower(term))
+}
+
+// ContainsFold walks the text and makes no lowered copy of it, and its answer
+// is the lowered comparison's, rune for rune: a rune that lowers to another's
+// lower form without being its upper form (the Kelvin sign and k, İ and i, ẞ
+// and ß), and bytes that are not UTF-8, which lower to U+FFFD.
+func TestContainsFoldAnswersAsTheLoweredTextDoes(t *testing.T) {
+	texts := []string{
+		"", "Headword の TUI", "HEADWORD", "head\nword", "用語集を引く", "Ｈｅａｄ", "straße STRASSE", "STRAẞE",
+		"İstanbul", "ISTANBUL", "K kelvin \u212A", "aXbXc", "見出し語 Headword。", "ｋ K k", "ΟΔΟΣ οδος οδοσ", "ǅ ǆ Ǆ",
+		"long ſ S s", "broken \xff byte", "broken \xe3\x81 tail", "replacement \uFFFD", "\xe3\xe3\x81\x82", "ᏣᎳᎩ ꮳꮃꭹ",
+		"Ⅷ ⅷ", "ÅÅ å", "hheadword", "headwor", "ab\x00c",
+	}
+	terms := []string{
+		"headword", "HEADWORD", "tui", "用語", "引く", "x", "X", "k", "K", "\u212A", "i", "I", "İ", "é", "É", "ß", "ẞ",
+		"word。", "a b", "見出し語 head", "σ", "ς", "Σ", "ǆ", "ǅ", "s", "ſ", "\xff", "\uFFFD", "byte", "\x81", "あ",
+		"ꮳ", "Ꮳ", "ⅷ", "å", "Å", "\x00", "d\nw", " ",
+	}
+	for _, text := range texts {
+		for _, term := range terms {
+			if got, want := ContainsFold(text, term), lowered(text, term); got != want {
+				t.Errorf("ContainsFold(%q, %q) = %v, and the lowered text says %v", text, term, got, want)
+			}
+		}
+	}
+}
+
+func FuzzContainsFold(f *testing.F) {
+	for _, seed := range [][2]string{
+		{"Headword の TUI", "headword"}, {"K kelvin \u212A", "k"}, {"STRAẞE", "ß"}, {"İstanbul", "i"},
+		{"broken \xff byte", "\uFFFD"}, {"\xe3\xe3\x81\x82", "あ"}, {"ΟΔΟΣ", "ς"}, {"", ""},
+	} {
+		f.Add(seed[0], seed[1])
+	}
+	f.Fuzz(func(t *testing.T, text, term string) {
+		if got, want := ContainsFold(text, term), lowered(text, term); got != want {
+			t.Errorf("ContainsFold(%q, %q) = %v, and the lowered text says %v", text, term, got, want)
+		}
+	})
+}
+
 // The term is found in the raw text, as In finds it, and only the window
 // around it is collapsed to one line.
 func TestNeedleSnippetSubstring(t *testing.T) {

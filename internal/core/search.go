@@ -9,6 +9,7 @@ import (
 	"regexp/syntax"
 	"slices"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 )
@@ -17,11 +18,93 @@ import (
 // substring. An empty term never matches — search requires a needle, so
 // "matches everything" is deliberately not representable here (the app rejects
 // an empty term before ever calling this).
+//
+// Its answer is strings.Contains(strings.ToLower(text), strings.ToLower(term))
+// for every text and term, and it is computed without the lowered copy of
+// text: a search of a board's bodies made one of every body, tens of megabytes
+// for each term. strings.ToLower lowers rune by rune, so the lowered term is in
+// the lowered text exactly where a run of text's runes lowers to the term's,
+// rune for rune. The walk looks for each rune that lowers to the term's first
+// (lowersTo) and compares the runes after it.
 func ContainsFold(text, term string) bool {
 	if term == "" {
 		return false
 	}
-	return strings.Contains(strings.ToLower(text), strings.ToLower(term))
+	lower := strings.ToLower(term)
+	if strings.ContainsRune(lower, utf8.RuneError) {
+		// A byte of text that is not UTF-8 lowers to U+FFFD too, and the walk
+		// below finds a rune by its own bytes.
+		return strings.Contains(strings.ToLower(text), lower)
+	}
+	first, width := utf8.DecodeRuneInString(lower)
+	rest := lower[width:]
+	if unicode.ToLower(first) == first && foldsAfter(text, string(first), rest) {
+		return true
+	}
+	for _, r := range lowersTo()[first] {
+		if foldsAfter(text, string(r), rest) {
+			return true
+		}
+	}
+	return false
+}
+
+// lowersTo maps a rune to the other runes unicode.ToLower turns into it: K and
+// the Kelvin sign for k. A rune outside unicode.CaseRanges lowers to itself, so
+// the ranges hold every one. Built on the first search of a process.
+var lowersTo = sync.OnceValue(func() map[rune][]rune {
+	m := map[rune][]rune{}
+	for _, cr := range unicode.CaseRanges {
+		for r := rune(cr.Lo); r <= rune(cr.Hi); r++ {
+			if l := unicode.ToLower(r); l != r {
+				m[l] = append(m[l], r)
+			}
+		}
+	}
+	return m
+})
+
+// foldsAfter reports whether text holds head, a rune as it is written, with
+// runes after it that lower to rest's.
+func foldsAfter(text, head, rest string) bool {
+	for {
+		i := strings.Index(text, head)
+		if i < 0 {
+			return false
+		}
+		text = text[i+len(head):]
+		if lowersToPrefix(text, rest) {
+			return true
+		}
+	}
+}
+
+// lowersToPrefix reports whether text begins with runes that lower to lower's,
+// rune for rune. lower holds no U+FFFD, so a byte of text that is not UTF-8,
+// which lowers to one, ends the comparison as it would in the lowered text.
+func lowersToPrefix(text, lower string) bool {
+	for len(lower) > 0 {
+		if len(text) == 0 {
+			return false
+		}
+		if c, l := text[0], lower[0]; c < utf8.RuneSelf && l < utf8.RuneSelf {
+			if 'A' <= c && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			if c != l {
+				return false
+			}
+			text, lower = text[1:], lower[1:]
+			continue
+		}
+		r, rw := utf8.DecodeRuneInString(text)
+		l, lw := utf8.DecodeRuneInString(lower)
+		if unicode.ToLower(r) != l {
+			return false
+		}
+		text, lower = text[rw:], lower[lw:]
+	}
+	return true
 }
 
 // window renders runes[start:end] with at most radius runes of context on each
