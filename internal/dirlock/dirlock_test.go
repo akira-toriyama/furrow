@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// boardWait is as long as furrow waits for the board lock (app.BoardLockWait). The
+// boardWait is as long as furrow waits for the board lock (app.boardLockWait). The
 // tests that wait run in a synctest bubble: its clock jumps ahead once every
 // goroutine in it waits, so they take no time and can check a wait to the
 // nanosecond.

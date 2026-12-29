@@ -20,7 +20,7 @@ func shadowedBoardLayout(t *testing.T) {
 	root := t.TempDir()
 	scope := filepath.Join(root, "org")
 	central := filepath.Join(scope, "projects")
-	if _, err := app.Init(central); err != nil {
+	if _, err := initBoard(central); err != nil {
 		t.Fatal(err)
 	}
 	testutil.UserConfig(t, testutil.BoardEntry(filepath.Join(central, app.DirName), "me/projects", scope))
@@ -58,7 +58,7 @@ func TestAdd_PlainLocalBoardDoesNotWarn(t *testing.T) {
 	t.Setenv(app.EnvDir, "")
 	testutil.ConfigHome(t) // no [[board]] configured
 	dir := t.TempDir()
-	if _, err := app.Init(dir); err != nil {
+	if _, err := initBoard(dir); err != nil {
 		t.Fatal(err)
 	}
 	t.Chdir(dir)
@@ -78,7 +78,7 @@ func TestAdd_UnscopedBoardSaysItDrafted(t *testing.T) {
 	t.Setenv(app.EnvDir, "")
 	testutil.ConfigHome(t) // no [[board]] configured
 	dir := t.TempDir()
-	if _, err := app.Init(dir); err != nil {
+	if _, err := initBoard(dir); err != nil {
 		t.Fatal(err)
 	}
 	t.Chdir(dir)
@@ -134,7 +134,7 @@ func TestAdd_DeclaredScopeDraftIsSaidOnce(t *testing.T) {
 	t.Setenv(app.EnvDir, "")
 	root := t.TempDir()
 	scope := filepath.Join(root, "org")
-	if _, err := app.Init(filepath.Join(scope, "projects")); err != nil {
+	if _, err := initBoard(filepath.Join(scope, "projects")); err != nil {
 		t.Fatal(err)
 	}
 	board := filepath.Join(scope, "projects", app.DirName)

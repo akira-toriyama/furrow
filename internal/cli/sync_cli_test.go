@@ -7,13 +7,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/akira-toriyama/furrow/v12/internal/app"
-	"github.com/akira-toriyama/furrow/v12/internal/config"
 	"github.com/akira-toriyama/furrow/v12/internal/core"
 	"github.com/akira-toriyama/furrow/v12/internal/gittest"
-	"github.com/akira-toriyama/furrow/v12/internal/store/fsstore"
 )
 
 // `furrow sync` outside a git repo: validation exit (2), and the progress
@@ -118,7 +115,7 @@ func initGitBoard(t *testing.T) string {
 	gitT(filepath.Dir(clone), "clone", "-q", origin, clone)
 	gitT(clone, "config", "user.name", "t")
 	gitT(clone, "config", "user.email", "t@e")
-	if _, err := app.Init(clone); err != nil {
+	if _, err := initBoard(clone); err != nil {
 		t.Fatal(err)
 	}
 	gitT(clone, "add", "-A")
@@ -138,7 +135,7 @@ func initStandaloneBoard(t *testing.T) string {
 	for _, kv := range [][2]string{{"user.name", "t"}, {"user.email", "t@e"}} {
 		gittest.RunGit(t, git, dir, "config", kv[0], kv[1])
 	}
-	if _, err := app.Init(dir); err != nil {
+	if _, err := initBoard(dir); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(app.EnvDir, filepath.Join(dir, app.DirName))
@@ -201,7 +198,7 @@ func TestSyncRelaysPushHookStderr(t *testing.T) {
 	for _, kv := range [][2]string{{"user.name", "t"}, {"user.email", "t@e"}} {
 		gitAt(boardRoot, "config", kv[0], kv[1])
 	}
-	if _, err := app.Init(boardRoot); err != nil {
+	if _, err := initBoard(boardRoot); err != nil {
 		t.Fatal(err)
 	}
 	gitAt(boardRoot, "add", "-A")
@@ -418,13 +415,7 @@ func TestSyncWarnsOfAnOlderStashBesideAConflict(t *testing.T) {
 // read the counts; `sync --json` keeps them under `revisit`.
 func TestSyncPrintsTheResultLineAloneOnABoardWithSignals(t *testing.T) {
 	initGitBoard(t)
-	fdir := os.Getenv(app.EnvDir)
-	cfg, _, err := config.Load(filepath.Join(fdir, "config.toml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	st := fsstore.New(fdir, cfg.Lanes, cfg.IDPrefix, cfg.EpicIDPrefix, cfg.IDWidth)
-	aged := app.NewWithStore(st, cfg, pastClock{t: time.Now().AddDate(0, 0, -60)})
+	aged := agedApp(t, 60)
 	v, e := 3, 2
 	old, err := aged.Add("left alone", app.AddOpts{Lane: "ready", Value: &v, Effort: &e, Repos: []string{"o/r"}})
 	if err != nil {
@@ -507,11 +498,8 @@ func TestSyncCountsLintErrorsWhenThePushIsRefused(t *testing.T) {
 // `| grep '^sync'` drop the exit code and the envelope, and the line of a
 // refused push then read as a sync that had nothing to send (t-pm4v). The
 // tests of a refused push, a conflict and a stranded stash check their own.
-// Serial: BoardLockWait is a package var, and initGitBoard sets the environment.
+// Serial: initGitBoard sets the environment.
 func TestSyncNamesAFailureOnItsResultLine(t *testing.T) {
-	saved := app.BoardLockWait
-	app.BoardLockWait = 100 * time.Millisecond
-	t.Cleanup(func() { app.BoardLockWait = saved })
 	initGitBoard(t)
 	addTask(t, "a task")
 	const nothing = "sync: committed=false pulled=false pushed=false conflict=false"
@@ -522,7 +510,7 @@ func TestSyncNamesAFailureOnItsResultLine(t *testing.T) {
 	}
 	held := holdBoard(t)
 	for _, args := range [][]string{{"sync"}, {"sync", "--pull-only"}} {
-		fe, stdout, _ := execCLI(t, "", args...)
+		fe, stdout, _ := execBehindLock(t, "", args...)
 		if want := nothing + " failed=board-busy\n"; fe == nil || stdout != want {
 			t.Errorf("%v = %+v, stdout %q, want %q", args, fe, stdout, want)
 		}

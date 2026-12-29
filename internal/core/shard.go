@@ -596,14 +596,3 @@ func CheckUniqueIDs(idx *Index) error {
 	}
 	return TaskShards.CheckSave(recs, func() ([]ShardName, error) { return idx.ShardNames(), nil })
 }
-
-// CheckSaveEpics is CheckSave for Store.SaveEpic and Store.DeleteEpic: the
-// write gate, then the same refusals over recs, every epic the store will
-// hold after the write (Shards.CheckSave). held is the epic shards the store
-// holds, which no epic carries with it as an index does.
-func CheckSaveEpics(recs []*Epic, writable func() error, held func() ([]ShardName, error)) error {
-	if err := writable(); err != nil {
-		return err
-	}
-	return EpicShards.CheckSave(recs, held)
-}

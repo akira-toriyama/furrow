@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -55,6 +56,21 @@ func TestConfigSetBoardRefusesADefaultRepoTheReaderWouldClamp(t *testing.T) {
 				t.Errorf("atomic write left a temp behind: %s", e.Name())
 			}
 		}
+	}
+}
+
+// A board with no config.toml is one with the defaults, and that is no warning.
+func TestABoardWithNoConfigFileHasTheDefaults(t *testing.T) {
+	a, path := boardWithConfig(t, "[priority]\nstep = 5\n")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	a, err := openAt(a.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(a.Cfg, config.Default()) || len(a.Warnings) != 0 {
+		t.Errorf("the config is %+v with the warnings %v, want the defaults and none", a.Cfg, a.Warnings)
 	}
 }
 
@@ -286,11 +302,11 @@ func TestConfigSetUserRepairsOneMistakeAtATime(t *testing.T) {
 // The key `config set` writes is the key a read uses. With the same key below it
 // in another case, a read used that one and the write reported success (t-v66x).
 func TestConfigSetBoardWritesTheKeyAReadUses(t *testing.T) {
-	a, path := boardWithConfig(t, "[priority]\nstep = 10\nStep = 20\n")
+	a, _ := boardWithConfig(t, "[priority]\nstep = 10\nStep = 20\n")
 	if _, err := a.ConfigSetBoard("priority.step", "30"); err != nil {
 		t.Fatal(err)
 	}
-	cfg, warn, err := config.Load(path)
+	cfg, warn, err := loadBoardConfig(a.Dir)
 	if err != nil {
 		t.Fatal(err)
 	}

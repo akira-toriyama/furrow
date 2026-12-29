@@ -728,7 +728,7 @@ func (c *count) get() (int, error) {
 func (c *count) wait() { <-c.done }
 
 // noteHeldByStart is the note `next` and `brief` print for the tasks a start
-// date still ahead keeps out of next (App.NextAndHeld), naming the read that
+// date still ahead keeps out of next (ReadRun.NextAndHeld), naming the read that
 // lists the tasks with such a date, whatever their lane.
 func noteHeldByStart(cmd *cobra.Command, n int) {
 	if n > 0 {
@@ -744,7 +744,7 @@ func noteHeldByStart(cmd *cobra.Command, n int) {
 // what the command means. stdout stays a clean array for `next --json`.
 //
 // Scope: the due read drops the caller's lane filter here and the board's repo
-// scope inside App.Due (no AUTOMATIC narrowing may hide a date), so the count
+// scope inside ReadRun.Due (no AUTOMATIC narrowing may hide a date), so the count
 // still matches `furrow brief`'s sections. An explicit -r/-l applies to both.
 func hintDue(run *app.ReadRun, o app.QueryOpts) {
 	o.Query, o.Lanes, o.AllEpics = "", nil, false

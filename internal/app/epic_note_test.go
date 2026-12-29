@@ -324,7 +324,7 @@ func appWithConfig(t *testing.T, toml string) *App {
 	if err := os.WriteFile(path, []byte(toml), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cfg, _, err := config.Load(path)
+	cfg, _, err := loadBoardConfig(filepath.Dir(path))
 	if err != nil {
 		t.Fatal(err)
 	}

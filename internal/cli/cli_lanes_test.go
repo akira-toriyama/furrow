@@ -94,7 +94,7 @@ func TestCLIArchiveRepoScope(t *testing.T) {
 	// (old Closed makes them archivable under the default age guard), then drive
 	// the CLI with -r to fold only one repo's done.
 	dir := t.TempDir()
-	ia, err := app.Init(dir)
+	ia, err := initBoard(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestCLIArchiveRepoScope(t *testing.T) {
 // second word for it.
 func TestCLIArchiveSweepNamesItsScope(t *testing.T) {
 	dir := t.TempDir()
-	ia, err := app.Init(dir)
+	ia, err := initBoard(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

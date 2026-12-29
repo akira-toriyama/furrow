@@ -21,7 +21,7 @@ func worktreeCopyLayout(t *testing.T) (git, board, wt, id string) {
 	git = gittest.GitOrSkip(t)
 	scope := filepath.Join(t.TempDir(), "org")
 	main := filepath.Join(scope, "projects")
-	if _, err := app.Init(main); err != nil {
+	if _, err := initBoard(main); err != nil {
 		t.Fatal(err)
 	}
 	board = filepath.Join(main, app.DirName)

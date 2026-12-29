@@ -309,7 +309,10 @@ func (s *Store) DeleteEpic(id string) error {
 // with unsorted labels must read back the sorted ones, or memstore-backed
 // tests would pass on shapes the disk rejects.
 func (s *Store) SaveEpic(e *core.Epic) error {
-	if err := core.CheckSaveEpics([]*core.Epic{e}, s.gateWrite, s.heldEpics); err != nil {
+	if err := s.gateWrite(); err != nil {
+		return err
+	}
+	if err := core.EpicShards.CheckSave([]*core.Epic{e}, s.heldEpics); err != nil {
 		return err
 	}
 	return saveShards(core.EpicShards, s.epics, []*core.Epic{e}, unmet{})

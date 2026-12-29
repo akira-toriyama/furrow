@@ -17,7 +17,7 @@ import (
 func initGlobalConfig(t *testing.T) string {
 	t.Helper()
 	boardParent := t.TempDir()
-	if _, err := app.Init(boardParent); err != nil {
+	if _, err := initBoard(boardParent); err != nil {
 		t.Fatal(err)
 	}
 	real := filepath.Join(boardParent, app.DirName)

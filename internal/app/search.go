@@ -14,36 +14,15 @@ import (
 // match. Every other field is returned whole; a body gets a windowed excerpt.
 const snippetRadius = 60
 
-// SearchHit is one task matched by Search: the task, which field carried the
-// match (core.FindText's title|checklist|refs|body), and a one-line snippet of
-// the matched text in context. Matches is every match (core.FindAllText) when
-// the search ran with AllMatches, nil otherwise.
+// SearchHit is one task that SearchRun.Tasks matched: the task, which field
+// carried the match (core.FindText's title|checklist|refs|body), and a one-line
+// snippet of the matched text in context. Matches is every match
+// (core.FindAllText) when the search ran with AllMatches, nil otherwise.
 type SearchHit struct {
 	Task         core.Task
 	MatchedField string
 	Snippet      string
 	Matches      []core.Match
-}
-
-// Search returns the tasks whose text holds term, in canonical order, after
-// applying the query's scope filters — the same --lane/-l/-r/-n semantics as List.
-// term is a case-insensitive substring, or with regex an RE2 pattern
-// (core.RegexNeedle). The fields are walked by core.FindText — the walk `-q`
-// free text shares — so a title, checklist-item or ref hit reports that field
-// with the matched text whole (whitespace collapsed to one line) and, unless
-// o.AllMatches, never reads the body; a body hit reports a windowed excerpt.
-// The body scan is O(board) with no index — the same "an index is YAGNI"
-// stance as Backlinks. term is required: an empty/blank term is a validation
-// error, not a match-everything. A --lane naming an unknown lane fails fast
-// (validateLaneFilter, symmetric with List). A zero-match result is healthy
-// (exit 0), never a miss. It is one read of a SearchRun; a command that reads
-// more than once for one term opens the run itself (NewSearchRun).
-func (a *App) Search(o QueryOpts, term string, regex bool) ([]SearchHit, error) {
-	r, err := a.NewSearchRun(term, regex)
-	if err != nil {
-		return nil, err
-	}
-	return r.Tasks(o)
 }
 
 // SearchRun answers one command's searches for one term from one snapshot of
@@ -239,7 +218,16 @@ func (c *bodyCache) getAll(ids []string) ([]string, error) {
 	return out, nil
 }
 
-// Tasks is Search on the run's snapshot.
+// Tasks returns the tasks whose text holds the run's term, in canonical order,
+// after applying the query's scope filters — the same --lane/-l/-r/-n semantics
+// as List. The fields are walked by core.FindText — the walk `-q` free text
+// shares — so a title, checklist-item or ref hit reports that field with the
+// matched text whole (whitespace collapsed to one line) and, unless
+// o.AllMatches, never reads the body; a body hit reports a windowed excerpt.
+// The body scan is O(board) with no index — the same "an index is YAGNI"
+// stance as Backlinks. A --lane naming an unknown lane fails fast
+// (validateLaneFilter, symmetric with List). A zero-match result is healthy
+// (exit 0), never a miss.
 func (r *SearchRun) Tasks(o QueryOpts) ([]SearchHit, error) {
 	return r.tasks(o, true)
 }
@@ -536,30 +524,15 @@ type EpicSearchOpts struct {
 	AllMatches bool     // list every match in each hit (EpicSearchHit.Matches)
 }
 
-// EpicSearchHit is one epic matched by EpicSearch: its `epic ls` row, which
-// field carried the match (core.FindEpicText's title|goal|meta|body), and a
-// one-line snippet of the matched text in context. Matches is every match
+// EpicSearchHit is one epic that SearchRun.Epics matched: its `epic ls` row,
+// which field carried the match (core.FindEpicText's title|goal|meta|body), and
+// a one-line snippet of the matched text in context. Matches is every match
 // (core.FindAllEpicText) when the search ran with AllMatches, nil otherwise.
 type EpicSearchHit struct {
 	Item         EpicItem
 	MatchedField string
 	Snippet      string
 	Matches      []core.Match
-}
-
-// EpicSearch is Search for epics: the epics whose text holds term, in
-// `epic ls --all` order — closed epics included, since an epic is never
-// archived and a decision recorded in a closed epic is still the record. An
-// unresolvable -e reference is exit 2 with the candidates, never an empty
-// result. No row cap: the caller slices -n off the full result, as `epic ls`
-// does, so the cap note needs no second read. It is one read of a SearchRun,
-// as Search is.
-func (a *App) EpicSearch(o EpicSearchOpts, term string, regex bool) ([]EpicSearchHit, error) {
-	r, err := a.NewSearchRun(term, regex)
-	if err != nil {
-		return nil, err
-	}
-	return r.Epics(o)
 }
 
 // epicSource is the epics as a run reads them: the shards, and the cache of
@@ -581,9 +554,16 @@ func (r *snapshot) epicStore() (*epicSource, error) {
 	return s, s.err
 }
 
-// Epics is EpicSearch on the run's snapshot. Each row's roll-up reads the
-// run's hot index, the one its task reads see. The walk runs on all the cores,
-// with its results kept in `epic ls --all` order, as Tasks keeps its own.
+// Epics is Tasks for epics: the epics whose text holds the run's term, in
+// `epic ls --all` order — closed epics included, since an epic is never
+// archived and a decision recorded in a closed epic is still the record. An
+// unresolvable -e reference is exit 2 with the candidates, never an empty
+// result. No row cap: the caller slices -n off the full result, as `epic ls`
+// does, so the cap note needs no second read.
+//
+// Each row's roll-up reads the run's hot index, the one its task reads see. The
+// walk runs on all the cores, with its results kept in that order, as Tasks
+// keeps its own.
 func (r *SearchRun) Epics(o EpicSearchOpts) ([]EpicSearchHit, error) {
 	return r.epicHits(o, true)
 }

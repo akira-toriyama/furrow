@@ -1035,12 +1035,6 @@ func gitAttributes(fdir string) ([]byte, error) {
 	return []byte(merged), nil
 }
 
-// Init is InitAt for dir/.furrow with no timezone declared: the board most
-// tests start from, the same on every machine.
-func Init(dir string) (*App, error) {
-	return InitAt(filepath.Join(dir, DirName), "")
-}
-
 // InitAt creates a fresh store (config.toml template + an empty tasks/ shard dir
 // + meta.json + bodies/ + the union-merge .gitattributes) at EXACTLY fdir — the
 // .furrow directory itself, not its parent: FURROW_DIR/FURROW_BOARD name

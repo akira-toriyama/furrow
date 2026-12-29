@@ -19,7 +19,7 @@ func TestGlobalBoardOutsideGitDoesNotWarn(t *testing.T) {
 	root := t.TempDir()
 	scope := filepath.Join(root, "org")
 	central := filepath.Join(scope, "projects")
-	if _, err := app.Init(central); err != nil {
+	if _, err := initBoard(central); err != nil {
 		t.Fatal(err)
 	}
 	board := filepath.Join(central, app.DirName)

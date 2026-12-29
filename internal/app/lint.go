@@ -240,7 +240,7 @@ func (a *App) lintIndex(idx *core.Index, epics []core.Epic) []core.Problem {
 	// because the work that carries a date is usually parked outside the focus —
 	// the case this exists for sat in `waiting`, under an epic nobody had
 	// activated, where `next` could never have surfaced it. `brief` leads with
-	// the same set (App.Due), and both go through core.DueRaised and
+	// the same set (ReadRun.Due), and both go through core.DueRaised and
 	// core.StartPassed, so the session-start read and the checker cannot disagree
 	// about the day boundary, the skipped lanes, or which date a task with both is
 	// reported for.

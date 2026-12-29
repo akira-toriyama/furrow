@@ -151,7 +151,7 @@ func TestCLINoteOnEpicErrors(t *testing.T) {
 // working on an ordinary task.
 func TestCLINoteRoutesByMembershipNotPrefix(t *testing.T) {
 	dir := t.TempDir()
-	if _, err := app.Init(dir); err != nil {
+	if _, err := initBoard(dir); err != nil {
 		t.Fatal(err)
 	}
 	store := filepath.Join(dir, app.DirName)

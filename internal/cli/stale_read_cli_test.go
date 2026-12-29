@@ -393,7 +393,7 @@ func TestEditExpectUpdatedDoesNotSeeAWriteThisCloneHasNotPulled(t *testing.T) {
 	body := func(plan string) string { return "# guarded\n\n## Plan\n\n- " + plan + "\n\n## Notes\n\nkept\n" }
 
 	other := clone("other")
-	if _, err := app.Init(other); err != nil {
+	if _, err := initBoard(other); err != nil {
 		t.Fatal(err)
 	}
 	gitAt(other, "add", "-A")

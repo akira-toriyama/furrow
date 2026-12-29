@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
+	"testing/synctest"
 
 	"github.com/akira-toriyama/furrow/v12/internal/app"
 	"github.com/akira-toriyama/furrow/v12/internal/core"
@@ -19,12 +19,15 @@ import (
 	"github.com/akira-toriyama/furrow/v12/internal/testutil"
 )
 
-// shortBoardLockWait makes a command behind a held board lock fail fast.
-func shortBoardLockWait(t *testing.T) {
+// execBehindLock is execCLI for a command that meets a held lock. It runs in a
+// synctest bubble, whose clock jumps ahead once every goroutine of the command
+// waits for a timer, so the wait has its whole length and takes no time. That
+// clock starts in the year 2000: the command must be one that is refused, since
+// a write would stamp that date.
+func execBehindLock(t *testing.T, stdin string, args ...string) (fe *core.Error, stdout, stderr string) {
 	t.Helper()
-	saved := app.BoardLockWait
-	app.BoardLockWait = 30 * time.Millisecond
-	t.Cleanup(func() { app.BoardLockWait = saved })
+	synctest.Test(t, func(t *testing.T) { fe, stdout, stderr = execCLI(t, stdin, args...) })
+	return fe, stdout, stderr
 }
 
 // holdBoard takes the board lock the way another furrow process would: through
@@ -105,7 +108,6 @@ func TestWritersWaitForTheBoardLockAndReadersDoNot(t *testing.T) {
 	}
 	before := snapshot()
 
-	shortBoardLockWait(t)
 	holdBoard(t)
 
 	writers := []struct {
@@ -142,7 +144,7 @@ func TestWritersWaitForTheBoardLockAndReadersDoNot(t *testing.T) {
 		{"", []string{"config", "set", "ids.width", "6"}},
 	}
 	for _, w := range writers {
-		fe, stdout, _ := execCLI(t, w.stdin, w.args...)
+		fe, stdout, _ := execBehindLock(t, w.stdin, w.args...)
 		if fe == nil || fe.Kind != core.KindBoardBusy || !fe.Retryable || fe.Code != core.CodeInternal {
 			t.Errorf("%v behind a held lock = %+v (stdout %q), want retryable board-busy (exit 3)", w.args, fe, stdout)
 		}
@@ -271,7 +273,6 @@ func TestARefusedWriterKeepsItsStdin(t *testing.T) {
 	id := addTask(t, "target", "--lane", "ready")
 	ref := addTask(t, "referenced", "--lane", "ready")
 	epic := addEpic(t, "epic")
-	shortBoardLockWait(t)
 
 	const text = "it's `$HOME`\n\n  \"two\" lines, no newline at the end"
 	cases := []struct {
@@ -294,7 +295,7 @@ func TestARefusedWriterKeepsItsStdin(t *testing.T) {
 	}
 	for _, c := range cases {
 		held := holdBoard(t)
-		fe, _, _ := execCLI(t, c.stdin, c.args...)
+		fe, _, _ := execBehindLock(t, c.stdin, c.args...)
 		held.Release()
 		if fe == nil || fe.Kind != core.KindBoardBusy || len(fe.Candidates) != 1 || !strings.Contains(fe.Msg, fe.Candidates[0]) {
 			t.Errorf("%v behind a held lock = %+v, want board-busy with the re-run in the message and in candidates", c.args, fe)
@@ -327,13 +328,12 @@ func TestARefusedWritersReRunRunsFromAnyDirectory(t *testing.T) {
 	t.Setenv(app.EnvBoard, "")
 	testutil.ConfigHome(t)
 	repo := t.TempDir()
-	if _, err := app.Init(repo); err != nil {
+	if _, err := initBoard(repo); err != nil {
 		t.Fatal(err)
 	}
 	store := filepath.Join(repo, app.DirName)
 	t.Setenv(app.EnvDir, store)
 	id := addTask(t, "target", "--lane", "ready")
-	shortBoardLockWait(t)
 	t.Chdir(repo)
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -346,7 +346,7 @@ func TestARefusedWritersReRunRunsFromAnyDirectory(t *testing.T) {
 		t.Setenv(app.EnvDir, store) // holdBoard reads it
 		held := holdBoard(t)
 		t.Setenv(app.EnvDir, c.env)
-		fe, _, _ := execCLI(t, "text", "note", id, "-")
+		fe, _, _ := execBehindLock(t, "text", "note", id, "-")
 		held.Release()
 		if fe == nil || fe.Kind != core.KindBoardBusy || len(fe.Candidates) != 1 {
 			t.Errorf("FURROW_DIR=%q: behind a held lock = %+v, want board-busy with the re-run", c.env, fe)
@@ -370,9 +370,8 @@ func TestARefusedWritersReRunRunsFromAnyDirectory(t *testing.T) {
 func TestBoardBusyEnvelope(t *testing.T) {
 	initStore(t)
 	id := addTask(t, "target")
-	shortBoardLockWait(t)
 	holdBoard(t)
-	fe, _, _ := execCLI(t, "", "note", id, "text")
+	fe, _, _ := execBehindLock(t, "", "note", id, "text")
 	if fe == nil {
 		t.Fatal("want board-busy")
 	}

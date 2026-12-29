@@ -171,7 +171,7 @@ type Store interface {
 	// when its bytes changed — the epics/ twin of a task Save, and like it gated
 	// on the board's layout version: an outdated board takes no write of any
 	// shard kind, or a stale board could still be mutated through its epics.
-	// It refuses what Save refuses of an id (CheckSaveEpics), and on a store
+	// It refuses what Save refuses of an id (Shards.CheckSave), and on a store
 	// that holds an epic shard not named for the id in it, it is a write of
 	// every epic, as a task Save is of every task: it refuses those ids across
 	// the store, and files each such shard under its id.

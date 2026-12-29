@@ -17,7 +17,7 @@ func initHealthyMachine(t *testing.T) (scope, store string) {
 	t.Helper()
 	root := t.TempDir()
 	scope = filepath.Join(root, "org")
-	if _, err := app.Init(filepath.Join(scope, "projects")); err != nil {
+	if _, err := initBoard(filepath.Join(scope, "projects")); err != nil {
 		t.Fatal(err)
 	}
 	store = filepath.Join(scope, "projects", app.DirName)
@@ -120,7 +120,7 @@ func TestDoctorCLIRepoLocalBoardIsHealthy(t *testing.T) {
 	t.Setenv(app.EnvBoard, "")
 	testutil.ConfigHome(t)
 	dir := t.TempDir()
-	if _, err := app.Init(dir); err != nil {
+	if _, err := initBoard(dir); err != nil {
 		t.Fatal(err)
 	}
 	t.Chdir(dir)
@@ -158,7 +158,7 @@ func TestConfigInitSaysWhatItWrote(t *testing.T) {
 	cfg := filepath.Join(home, "furrow", "config.toml")
 	org := filepath.Join(t.TempDir(), "org")
 	repo := filepath.Join(org, "app")
-	if _, err := app.Init(repo); err != nil {
+	if _, err := initBoard(repo); err != nil {
 		t.Fatal(err)
 	}
 	sib := filepath.Join(org, "sib")

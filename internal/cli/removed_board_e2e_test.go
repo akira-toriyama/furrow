@@ -42,7 +42,7 @@ func TestRemovedBoardLeavesTheCentralOne(t *testing.T) {
 	testutil.UserConfig(t, "")
 
 	here := clone("here")
-	if _, err := app.Init(here); err != nil {
+	if _, err := initBoard(here); err != nil {
 		t.Fatal(err)
 	}
 	gitAt(here, "add", "-A")
@@ -55,7 +55,7 @@ func TestRemovedBoardLeavesTheCentralOne(t *testing.T) {
 		mustRun(t, "sync")
 	}
 
-	if _, err := app.Init(filepath.Join(scope, "projects")); err != nil {
+	if _, err := initBoard(filepath.Join(scope, "projects")); err != nil {
 		t.Fatal(err)
 	}
 	central := filepath.Join(scope, "projects", app.DirName)

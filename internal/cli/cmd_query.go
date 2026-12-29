@@ -526,7 +526,7 @@ func newNextCmd() *cobra.Command {
 
 // terminalNextLanes refuses a --lanes that names a terminal lane. `next` hands
 // out nothing from one whatever [next].lanes says, so the read would be empty
-// about a lane that may hold tasks. An unknown lane is left to app.Next, whose
+// about a lane that may hold tasks. An unknown lane is left to ReadRun.Next, whose
 // refusal names it.
 func terminalNextLanes(a *app.App, lanes []string) error {
 	var closed, open []string
