@@ -830,7 +830,12 @@ func (a *App) bindQuery(raw string, idx *core.Index, r queryRead) (*queryCompile
 	}
 
 	c.preds = make([]func(*core.Task) bool, 0, len(q))
-	for _, term := range q {
+	for i, term := range q {
+		if spaced, ok := spacedOperator(q[i:]); ok {
+			if err := c.missingColonErr(spaced); err != nil {
+				return nil, err
+			}
+		}
 		p, err := c.compileTerm(term)
 		if err != nil {
 			return nil, err
@@ -968,6 +973,28 @@ func (c *queryCompiler) compileTerm(term query.Term) (func(*core.Task) bool, err
 	return nil, &core.Error{Code: core.CodeValidation, Kind: core.KindQueryParse, Msg: "unhandled query term"}
 }
 
+// spacedOperator is the one term that the head of q spells with spaces in it:
+// `value >= 3`, `value >=3`. ok is false unless the second term begins with an
+// operator. The value is left out where the third is a term of its own: a quoted
+// text, or a qualifier (`due > lane:ready`; the clock in `due > 2027-01-01T09:00Z`
+// makes one that names no field, and is the value).
+func spacedOperator(q query.Query) (term query.Term, ok bool) {
+	if len(q) < 2 || q[0].Kind != query.FreeText {
+		return query.Term{}, false
+	}
+	op := q[1].Raw
+	if !strings.ContainsRune("=<>", rune(op[0])) && !strings.HasPrefix(op, "!=") {
+		return query.Term{}, false
+	}
+	term = q[0]
+	term.Raw += " " + op
+	if strings.Trim(op, "!=<>") == "" && len(q) > 2 && !strings.ContainsAny(q[2].Raw, `'"`) &&
+		(q[2].Kind == query.FreeText || q[2].Kind == query.Qualifier && !slices.Contains(qualifierVocab, q[2].Field)) {
+		term.Raw += " " + q[2].Raw
+	}
+	return term, true
+}
+
 // missingColonErr refuses a bare word that spells a qualifier with `=`, `!=`, `<`
 // or `>` where its colon belongs: `lane=ready`, `value>=3`. As free text it
 // matched nothing at exit 0, which reads as "no task is ready". The message and
@@ -975,13 +1002,27 @@ func (c *queryCompiler) compileTerm(term query.Term) (func(*core.Task) bool, err
 // search for the text itself. nil for any other word: a quoted one, or one whose
 // first half names no qualifier (`foo=bar`). A key of the board's meta counts as
 // one, although no query reads it (`meta.pr:5` is refused too).
+//
+// The word may have spaces around its operator (spacedOperator), and stand in
+// parentheses, which -q does not have and the term to write leaves out.
 func (c *queryCompiler) missingColonErr(term query.Term) error {
-	word := strings.TrimLeft(term.Raw, "-")
+	typed := strings.TrimLeft(term.Raw, "-")
+	word, not, opened := strings.ReplaceAll(term.Raw, " ", ""), false, 0
+	for ; word != "" && (word[0] == '-' || word[0] == '('); word = word[1:] {
+		if word[0] == '-' {
+			not = !not
+		} else {
+			opened++
+		}
+	}
+	for range opened {
+		word = strings.TrimSuffix(word, ")")
+	}
 	at := strings.IndexAny(word, "=<>")
 	if at < 0 || strings.ContainsAny(word, `'"`) {
 		return nil
 	}
-	name, value, not := word[:at], word[at:], term.Not
+	name, value := word[:at], word[at:]
 	if n, ok := strings.CutSuffix(name, "!"); ok && value[0] == '=' {
 		name, not = n, !not
 	} else if v, ok := strings.CutPrefix(value, "<>"); ok {
@@ -1006,7 +1047,7 @@ func (c *queryCompiler) missingColonErr(term query.Term) error {
 	}
 	dash := map[bool]string{true: "-"}
 	says := func(fixed string) string {
-		return name + " takes a colon: write " + fixed + ", or quote the word (" + dash[term.Not] + `"` + word + `") to search for that text`
+		return name + " takes a colon: write " + fixed + ", or quote the word (" + dash[term.Not] + `"` + typed + `") to search for that text`
 	}
 	fixed := dash[not] + name + ":"
 	if strings.Trim(value, "<>=") == "" {
@@ -1031,6 +1072,10 @@ func (c *queryCompiler) compileQualifier(term query.Term, neg func(func(*core.Ta
 	// fell into the ordered-field gate and was answered with `query-type` and
 	// NO candidates, in a message asserting the field exists.
 	if !slices.Contains(qualifierVocab, f) {
+		// The colon may be the clock's: `due<2027-01-01T00:00Z`.
+		if err := c.missingColonErr(term); err != nil {
+			return nil, err
+		}
 		return nil, termErr(unknownQueryErr(core.KindQueryUnknownField, "unknown qualifier "+strconv.Quote(f), qualifierVocab), term, nil)
 	}
 	// Ordered fields — the ordinals and the date timestamps — take
