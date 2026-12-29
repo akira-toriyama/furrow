@@ -198,3 +198,23 @@ func TestLintWarnsOutOfRangeEstimate(t *testing.T) {
 		t.Errorf("lint should warn that value 9 is out of range; got %+v", probs)
 	}
 }
+
+// Lint reads every body in one call of the store. `brief` runs it at the
+// start of each session, and one read per body, each opening bodies/ again,
+// was most of the time brief took on a board of 2,000 tasks.
+func TestLintReadsTheBodiesTogether(t *testing.T) {
+	a := newApp()
+	linking := mustAdd(t, a, "one", AddOpts{Body: "see [[t-nope1]]"})
+	mustAdd(t, a, "two", AddOpts{Body: "plain"})
+	mustEpic(t, a, "crate", EpicAddOpts{Body: "prose"})
+	cs := &countingStore{Store: a.Store}
+	a.Store = cs
+
+	ps := mustLint(t, a)
+	if got := problemsWhere(ps, func(p core.Problem) bool { return p.Code == "dangling-link" }); len(got) != 1 || got[0].ID != linking.ID {
+		t.Errorf("dangling-link = %+v; want the one on %s, so the bodies were read", got, linking.ID)
+	}
+	if cs.loads != 3 || cs.batches != 1 {
+		t.Errorf("%d bodies read in %d calls of the store, want 3 in 1", cs.loads, cs.batches)
+	}
+}
