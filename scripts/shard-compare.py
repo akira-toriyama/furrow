@@ -36,9 +36,10 @@ backlog task nothing waits on, an epic with no member, ...). On a board that has
 no such record a step is skipped and the summary names it; on another board some
 steps are refused by the board's own rules, and a refusal is compared like any
 other answer. Then the shards are damaged by hand, the same way on both copies:
-a shard copied, renamed, without its id, with an id that names a path, without
-the keys of its lists, with an estimate outside the scale, with an unknown key,
-unreadable, not JSON, and a board without its meta.json.
+a shard copied, renamed, named .json, without its id, with an id that names a
+path, without the keys of its lists, with an estimate outside the scale, with an
+unknown key, unreadable, not JSON, a body named .md, and a board without its
+meta.json.
 
 The script was written for t-4872 (one implementation of the shards of both
 kinds: 177 commands, no byte moved) and moved here by t-z4b1.
@@ -570,6 +571,18 @@ def main():
         for a in (['lint', '--json'], ['set', t6, '--add-label', 'x', '--json']):
             cmd(a)
         both(lambda r: edit(f'{r}/tasks/{t2}.json', lambda s: s.replace('"id": "../escaped"', f'"id": "{t2}"')), 'the id put back')
+
+    log('=== damage by hand: files with an empty name, a shard of each kind that holds an id, and a body')
+    for kind, rid, show, write in (('tasks', t2, ['show', t2, '--json'], ['set', t6, '--add-label', 'refiles-the-empty-name', '--json']),
+                                   ('epics', ea, ['epic', 'show', ea, '--json'], ['epic', 'set', eb, '--add-label', 'refiles-the-empty-name', '--json'])):
+        if guarded(f'{kind}/{rid}.json', lambda p: os.rename(p, os.path.join(os.path.dirname(p), '.json')), f'mv {kind}/{rid}.json {kind}/.json'):
+            for a in (['lint', '--json'], ['lint'], show, write, ['lint', '--json']):
+                cmd(a)
+            both(lambda r: os.path.exists(f'{r}/{kind}/.json') and os.rename(f'{r}/{kind}/.json', f'{r}/{kind}/{rid}.json'), 'mv it back, where the write left it')
+    both(lambda r: open(f'{r}/bodies/.md', 'w').write('# stray\n\n<<<<<<< HEAD\n[[t-gone]]\n![](assets/gone.png)\n'), 'bodies/.md, with a conflict marker, a link to no task and an asset that is not there')
+    for a in (['lint', '--json'], ['lint'], ['set', t6, '--add-label', 'beside-the-body', '--json'], ['lint', '--json']):
+        cmd(a)
+    both(lambda r: rm_f(f'{r}/bodies/.md'), 'rm bodies/.md')
 
     log('=== damage by hand: archive/')
     if guarded(f'archive/tasks/{ar1}.json', lambda p: shutil.copy(p, os.path.join(os.path.dirname(p), 't-copy.json')), f'cp archive/tasks/{ar1}.json archive/tasks/t-copy.json'):
