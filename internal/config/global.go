@@ -125,6 +125,7 @@ func LoadGlobal(path string) (*Global, []string, error) {
 // LoadGlobalBytes is LoadGlobal over in-memory content — the validation half
 // of `config set --user`.
 func LoadGlobalBytes(data []byte, path string) (*Global, []string, error) {
+	data = withoutBOM(data)
 	var r rawGlobal
 	unknown, err := decodeStrict(data, &r, path)
 	if err != nil {
@@ -310,6 +311,7 @@ type UserBoardEntry struct {
 // strict, file-ordered, unclamped. A missing file is (nil, nil) — nothing to
 // edit is the caller's message to give.
 func UserBoardEntries(data []byte, path string) ([]UserBoardEntry, error) {
+	data = withoutBOM(data)
 	var r rawGlobal
 	if _, err := decodeWhole(data, &r, path); err != nil {
 		return nil, err

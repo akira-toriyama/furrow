@@ -128,6 +128,7 @@ type rawMetaKey struct {
 // error (the user wrote broken TOML — that is worth stopping for). An UNKNOWN
 // key is not: it is ignored with a warning naming the file, line, and key.
 func LoadBytes(data []byte, path string) (*Config, []string, error) {
+	data = withoutBOM(data)
 	var r raw
 	unknown, mistyped, err := decodeSalvaging(data, &r, path)
 	if err != nil {
@@ -144,6 +145,12 @@ func LoadBytes(data []byte, path string) (*Config, []string, error) {
 	}
 	return c, append(unknown, warn...), nil
 }
+
+// withoutBOM is data without the UTF-8 byte-order mark some editors put at the
+// start of a file. TOML has no place for one, so go-toml stopped at it, in a
+// character no editor shows. Every reader of a file here starts with this, and
+// the editor behind `config set` keeps the mark (cutBOM).
+func withoutBOM(data []byte) []byte { return bytes.TrimPrefix(data, []byte(bom)) }
 
 // decodeSalvaging is decodeStrict with the clamp-don't-reject policy applied to
 // WRONG-TYPED values too: one `step = "10"` used to make every board command —

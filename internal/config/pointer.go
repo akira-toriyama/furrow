@@ -44,7 +44,7 @@ func LoadPointer(path string) (*Pointer, []string, error) {
 		return nil, nil, err
 	}
 	var r rawPointer
-	warn, err := decodeWhole(data, &r, path)
+	warn, err := decodeWhole(withoutBOM(data), &r, path)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w — %s", err, pointerHolds)
 	}
