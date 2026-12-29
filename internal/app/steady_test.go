@@ -245,24 +245,21 @@ func TestAReadWaitsForAPullAndSeesOneThatWentBy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const pull = 150 * time.Millisecond
-	began := time.Now()
-	ended := make(chan struct{})
-	go func(over, unlock func()) {
-		time.Sleep(pull)
-		over()
-		unlock()
-		close(ended)
-	}(over, unlock)
-
+	const pull = 20 * time.Second
 	reader := openBoard(t, dir)
-	if err := reader.BeginRead(ctx); err != nil {
+	waited := inFakeTime(t, func() {
+		time.AfterFunc(pull, func() {
+			over()
+			unlock()
+		})
+		err = reader.BeginRead(ctx)
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if waited := time.Since(began); waited < pull {
+	if waited < pull {
 		t.Errorf("BeginRead came back after %s; want it to wait out the %s of the pull", waited, pull)
 	}
-	<-ended
 	if !reader.ReadSteady() {
 		t.Error("the pull was over before the read began: want it steady")
 	}
@@ -290,12 +287,11 @@ func TestAReadWaitsForAPullAndSeesOneThatWentBy(t *testing.T) {
 		t.Fatal(err)
 	}
 	reader = openBoard(t, dir)
-	began = time.Now()
-	if err := reader.BeginRead(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if waited := time.Since(began); waited > time.Second {
+	if waited = inFakeTime(t, func() { err = reader.BeginRead(ctx) }); waited != 0 {
 		t.Errorf("BeginRead waited %s for a pull that nobody runs", waited)
+	}
+	if err != nil {
+		t.Fatal(err)
 	}
 	if !reader.ReadSteady() {
 		t.Error("nothing moved: want the read steady")

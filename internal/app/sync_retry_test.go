@@ -17,13 +17,6 @@ import (
 	"github.com/akira-toriyama/furrow/v12/internal/gittest"
 )
 
-var testRebaseWait = retryPolicy{
-	base:   100 * time.Millisecond,
-	factor: 2,
-	cap:    1600 * time.Millisecond,
-	max:    6,
-}
-
 // scriptedErr yields one error per call, repeating the final element once the
 // script is exhausted — so "always fails" is a one-element script and
 // "fails twice then succeeds" is {race, race, nil}.
@@ -44,7 +37,7 @@ func TestRetryTransient(t *testing.T) {
 	}
 	conflict := &core.Error{Code: core.CodeInternal, Kind: core.KindSyncConflict, Msg: "conflict"}
 
-	// the exact bounded-exponential sequence for testRebaseWait — retryTransient
+	// the exact bounded-exponential sequence for defaultConcurrentWait — retryTransient
 	// must advance its OWN backoff via pol.next each iteration, not sit at base.
 	fullBackoff := []time.Duration{100, 200, 400, 800, 1600, 1600}
 	for i := range fullBackoff {
@@ -76,7 +69,7 @@ func TestRetryTransient(t *testing.T) {
 			// naming the lock to remove, so an agent stops instead of looping.
 			name:       "a race that never clears fails terminally, naming the stale lock",
 			script:     []error{race()},
-			wantSleeps: testRebaseWait.max, wantSleepSeq: fullBackoff,
+			wantSleeps: defaultConcurrentWait.max, wantSleepSeq: fullBackoff,
 			wantErrKind: core.KindSyncLockStale, wantMsgHas: "stale lock",
 		},
 		{
@@ -97,7 +90,7 @@ func TestRetryTransient(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var sleeps []time.Duration
 			sleep := func(d time.Duration) error { sleeps = append(sleeps, d); return nil }
-			err := retryTransient(scriptedErr(tc.script), sleep, testRebaseWait, "/board")
+			err := retryTransient(scriptedErr(tc.script), sleep, defaultConcurrentWait, "/board")
 
 			if len(sleeps) != tc.wantSleeps {
 				t.Errorf("sleeps = %d %v, want %d", len(sleeps), sleeps, tc.wantSleeps)
@@ -140,10 +133,10 @@ func TestRetryTransient(t *testing.T) {
 // retryPolicy.next doubles the backoff by factor and clamps it at cap.
 func TestRetryPolicyNext(t *testing.T) {
 	got := []time.Duration{}
-	backoff := testRebaseWait.base
-	for i := 0; i < testRebaseWait.max; i++ {
+	backoff := defaultConcurrentWait.base
+	for i := 0; i < defaultConcurrentWait.max; i++ {
 		got = append(got, backoff)
-		backoff = testRebaseWait.next(backoff)
+		backoff = defaultConcurrentWait.next(backoff)
 	}
 	want := []time.Duration{100, 200, 400, 800, 1600, 1600}
 	for i := range want {
@@ -167,45 +160,60 @@ func scriptedCheck(script [][2]any) func() (string, bool) {
 	}
 }
 
+// waitForRebase is waitForRebaseToClear as a sync calls it, with its real sleeps
+// and policy, in fake time. The sync is interrupted after interrupt, if that is
+// not 0.
+func waitForRebase(t *testing.T, check func() (string, bool), interrupt time.Duration) (op string, cleared bool, waited time.Duration) {
+	t.Helper()
+	a := &App{}
+	waited = inFakeTime(t, func() {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		if interrupt != 0 {
+			time.AfterFunc(interrupt, cancel)
+		}
+		op, cleared = waitForRebaseToClear(check, func(d time.Duration) error { return a.ctxSleep(ctx, d) }, defaultConcurrentWait)
+	})
+	return op, cleared, waited
+}
+
 func TestWaitForRebaseToClear(t *testing.T) {
 	tests := []struct {
 		name        string
 		script      [][2]any
 		wantOp      string
 		wantCleared bool
-		wantSleeps  int
+		wantWait    time.Duration
 	}{
 		{
 			name:   "clear on first check needs no sleep",
 			script: [][2]any{{"", false}},
-			wantOp: "", wantCleared: true, wantSleeps: 0,
+			wantOp: "", wantCleared: true, wantWait: 0,
 		},
 		{
 			name:   "transient rebase clears after two polls",
 			script: [][2]any{{"rebase", true}, {"rebase", true}, {"", false}},
-			wantOp: "", wantCleared: true, wantSleeps: 2,
+			wantOp: "", wantCleared: true, wantWait: 300 * time.Millisecond,
 		},
 		{
 			name:   "rebase that never clears exhausts the budget",
 			script: [][2]any{{"rebase", true}},
-			wantOp: "rebase", wantCleared: false, wantSleeps: 6,
+			wantOp: "rebase", wantCleared: false, wantWait: 4700 * time.Millisecond,
 		},
 		{
 			name:   "a merge is not retried",
 			script: [][2]any{{"merge", true}},
-			wantOp: "merge", wantCleared: false, wantSleeps: 0,
+			wantOp: "merge", wantCleared: false, wantWait: 0,
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			var sleeps []time.Duration
-			sleep := func(d time.Duration) error { sleeps = append(sleeps, d); return nil }
-			op, cleared := waitForRebaseToClear(scriptedCheck(tc.script), sleep, testRebaseWait)
+			op, cleared, waited := waitForRebase(t, scriptedCheck(tc.script), 0)
 			if op != tc.wantOp || cleared != tc.wantCleared {
 				t.Errorf("got (op=%q cleared=%v), want (op=%q cleared=%v)", op, cleared, tc.wantOp, tc.wantCleared)
 			}
-			if len(sleeps) != tc.wantSleeps {
-				t.Errorf("sleeps = %d %v, want %d", len(sleeps), sleeps, tc.wantSleeps)
+			if waited != tc.wantWait {
+				t.Errorf("waited %v, want %v", waited, tc.wantWait)
 			}
 		})
 	}
@@ -213,9 +221,9 @@ func TestWaitForRebaseToClear(t *testing.T) {
 
 // The backoff is exponential from base, doubling, clamped at cap, for max sleeps.
 func TestWaitForRebaseBackoffSequence(t *testing.T) {
-	neverClears := func() (string, bool) { return "rebase", true }
-	var sleeps []time.Duration
-	waitForRebaseToClear(neverClears, func(d time.Duration) error { sleeps = append(sleeps, d); return nil }, testRebaseWait)
+	var polls []time.Time
+	neverClears := func() (string, bool) { polls = append(polls, time.Now()); return "rebase", true }
+	waitForRebase(t, neverClears, 0)
 
 	want := []time.Duration{
 		100 * time.Millisecond,
@@ -225,13 +233,12 @@ func TestWaitForRebaseBackoffSequence(t *testing.T) {
 		1600 * time.Millisecond,
 		1600 * time.Millisecond, // clamped at cap
 	}
-	if len(sleeps) != len(want) {
-		t.Fatalf("sleeps = %v, want %v", sleeps, want)
+	var sleeps []time.Duration
+	for i := 1; i < len(polls); i++ {
+		sleeps = append(sleeps, polls[i].Sub(polls[i-1]))
 	}
-	for i := range want {
-		if sleeps[i] != want[i] {
-			t.Errorf("sleep[%d] = %v, want %v", i, sleeps[i], want[i])
-		}
+	if !slices.Equal(sleeps, want) {
+		t.Errorf("sleeps = %v, want %v", sleeps, want)
 	}
 }
 
@@ -248,7 +255,7 @@ func TestRetryTransientBailsWhenSleepCancelled(t *testing.T) {
 		}
 		return nil
 	}
-	err := retryTransient(race, sleep, testRebaseWait, "/board")
+	err := retryTransient(race, sleep, defaultConcurrentWait, "/board")
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled (bail on the cancelled backoff)", err)
 	}
@@ -260,18 +267,18 @@ func TestRetryTransientBailsWhenSleepCancelled(t *testing.T) {
 // waitForRebaseToClear likewise stops waiting out a foreign rebase the moment the
 // backoff is cancelled, reporting the rebase still in progress (not cleared).
 func TestWaitForRebaseBailsWhenSleepCancelled(t *testing.T) {
-	neverClears := func() (string, bool) { return "rebase", true }
-	var sleeps int
-	sleep := func(time.Duration) error { sleeps++; return context.Canceled } // cancelled on the first backoff
-	op, cleared := waitForRebaseToClear(neverClears, sleep, testRebaseWait)
+	const interrupt = 50 * time.Millisecond // in the first backoff
+	polls := 0
+	neverClears := func() (string, bool) { polls++; return "rebase", true }
+	op, cleared, waited := waitForRebase(t, neverClears, interrupt)
 	if cleared {
 		t.Error("cleared = true; a cancelled wait must not report the rebase cleared")
 	}
 	if op != "rebase" {
 		t.Errorf("op = %q, want rebase", op)
 	}
-	if sleeps != 1 {
-		t.Errorf("sleeps = %d, want 1 (must bail on the cancelled backoff, not exhaust the budget)", sleeps)
+	if polls != 1 || waited != interrupt {
+		t.Errorf("came back after %v and %d polls, want %v and 1 (must bail on the cancelled backoff, not exhaust the budget)", waited, polls, interrupt)
 	}
 }
 
@@ -336,7 +343,7 @@ func TestPushWithRetry(t *testing.T) {
 	unresolved := fmt.Errorf("%w: %w", gitrepo.ErrPushUnresolved, &core.Error{Code: core.CodeInternal, Kind: core.KindGitFailed, Msg: "git push: nothing is pushed", Details: map[string]any{"stderr": "git's words"}})
 	other := errors.New("disk on fire")
 	repeat := func(err error) []error { return slices.Repeat([]error{err}, 4) }
-	pol := testRebaseWait
+	pol := defaultConcurrentWait
 	pol.max = maxUnexplained
 
 	tests := []struct {

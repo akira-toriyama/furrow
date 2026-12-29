@@ -9,58 +9,82 @@ import (
 	"os/exec"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
+// boardWait is as long as furrow waits for the board lock (app.BoardLockWait). The
+// tests that wait run in a synctest bubble: its clock jumps ahead once every
+// goroutine in it waits, so they take no time and can check a wait to the
+// nanosecond.
+const boardWait = 30 * time.Second
+
 func TestAcquireExcludesASecondHolderUntilRelease(t *testing.T) {
-	dir := t.TempDir()
-	first, err := Acquire(context.Background(), dir, 0)
-	if err != nil {
-		t.Fatalf("first Acquire: %v", err)
-	}
-	if _, err := Acquire(context.Background(), dir, 30*time.Millisecond); !errors.Is(err, ErrTimeout) {
-		t.Fatalf("second Acquire while held = %v, want ErrTimeout", err)
-	}
-	first.Release()
-	first.Release() // twice is safe
-	second, err := Acquire(context.Background(), dir, 0)
-	if err != nil {
-		t.Fatalf("Acquire after Release: %v", err)
-	}
-	second.Release()
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		first, err := Acquire(context.Background(), dir, 0)
+		if err != nil {
+			t.Fatalf("first Acquire: %v", err)
+		}
+		start := time.Now()
+		if _, err := Acquire(context.Background(), dir, boardWait); !errors.Is(err, ErrTimeout) {
+			t.Fatalf("second Acquire while held = %v, want ErrTimeout", err)
+		}
+		if waited := time.Since(start); waited != boardWait {
+			t.Errorf("gave up after %v, want %v", waited, boardWait)
+		}
+		first.Release()
+		first.Release() // twice is safe
+		second, err := Acquire(context.Background(), dir, 0)
+		if err != nil {
+			t.Fatalf("Acquire after Release: %v", err)
+		}
+		second.Release()
+	})
 }
 
-// A waiter gets the lock as soon as the holder lets go, well inside its wait.
+// A waiter gets the lock at its next poll after the holder lets go.
 func TestAcquireWaitsOutAHolder(t *testing.T) {
-	dir := t.TempDir()
-	held, err := Acquire(context.Background(), dir, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	time.AfterFunc(50*time.Millisecond, held.Release)
-	start := time.Now()
-	l, err := Acquire(context.Background(), dir, 10*time.Second)
-	if err != nil {
-		t.Fatalf("Acquire behind a holder that releases: %v", err)
-	}
-	defer l.Release()
-	if waited := time.Since(start); waited > 5*time.Second {
-		t.Errorf("waited %v for a lock released after 50ms", waited)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		held, err := Acquire(context.Background(), dir, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		const hold = boardWait - time.Second
+		time.AfterFunc(hold, held.Release)
+		start := time.Now()
+		l, err := Acquire(context.Background(), dir, boardWait)
+		if err != nil {
+			t.Fatalf("Acquire behind a holder that releases: %v", err)
+		}
+		defer l.Release()
+		if waited := time.Since(start); waited < hold || waited > hold+pollMax {
+			t.Errorf("waited %v for a lock released after %v, want at most %v more", waited, hold, pollMax)
+		}
+	})
 }
 
 func TestAcquireStopsOnCancel(t *testing.T) {
-	dir := t.TempDir()
-	held, err := Acquire(context.Background(), dir, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer held.Release()
-	ctx, cancel := context.WithCancel(context.Background())
-	time.AfterFunc(20*time.Millisecond, cancel)
-	if _, err := Acquire(ctx, dir, time.Minute); !errors.Is(err, context.Canceled) {
-		t.Fatalf("Acquire under a cancelled context = %v, want context.Canceled", err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		held, err := Acquire(context.Background(), dir, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer held.Release()
+		ctx, cancel := context.WithCancel(context.Background())
+		// Between two polls, 10ms apart by then: the cancel ends the wait itself.
+		const until = 10*time.Second + pollMax/3
+		time.AfterFunc(until, cancel)
+		start := time.Now()
+		if _, err := Acquire(ctx, dir, boardWait); !errors.Is(err, context.Canceled) {
+			t.Fatalf("Acquire under a cancelled context = %v, want context.Canceled", err)
+		}
+		if waited := time.Since(start); waited != until {
+			t.Errorf("came back after %v from a wait cancelled after %v", waited, until)
+		}
+	})
 }
 
 func TestAcquireLeavesNothingInTheDirectory(t *testing.T) {
