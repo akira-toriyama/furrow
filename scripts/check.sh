@@ -10,6 +10,8 @@
 # go-bite (does each new test fail against the pre-PR source?), the PR-title
 # half of commit-lint and repo-policy have no local pass, and a linter that is
 # not installed is skipped with a note, not failed — read the "skipped" lines.
+# So is a govulncheck that cannot reach its database, as in a sandboxed session:
+# its line and the last line both say NOT RUN.
 # Use GOTOOLCHAIN=local on a Go 1.27+ host.
 #
 # Usage: sh scripts/check.sh [--skip-tests]
@@ -31,6 +33,9 @@ for arg in "$@"; do
   esac
 done
 export GOTOOLCHAIN=local
+# What the last line says this run did not cover; a step that could not run adds
+# its name.
+ci_only="CI-only gates not covered here: go-bite, the PR-title half of commit-lint, repo-policy"
 
 echo "→ marshaller single-path guard"
 sh scripts/check-marshal-singlepath.sh
@@ -175,11 +180,30 @@ BIN="$(pwd)/bin/furrow"
 # the source, and the compiled binary — the latter is what catches a stdlib
 # vuln reachable in the shipped artifact (GO-2025-3595 shipped past a
 # source-only scan, t-e8hm).
+#
+# vuln_scan <what> <govulncheck argument…>: a scan whose request for the database
+# got no answer (offline, or the proxy or the TLS check of a sandbox) did not
+# run, and the steps after it still do. Everything else fails as govulncheck
+# does: a vulnerability (exit 3), a package that does not load, an HTTP status
+# that is not 200. Only the request's own error starts with the method and the
+# URL.
+vuln_scan() {
+  what="$1"
+  shift
+  echo "→ govulncheck ($what)"
+  rc=0
+  out="$(govulncheck "$@" 2>&1)" || rc=$?
+  printf '%s\n' "$out"
+  if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q 'fetching vulnerabilities: Get "http'; then
+    echo "→ govulncheck ($what: NOT RUN — no answer from its database, the error is above; CI runs it)"
+    ci_only="$ci_only, govulncheck ($what: NOT RUN, no answer from its database)"
+    return 0
+  fi
+  return "$rc"
+}
 if command -v govulncheck >/dev/null 2>&1; then
-  echo "→ govulncheck (source)"
-  govulncheck ./...
-  echo "→ govulncheck (shipped binary)"
-  govulncheck -mode binary "$BIN"
+  vuln_scan source ./...
+  vuln_scan "shipped binary" -mode binary "$BIN"
 else
   echo "→ govulncheck (skipped — not installed; CI runs it)"
 fi
@@ -230,7 +254,6 @@ fi
 # they read has changed: on the branch since origin/main, or in the tree and not
 # committed yet. A new file counts before it is added, or it would fail first in
 # CI. CI pins its own version of each, so a verdict can differ.
-ci_only="CI-only gates not covered here: go-bite, the PR-title half of commit-lint, repo-policy"
 prose_changed() {
   base="$(git merge-base origin/main HEAD 2>/dev/null)" || return 0
   [ -n "$(git diff --name-only "$base" -- "$@")$(git ls-files --others --exclude-standard -- "$@")" ]

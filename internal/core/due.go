@@ -157,10 +157,11 @@ func DueProblems(idx *Index, now time.Time, loc *time.Location, skipLanes, termi
 // its date — the remedy is per task (re-date one side, or drop the edge).
 // skipLanes is the set DueProblems takes, applied to BOTH ends of the edge: a
 // date in the done lane or a parked lane is not a live promise, and a parked dep
-// is already ready-blocked's finding. A dep with no date is silent here —
-// nothing says when it lands, so nothing contradicts. The seed of the board at
-// akira-toriyama/furrow-usage-example carried one such edge (t-fejrz → t-ehf4f)
-// until a rebuild found it by hand; this is the check that would have said so.
+// is already the finding of ready-blocked or dep-parked. A dep with no date is
+// silent here — nothing says when it lands, so nothing contradicts. The seed of
+// the board at akira-toriyama/furrow-usage-example carried one such edge
+// (t-fejrz → t-ehf4f) until a rebuild found it by hand; this is the check that
+// would have said so.
 func DueInversionProblems(idx *Index, loc *time.Location, skipLanes map[string]bool) []Problem {
 	byID := idx.TasksByID()
 	var out []Problem

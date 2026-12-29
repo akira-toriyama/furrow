@@ -231,6 +231,10 @@ func (a *App) lintIndex(idx *core.Index, epics []core.Epic) []core.Problem {
 	// the rule follows a [next].lanes override automatically.
 	ps = append(ps, core.ReadyBlockedProblems(idx, a.nextLaneSet(), a.Cfg.Terminal, doneIDs)...)
 
+	// dep-parked (warn): a task outside those lanes, and not parked itself, that
+	// waits on a parked dep.
+	ps = append(ps, core.ParkedDepProblems(idx, a.nextLaneSet(), a.Cfg.Terminal, a.Cfg.EpicDroppedTaskLanes, doneIDs)...)
+
 	// Dates that have arrived (due-overdue, due-today and start-passed, all
 	// warns). Board-wide on purpose: no epic scope and no `next` lane filter,
 	// because the work that carries a date is usually parked outside the focus —

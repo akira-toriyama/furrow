@@ -9,6 +9,10 @@ cd "$(dirname "$0")/.."
 
 fail=0
 note() { printf 'check-release-invariants: %s\n' "$1" >&2; fail=1; }
+# A line that is commented out does nothing, so it must not satisfy a check. In
+# YAML, sh and nix alike a # at the start of a word opens a comment. Nix's other
+# form, /* … */, is not seen.
+uncommented() { sed -E 's/(^|[[:space:]])#.*//' "$1"; }
 
 # (1) ldflags -X symbol path. The build stamps
 # <module>/internal/version.{Version,Commit,Date} from THREE places
@@ -28,7 +32,7 @@ verpkg="$module/internal/version"
 # ${PKG}.<Var>=. flake.nix stamps Version+Commit only (nix has no commit-date
 # input; Resolve backfills Date).
 stamps() {
-	grep -qF -- "$2.$3=" "$1" || note "$1 does not stamp $3 via -X $2.$3= (path mistyped, package moved, or line dropped?)"
+	uncommented "$1" | grep -qF -- "$2.$3=" || note "$1 does not stamp $3 via -X $2.$3= (path mistyped, package moved, or line dropped or commented out?)"
 }
 grep -qxF "PKG=$verpkg" build.sh || note "build.sh does not set PKG=$verpkg, the ldflags target path (package moved or path extended?)"
 for v in Version Commit Date; do
@@ -69,7 +73,7 @@ fi
 # leaving the tag without assets); a --release-notes naming any other file
 # ships a body glyph never wrote.
 grep -Eq '^[[:space:]]*uses: akira-toriyama/glyph/\.github/actions/release-notes@v[0-9]' .github/workflows/release.yml || note "release.yml no longer renders its body with glyph's release-notes action (the action is what turns glyph's exits 1 and 3 into a placeholder body instead of a failed tagged job)"
-grep -qF -- '--release-notes ${{ steps.notes.outputs.file }}' .github/workflows/release.yml || note "release.yml's GoReleaser no longer reads the release-notes action's file (--release-notes \${{ steps.notes.outputs.file }})"
+uncommented .github/workflows/release.yml | grep -qF -- '--release-notes ${{ steps.notes.outputs.file }}' || note "release.yml's GoReleaser no longer reads the release-notes action's file (--release-notes \${{ steps.notes.outputs.file }})"
 
 if [ "$fail" -ne 0 ]; then
 	printf '  release-config invariants drifted — a regression here ships silently (green CI, broken tag).\n' >&2
