@@ -6,11 +6,10 @@ import (
 	"sync/atomic"
 )
 
-// maxReaders caps the goroutines that read one directory's files. A read of a
-// file is system calls, not CPU, and past this many the load of a board of
-// 2,300 tasks got no faster (measured on 12 cores, 2026-12-29). Each reader has
-// one file open at a time, so a load holds at most this many descriptors and
-// the two of its directories, whatever the size of the board.
+// maxReaders caps the goroutines that read one directory's files, and with
+// them the descriptors a load holds at once: a reader has one file open at a
+// time, whatever the size of the board. The number is not tuned: no other was
+// measured against it.
 const maxReaders = 8
 
 // eachOf runs f(i) for every i in [0, n) and returns when every call has: on
