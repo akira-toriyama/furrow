@@ -60,7 +60,7 @@ func commandOn(a *App) (*App, *loadSpy) {
 // A write reports the task as it stood before it, and the CLI used to read
 // that first: `set --due` loaded the board for the `before` and again for the
 // write, `note` loaded it to tell a task from an epic and again to write. On
-// a board of 2,300 tasks a load is most of what either command costs. The
+// a board of 2,300 tasks the two were most of what either command cost. The
 // `before` is now the task as the write's own load found it (Before), and a
 // note starts from the load that routed its ref (Route).
 func TestAReportedWriteLoadsTheBoardOnce(t *testing.T) {

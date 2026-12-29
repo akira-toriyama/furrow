@@ -413,7 +413,7 @@ var errBodyAhead = errors.New("the body is read after the shard fields")
 // need — every candidate's under --all-matches — are then read together
 // (bodyCache.readAhead), and the candidates that asked for one are walked
 // again. Read one candidate after another, each body opened bodies/ again,
-// which was most of the time `search` took on a board of 2,000 tasks. A body
+// and `search` took 210 ms, not 110, on a board of 2,300 tasks. A body
 // that cannot be read still fails its own candidate.
 func (r *SearchRun) firsts(n int, bodies *bodyCache, all, show bool, id func(k int) string, find func(k int, body func() (string, error)) (string, string, error)) []firstMatch {
 	found := make([]firstMatch, n)

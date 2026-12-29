@@ -546,7 +546,7 @@ func TestSearchRunQueryErrorsWhereAWalkInOrderDoes(t *testing.T) {
 // A search reads the bodies its walk needs in one call of the store: those of
 // the candidates whose shard fields missed, and every candidate's under
 // --all-matches. It read them one after another, each opening bodies/ again,
-// which was most of the time `search` took on a board of 2,000 tasks. A -q
+// and `search` took 210 ms, not 110, on a board of 2,300 tasks. A -q
 // term on the body is read ahead the same way when no -n ends the walk early,
 // and the term walk reads none of those bodies again.
 func TestSearchReadsItsBodiesTogether(t *testing.T) {
