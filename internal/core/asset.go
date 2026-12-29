@@ -46,11 +46,18 @@ func AssetRef(name string) string { return "assets/" + name }
 // imageExts are the lowercased extensions furrow embeds inline as an image.
 var imageExts = []string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".avif"}
 
+// linkText escapes what would end or nest a markdown link's text. The backslash
+// is escaped with the brackets, or one ahead of a `]` would escape furrow's.
+var linkText = strings.NewReplacer(`\`, `\\`, `[`, `\[`, `]`, `\]`)
+
 // AttachLine renders the markdown line that references an attached asset from a
 // task body. Images are embedded (![alt](ref)); everything else — video, a PDF,
 // any document — is a plain link ([alt](ref)), because GitHub and most
-// renderers do not inline video or documents from a relative path.
+// renderers do not inline video or documents from a relative path. alt is the
+// name of the file, and is shown as it is: a bracket in it is escaped, or
+// `b].txt` ended the link's text early and the line was no link.
 func AttachLine(alt, ref string) string {
+	alt = linkText.Replace(alt)
 	lower := strings.ToLower(ref)
 	for _, ext := range imageExts {
 		if strings.HasSuffix(lower, ext) {
