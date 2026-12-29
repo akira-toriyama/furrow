@@ -357,6 +357,14 @@ func (s *Store) NextEpicID() (string, error) {
 
 func (s *Store) LoadBody(id string) (string, error) { return s.bodies[id], nil }
 
+func (s *Store) LoadBodies(ids []string) ([]string, error) {
+	out := make([]string, len(ids))
+	for i, id := range ids {
+		out[i] = s.bodies[id]
+	}
+	return out, nil
+}
+
 func (s *Store) SaveBody(id, content string) error {
 	if err := s.gateWrite(); err != nil {
 		return err

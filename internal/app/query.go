@@ -218,12 +218,23 @@ type queryCompiler struct {
 	targets     map[string]bool
 	otherIdx    *core.Index
 	otherLoaded bool
+
+	// preds are the query's terms, in the order typed (match). asking is set
+	// while readAhead asks which bodies the terms want (asked), when body
+	// reads none.
+	preds  []func(*core.Task) bool
+	asking bool
+	asked  bool
 }
 
 // body returns t's body, loading it once per id. A store failure is parked in
 // bodyErr — a per-term predicate cannot return an error — and surfaced by the
 // compiled taskPred right after the failing term evaluates, failing the read.
 func (c *queryCompiler) body(t *core.Task) string {
+	if c.asking {
+		c.asked = true
+		return ""
+	}
 	if b, ok := c.bodies[t.ID]; ok {
 		return b
 	}
@@ -239,6 +250,64 @@ func (c *queryCompiler) body(t *core.Task) string {
 	}
 	c.bodies[t.ID] = b
 	return b
+}
+
+// match is the compiled query on one task: its terms in the order typed, up
+// to the first that fails.
+func (c *queryCompiler) match(t *core.Task) (bool, error) {
+	for _, p := range c.preds {
+		ok := p(t)
+		if c.bodyErr != nil {
+			return false, c.bodyErr
+		}
+		if !ok {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// readAhead reads, in one call of the store (load: its LoadBodies), the bodies
+// match will ask for on tasks, for a read that evaluates the query on every
+// one of them in this order. One body after another was most of the time a -q
+// word took on a board of 2,000 tasks.
+//
+// Which bodies those are it asks the terms themselves, by running them with
+// asking set. Up to its first term that asks for the body, a task's evaluation
+// reads nothing and so goes the same way both times, which makes the bodies
+// read here exactly the ones match would have read: a query with no term on
+// the body still reads none, a word found in a title does not read that
+// task's, and no body is read twice. The error is the one the walk would have
+// stopped at, the first in tasks' order (LoadBodies).
+func (c *queryCompiler) readAhead(tasks []*core.Task, load func(ids []string) ([]string, error)) error {
+	var want []string
+	c.asking = true
+	for _, t := range tasks {
+		c.asked = false
+		for _, p := range c.preds {
+			if ok := p(t); c.asked || !ok {
+				break
+			}
+		}
+		if _, have := c.bodies[t.ID]; c.asked && !have {
+			want = append(want, t.ID)
+		}
+	}
+	c.asking = false
+	if len(want) == 0 {
+		return nil
+	}
+	bodies, err := load(want)
+	if err != nil {
+		return err
+	}
+	if c.bodies == nil {
+		c.bodies = make(map[string]string, len(want))
+	}
+	for k, id := range want {
+		c.bodies[id] = bodies[k]
+	}
+	return nil
 }
 
 // epicList loads the board's epics once per query — only a term that resolves
@@ -726,6 +795,17 @@ func stampTerm(err error, term query.Term, extra map[string]any) error {
 // returned only with a non-nil error; an empty query compiles to a
 // match-everything predicate.
 func (a *App) compileQuery(raw string, idx *core.Index, r queryRead) (taskPred, error) {
+	c, err := a.bindQuery(raw, idx, r)
+	if err != nil {
+		return nil, err
+	}
+	return c.match, nil
+}
+
+// bindQuery is compileQuery for a caller that also reads the query's bodies
+// ahead of the walk (queryCompiler.readAhead): the predicate is the compiler's
+// match.
+func (a *App) bindQuery(raw string, idx *core.Index, r queryRead) (*queryCompiler, error) {
 	q, err := query.Parse(raw)
 	if err != nil {
 		return nil, queryParseErr(err, 0)
@@ -760,27 +840,15 @@ func (a *App) compileQuery(raw string, idx *core.Index, r queryRead) (taskPred, 
 		}
 	}
 
-	preds := make([]func(*core.Task) bool, 0, len(q))
+	c.preds = make([]func(*core.Task) bool, 0, len(q))
 	for _, term := range q {
 		p, err := c.compileTerm(term)
 		if err != nil {
 			return nil, err
 		}
-		preds = append(preds, p)
+		c.preds = append(c.preds, p)
 	}
-	pred := func(t *core.Task) (bool, error) {
-		for _, p := range preds {
-			ok := p(t)
-			if c.bodyErr != nil {
-				return false, c.bodyErr
-			}
-			if !ok {
-				return false, nil
-			}
-		}
-		return true, nil
-	}
-	return pred, nil
+	return c, nil
 }
 
 // compileTerm builds one term's matcher, with Not already folded in.

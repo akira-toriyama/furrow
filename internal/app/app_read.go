@@ -626,19 +626,25 @@ func (a *App) matchIn(idx *core.Index, o QueryOpts) ([]core.Task, error) {
 	// parse/validation fault fails the whole read with exit 2 before any output.
 	// An archived read filters the archive index, so body-matching terms must
 	// resolve bodies in the archive store too — the loader rides along.
-	var loadBody func(string) (string, error)
+	loadBody, loadBodies := a.Store.LoadBody, a.Store.LoadBodies
 	if o.Archived && o.Query != "" {
 		arc, err := a.archiveStore()
 		if err != nil {
 			return nil, err
 		}
-		loadBody = arc.LoadBody
+		loadBody, loadBodies = arc.LoadBody, arc.LoadBodies
 	}
-	qpred, err := a.queryPred(o.Query, idx, queryRead{staleDays: a.Cfg.RevisitStaleDays, loadBody: loadBody, archived: o.Archived})
-	if err != nil {
-		return nil, err
+	var qc *queryCompiler
+	if o.Query != "" {
+		var err error
+		if qc, err = a.bindQuery(o.Query, idx, queryRead{staleDays: a.Cfg.RevisitStaleDays, loadBody: loadBody, archived: o.Archived}); err != nil {
+			return nil, err
+		}
 	}
-	var out []core.Task
+	// The rows the query is asked about. Nothing below stops the walk early
+	// (the limit applies after the sort), so the bodies the query will read
+	// are read ahead, together.
+	var cands []*core.Task
 	for i := range idx.Tasks {
 		t := &idx.Tasks[i]
 		if !o.match(t) {
@@ -647,8 +653,17 @@ func (a *App) matchIn(idx *core.Index, o QueryOpts) ([]core.Task, error) {
 		if o.Blocked && len(blockedDeps(t, doneIDs)) == 0 {
 			continue
 		}
-		if qpred != nil {
-			ok, err := qpred(t)
+		cands = append(cands, t)
+	}
+	if qc != nil {
+		if err := qc.readAhead(cands, loadBodies); err != nil {
+			return nil, err
+		}
+	}
+	var out []core.Task
+	for _, t := range cands {
+		if qc != nil {
+			ok, err := qc.match(t)
 			if err != nil {
 				return nil, err
 			}

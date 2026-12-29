@@ -535,6 +535,40 @@ func (s *Store) LoadBody(id string) (string, error) {
 	return string(b), nil
 }
 
+// LoadBodies is LoadBody for each of ids: the same body or error for each,
+// through one open of bodies/ (tree.within) and on several goroutines (eachOf).
+func (s *Store) LoadBodies(ids []string) ([]string, error) {
+	out := make([]string, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	t, err := s.open()
+	if os.IsNotExist(err) {
+		return out, nil
+	}
+	if err != nil {
+		return nil, failed(err, ids[0], "read body: %v", err)
+	}
+	defer t.close()
+	read, done := t.within(bodiesDir)
+	defer done()
+	errs := make([]error, len(ids))
+	eachOf(len(ids), func(i int) {
+		b, err := read(ids[i] + ".md")
+		if err != nil && !os.IsNotExist(err) {
+			errs[i] = err
+			return
+		}
+		out[i] = string(b)
+	})
+	for i, err := range errs {
+		if err != nil {
+			return nil, failed(err, ids[i], "read body: %v", err)
+		}
+	}
+	return out, nil
+}
+
 // SaveBody writes bodies/<id>.md atomically, creating bodies/ as needed.
 func (s *Store) SaveBody(id, content string) error {
 	if err := s.gateWrite(); err != nil {
