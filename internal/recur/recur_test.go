@@ -1336,11 +1336,12 @@ func TestAPartThatCannotBeReadIsRefusedInFurrowsWords(t *testing.T) {
 		{"UNTIL", []string{"00010101t000000z", "00010101t000000", "00010101t000000.5z"}, zero},
 		{"WKST", []string{"xx", "", "m", "2", "monday", "xmo", "mo,tu", " mo"}, wkst},
 		{"FREQ", []string{"two", "", "day", "daily,weekly", " daily"}, freq},
-		{"FOO", []string{"1", ""}, none},
-		{"BYWEEKDAY", []string{"mo"}, none},
+		{`"FOO"`, []string{"1", ""}, none},
+		{`"BYWEEKDAY"`, []string{"mo"}, none},
+		{`" COUNT"`, []string{"3"}, none}, // as in `FREQ=DAILY; COUNT=3`
 	} {
 		for _, v := range c.values {
-			line := "freq=weekly;" + strings.ToLower(c.part) + "=" + v
+			line := "freq=weekly;" + strings.ToLower(strings.Trim(c.part, `"`)) + "=" + v
 			if c.part == "FREQ" { // a rule has one
 				line = "interval=2;freq=" + v
 			}

@@ -281,7 +281,8 @@ func refuseValues(parts []rulePart, typed string) error {
 		case list:
 			why = listFault(p.name, p.value)
 		case p.name != "": // an empty one is a stray `;`, which the library refuses
-			why = "names no part of a rule; write one of " + strings.Join(ruleNames, ", ") + ", or drop it"
+			// Quoted, or the space in `FREQ=DAILY; COUNT=3` is not seen.
+			word, why = strconv.Quote(p.name), "names no part of a rule; write one of "+strings.Join(ruleNames, ", ")+", or drop it"
 		}
 		if why == "" {
 			continue
