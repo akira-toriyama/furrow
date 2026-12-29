@@ -7,9 +7,10 @@
 # linters (actionlint, taplo, zizmor), the prose lints (vale, textlint, when the
 # branch or the tree changes what they read) and the commit lint (glyph, over
 # origin/main..HEAD) when they are on PATH. A green run here is NOT a green CI:
-# go-bite (does each new test fail against the pre-PR source?), the PR-title
-# half of commit-lint and repo-policy have no local pass, and a linter that is
-# not installed is skipped with a note, not failed — read the "skipped" lines.
+# go-bite (does each new test fail against the pre-PR source?), go-deadcode (does
+# only a test call a function?), the PR-title half of commit-lint and repo-policy
+# have no local pass, and a linter that is not installed is skipped with a note,
+# not failed — read the "skipped" lines.
 # So is a govulncheck that cannot reach its database, as in a sandboxed session:
 # its line and the last line both say NOT RUN.
 # Use GOTOOLCHAIN=local on a Go 1.27+ host.
@@ -35,7 +36,7 @@ done
 export GOTOOLCHAIN=local
 # What the last line says this run did not cover; a step that could not run adds
 # its name.
-ci_only="CI-only gates not covered here: go-bite, the PR-title half of commit-lint, repo-policy"
+ci_only="CI-only gates not covered here: go-bite, go-deadcode, the PR-title half of commit-lint, repo-policy"
 
 echo "→ marshaller single-path guard"
 sh scripts/check-marshal-singlepath.sh
