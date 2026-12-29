@@ -70,26 +70,37 @@ type OpenDep struct {
 // FindReadyBlocked is the state ReadyBlockedProblems reports, in the index's
 // order.
 func FindReadyBlocked(idx *Index, nextLanes, terminal, doneIDs map[string]bool) []ReadyBlocked {
-	laneOf := make(map[string]string, len(idx.Tasks))
-	for i := range idx.Tasks {
-		laneOf[idx.Tasks[i].ID] = idx.Tasks[i].Lane
-	}
+	laneOf := idx.laneByID()
 	var out []ReadyBlocked
 	for i := range idx.Tasks {
 		t := &idx.Tasks[i]
 		if !nextLanes[t.Lane] {
 			continue
 		}
-		b := ReadyBlocked{ID: t.ID, Lane: t.Lane}
-		for _, dep := range t.Deps {
-			if !doneIDs[dep] {
-				lane := laneOf[dep]
-				b.Deps = append(b.Deps, OpenDep{ID: dep, Lane: lane, Parked: terminal[lane]})
-			}
-		}
-		if len(b.Deps) > 0 {
-			out = append(out, b)
+		if deps := openDeps(t, laneOf, terminal, doneIDs); len(deps) > 0 {
+			out = append(out, ReadyBlocked{ID: t.ID, Lane: t.Lane, Deps: deps})
 		}
 	}
 	return out
+}
+
+// openDeps is t's deps that are not done, in the order t lists them.
+func openDeps(t *Task, laneOf map[string]string, terminal, doneIDs map[string]bool) []OpenDep {
+	var out []OpenDep
+	for _, dep := range t.Deps {
+		if !doneIDs[dep] {
+			lane := laneOf[dep]
+			out = append(out, OpenDep{ID: dep, Lane: lane, Parked: terminal[lane]})
+		}
+	}
+	return out
+}
+
+// laneByID is the lane of every task on the board.
+func (idx *Index) laneByID() map[string]string {
+	laneOf := make(map[string]string, len(idx.Tasks))
+	for i := range idx.Tasks {
+		laneOf[idx.Tasks[i].ID] = idx.Tasks[i].Lane
+	}
+	return laneOf
 }
