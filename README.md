@@ -259,7 +259,7 @@ The lane in the footer is where the task goes at the merge. When the pull reques
 | red, `furrow board unreadable` | `.furrow/meta.json` in the tracker is damaged. Restore it from the tracker's git history and run the job again |
 | red, `furrow board not writable` | The board cannot be written, and not because of its schema: a symbolic link that leads out of it, for one. Run `furrow doctor` in a clone of the tracker, which names the fix; push the fix and run the job again |
 | red, `furrow apply failed` | furrow stopped before it could report on the footers, so the pull request's body is not the cause, and nothing was pushed. The error is in the step's log. Put right what it names and run the job again |
-| red, `furrow tracker write lost` | The change was not pushed. Run the job again; a footer already applied is not applied twice |
+| red, `furrow tracker write lost`, and a comment on the pull request | The change did not reach the board. If the job shows another error, put right what it names. Then run the job again; a footer already applied is not applied twice |
 
 ## Work on a board
 
