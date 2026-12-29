@@ -336,7 +336,7 @@ func SetInSection(doc, section, key, rendered string) (SetResult, error) {
 // all-blank span inserts right after start.
 func setInSpan(lines []string, start, end int, key, rendered string) (SetResult, error) {
 	if kl, ok := findKeyLine(lines, start, end, key); ok {
-		return replaceValue(lines, kl, end, key, rendered)
+		return replaceValue(lines, kl, end, rendered)
 	}
 	at := start
 	for i := start + 1; i < end; i++ {
@@ -569,7 +569,7 @@ func insertTopLevel(lines []string, key, rendered string) SetResult {
 // line kl, which may run over multiple lines for a bracketed array. The line's
 // prefix (indentation, key, spacing around '=') and any trailing comment on
 // the span's final line survive; a multi-line span collapses to one line.
-func replaceValue(lines []string, kl, end int, key, rendered string) (SetResult, error) {
+func replaceValue(lines []string, kl, end int, rendered string) (SetResult, error) {
 	line := lines[kl]
 	eq := strings.IndexByte(line, '=')
 	prefix := line[:eq+1]

@@ -133,10 +133,7 @@ func LoadBytes(data []byte, path string) (*Config, []string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	c, warn, err := fromRaw(r, mistyped)
-	if err != nil {
-		return nil, nil, err
-	}
+	c, warn := fromRaw(r, mistyped)
 	// fromRaw words what a value means, and has no lines: the decode's own
 	// warnings (unknown, mistyped) carry theirs already.
 	lines := keyLines(data)
@@ -511,7 +508,7 @@ func decodeStrict(data []byte, v any, path string) ([]string, error) {
 // fromRaw applies the clamp-don't-reject policy, collecting a warning for every
 // value it had to correct. mistyped are the keys decodeSalvaging blanked, whose
 // warnings it has already worded.
-func fromRaw(r raw, mistyped []string) (*Config, []string, error) {
+func fromRaw(r raw, mistyped []string) (*Config, []string) {
 	c := Default()
 	var warn []string
 	var errs []int // the warnings lint reports as errors (Config.Errors), by index
@@ -815,7 +812,7 @@ func fromRaw(r raw, mistyped []string) (*Config, []string, error) {
 		c.Errors = append(c.Errors, warn[i])
 	}
 	c.compile()
-	return c, warn, nil
+	return c, warn
 }
 
 // MetaKeyDefinable reports whether a [meta.<key>] table can define name: a

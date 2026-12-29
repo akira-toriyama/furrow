@@ -77,7 +77,7 @@ func (r *Repo) InTheWay(ctx context.Context, head, onto string) ([]string, error
 		if ch.Status != 'A' {
 			continue
 		}
-		if _, err := r.lstat(p); err == nil || !errors.Is(err, fs.ErrNotExist) {
+		if err := r.lstat(p); err == nil || !errors.Is(err, fs.ErrNotExist) {
 			there = append(there, p)
 		}
 	}
@@ -85,25 +85,26 @@ func (r *Repo) InTheWay(ctx context.Context, head, onto string) ([]string, error
 	return there, nil
 }
 
-// lstat is os.Lstat of a path under the toplevel, as git sees the working
-// tree: fs.ErrNotExist when a link or a file stands where one of the path's
-// directories would be. git writes nothing beyond a link, which it removes
-// first, so a file found through one is another directory's: RestorePull took
-// one for upstream's and removed it there (t-79qd).
-func (r *Repo) lstat(p string) (fs.FileInfo, error) {
+// lstat is the error of os.Lstat for a path under the toplevel, as git sees the
+// working tree: nil when something is there, and fs.ErrNotExist when a link or a
+// file stands where one of the path's directories would be. git writes nothing
+// beyond a link, which it removes first, so a file found through one is another
+// directory's: RestorePull took one for upstream's and removed it there (t-79qd).
+func (r *Repo) lstat(p string) error {
 	dir := r.top
 	parts := strings.Split(p, "/")
 	for _, part := range parts[:len(parts)-1] {
 		dir = filepath.Join(dir, part)
 		info, err := os.Lstat(dir)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if !info.IsDir() {
-			return nil, &fs.PathError{Op: "lstat", Path: dir, Err: fs.ErrNotExist}
+			return &fs.PathError{Op: "lstat", Path: dir, Err: fs.ErrNotExist}
 		}
 	}
-	return os.Lstat(filepath.Join(dir, parts[len(parts)-1]))
+	_, err := os.Lstat(filepath.Join(dir, parts[len(parts)-1]))
+	return err
 }
 
 // snapshotSubject is the message of a Snapshot, for whoever meets one in
@@ -517,7 +518,7 @@ func (r *Repo) RestorePull(ctx context.Context, start PullStart, own ...string) 
 		if ch.Status != 'A' || ours[p] {
 			continue
 		}
-		if _, err := r.lstat(p); err == nil {
+		if err := r.lstat(p); err == nil {
 			added = append(added, p)
 		}
 	}

@@ -214,7 +214,7 @@ func emitEpicDetail(a *app.App, full *app.EpicDetail, read bodyRead) error {
 		printEpicDetail(a, &d)
 		return nil
 	}
-	v := toEpicDetailView(a, &d)
+	v := toEpicDetailView(&d)
 	switch {
 	case read.outline:
 		emitObject(epicOutlineView{v.meta(), outlineOf(body)})
@@ -238,7 +238,7 @@ func (v epicDetailView) meta() epicMetaView {
 // toEpicDetailView is the epic detail's JSON value, split out so `furrow show
 // <epic-id>` emits the SAME object `epic show` does — one shape per entity, no
 // second epic view to keep in step.
-func toEpicDetailView(a *app.App, d *app.EpicDetail) epicDetailView {
+func toEpicDetailView(d *app.EpicDetail) epicDetailView {
 	v := epicDetailView{epicView: newEpicView(&d.Epic, d.Repos, d.Progress, d.Stuck, d.OpenDeps, d.Waiting), Body: d.Body}
 	v.ResolvedDeps = make([]epicRefView, 0, len(d.Deps))
 	for _, r := range d.Deps {
