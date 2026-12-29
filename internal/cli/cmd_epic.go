@@ -29,7 +29,7 @@ func newEpicCmd() *cobra.Command {
 			"case. They are tried in that order, and each way to give the title is tried on\n" +
 			"the open epics before the closed ones. A name that fits none or several is\n" +
 			"exit 2 with candidates (epic-not-found, epic-ambiguous). A name in the form of\n" +
-			"an id, e-... or a task's t-..., is never looked for in the titles.\n\n" +
+			"an id (t-k3m9p, e-mail) never means a title.\n\n" +
 			"Lanes: the state of an epic is its lane. The names are the board's own (`furrow\n" +
 			"board` lists them), and furrow goes by the role of each. The examples use the\n" +
 			"recommended names.\n\n" +
@@ -37,6 +37,7 @@ func newEpicCmd() *cobra.Command {
 			"  standing  the permanent ones, which nothing reports as finished or stuck\n" +
 			"  closed    the ones that are over: achieved, dropped\n" +
 			"  no role   open, and nothing more: a new epic (someday), a parked one\n\n" +
+			"Filing an open task under a closed epic prints a note.\n\n" +
 			"Repos: an epic has the repos of its tasks, computed on every read. With no task\n" +
 			"it has none: a list kept to a repo leaves it out, and --all-repos has it.\n\n" +
 			"  repos       those of all its tasks: where it belongs. -r and the repo scope\n" +

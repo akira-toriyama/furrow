@@ -1,5 +1,13 @@
 package app
 
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/akira-toriyama/furrow/v12/internal/core"
+)
+
 // EpicOpenMember is one member `epic done` leaves behind: a task still in a
 // NON-TERMINAL lane under the epic that just closed — exactly the set
 // core.EpicProblems raises `epic-closed` for, so the disclosure and the lint
@@ -64,4 +72,52 @@ func RepeatingMembers(members []EpicOpenMember) []EpicOpenMember {
 		}
 	}
 	return out
+}
+
+// ClosedEpicNotes is a line per closed epic that res, the result of a write given
+// an epic (-e), files open tasks in: the tasks core.EpicProblems raises
+// `epic-closed` for, so a done task filed under the finished epic it belongs to
+// says nothing. Before this only that lint told anyone, and `furrow next` keeps to
+// the active epics. The next occurrence that a close wrote counts too: it takes
+// the epic of the task closed.
+//
+// Like EpicOpenMembers it is display data, read after the write: an epic that
+// cannot be read is left out. The words fit a preview's result as well.
+func (a *App) ClosedEpicNotes(res WriteResult) []string {
+	var epics []string
+	filed := map[string][]string{} // epic -> its open tasks
+	file := func(t *core.Task) {
+		if t.Epic == "" || a.Cfg.IsTerminal(t.Lane) {
+			return
+		}
+		if filed[t.Epic] == nil {
+			epics = append(epics, t.Epic)
+		}
+		filed[t.Epic] = append(filed[t.Epic], t.ID)
+	}
+	for _, t := range res.Tasks {
+		file(t)
+	}
+	for _, r := range res.Reports {
+		if r == nil || r.Created == nil || a.postWrite == nil { // a preview wrote no occurrence
+			continue
+		}
+		if next, _ := a.postWrite.Find(*r.Created); next != nil {
+			file(next)
+		}
+	}
+	slices.Sort(epics)
+	lanes := a.EpicLanes()
+	var notes []string
+	for _, id := range epics {
+		e, ok, err := a.Store.LoadEpic(id)
+		if err != nil || !ok || e.IsOpen(lanes) {
+			continue
+		}
+		tasks := filed[id]
+		n, more := CapNames(len(tasks))
+		notes = append(notes, fmt.Sprintf("epic %s is closed, and this files %d open task(s) in it (%s%s) — file them under an open epic (`%s`), or reopen this one (`furrow epic move %s %s`)",
+			id, len(tasks), strings.Join(tasks[:n], ", "), more, fileUnder(tasks, "<epic>"), id, core.ShellQuote(lanes.Default)))
+	}
+	return notes
 }

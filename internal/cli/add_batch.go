@@ -221,6 +221,7 @@ func addFromBatch(cmd *cobra.Command, a *app.App, lock func() error, src string,
 		}
 	}
 	noteInheritedEpic(cmd, inherited)
+	noteClosedEpics(a, created)
 	// Likewise only the lines that named no assignee repo, on the line or by
 	// the shared flag, had one derived.
 	var derived []core.Task

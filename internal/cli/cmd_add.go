@@ -165,6 +165,7 @@ func newAddCmd() *cobra.Command {
 			}
 			warnDrafted(a, opts.Draft, draftCount([]core.Task{*t}))
 			noteInheritedEpic(cmd, []core.Task{*t})
+			noteClosedEpics(a, []core.Task{*t})
 			noteDelegatedHere(opts, []core.Task{*t})
 			warns := noteRepeatBinds(a, []core.Task{*t})
 			printOK("added", newAddedTaskView(*t, "", warns[0]))
@@ -254,6 +255,17 @@ func noteInheritedEpic(cmd *cobra.Command, created []core.Task) {
 		return
 	}
 	fmt.Fprintf(errOut, "note: filed under active epic %s (inherited; --unfiled creates unfiled, `furrow set <id> --clear-epic` unfiles)\n", epic)
+}
+
+// noteClosedEpics says on stderr that an add filed open tasks under a closed
+// epic (app.ClosedEpicNotes), which only a named epic can do: the one that a bare
+// add inherits is active.
+func noteClosedEpics(a *app.App, created []core.Task) {
+	tasks := make([]*core.Task, len(created))
+	for i := range created {
+		tasks[i] = &created[i]
+	}
+	noteOnce(a.ClosedEpicNotes(app.WriteResult{Tasks: tasks}))
 }
 
 // noteDelegatedHere discloses on stderr that an add made this checkout's repo
