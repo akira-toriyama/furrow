@@ -330,13 +330,12 @@ func (a *App) referencesTo(idx *core.Index, targets map[string]bool, linkRe *reg
 }
 
 // RemoveEpic deletes one epic — shard, body, and the assets nothing else still
-// holds — resolving ref like every
-// epic command (exact id, unique prefix, unique title substring). Its
-// references are its members (the `epic` field of each), the followers of its
-// day (the `follows` field of each), the epics whose deps name it, the epics
-// declaring it as their successor, and the live [[e-id]] links in the board's
-// other bodies. A link in an archived body does not count: `lint` reports it
-// (dangling-link) once an `unarchive` brings the body back.
+// holds — resolving ref like every epic command (ResolveEpic). Its references
+// are its members (the `epic` field of each), the followers of its day (the
+// `follows` field of each), the epics whose deps name it, the epics declaring it
+// as their successor, and the live [[e-id]] links in the board's other bodies. A
+// link in an archived body does not count: `lint` reports it (dangling-link)
+// once an `unarchive` brings the body back.
 //
 // Members and followers count in archive/ too: that finished work is what the
 // epic's goal and body are the record of, and an `unarchive` would bring back a

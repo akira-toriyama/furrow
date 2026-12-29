@@ -203,6 +203,84 @@ func TestEpicRefFoldsTheCaseOfAnID(t *testing.T) {
 	}
 }
 
+// `-e inbox` was ambiguous on a board with an epic of that very title: every
+// other title that mentions an inbox was a match too, a closed epic's included.
+// The whole title is read first, and a closed epic counts only where no open one
+// fits. -q's epic: gives the same answer, and its quoted form reads the ids and
+// the whole titles alone.
+func TestEpicRefTakesTheWholeTitleThenTheOpenEpics(t *testing.T) {
+	a := newApp()
+	lanes := a.EpicLanes()
+	saveEpics(t, a,
+		core.Epic{ID: "e-nb01", Title: "Inbox", Lane: lanes.Default},
+		core.Epic{ID: "e-nb02", Title: "alpha inbox", Lane: lanes.Done},
+		core.Epic{ID: "e-nb03", Title: "beta inbox", Lane: lanes.Default},
+		core.Epic{ID: "e-wh01", Title: "wharf", Lane: lanes.Done},
+		core.Epic{ID: "e-wh02", Title: "wharf repairs", Lane: lanes.Default},
+		core.Epic{ID: "e-pr01", Title: "upstream", Lane: lanes.Done},
+		core.Epic{ID: "e-pr02", Title: "upstream", Lane: lanes.Default},
+		core.Epic{ID: "e-qy01", Title: "quay north", Lane: lanes.Done},
+		core.Epic{ID: "e-qy02", Title: "quay south", Lane: lanes.Active},
+		core.Epic{ID: "e-tw01", Title: "twin", Lane: lanes.Default},
+		core.Epic{ID: "e-tw02", Title: "twin", Lane: lanes.Active},
+		core.Epic{ID: "e-tw03", Title: "twin", Lane: lanes.Done},
+		core.Epic{ID: "e-ol01", Title: "old one", Lane: lanes.Done},
+		core.Epic{ID: "e-ol02", Title: "old two", Lane: lanes.Done},
+		core.Epic{ID: "e-id01", Title: "e-id02x", Lane: lanes.Default},
+		core.Epic{ID: "e-id02x9", Title: "an id starts as that title", Lane: lanes.Done},
+	)
+	epics, err := a.Store.LoadEpics()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range epics {
+		mustAdd(t, a, "in "+e.ID, AddOpts{Epic: e.ID})
+	}
+
+	miss := []string(nil)
+	for _, c := range []struct {
+		name, ref    string
+		want, quoted []string // the epic, or the candidates of an ambiguous ref; none = no epic
+	}{
+		{"a whole title before the titles that hold it", "inbox", []string{"e-nb01"}, []string{"e-nb01"}},
+		{"in any letter case", "INBOX", []string{"e-nb01"}, []string{"e-nb01"}},
+		{"a closed epic's whole title before a part of an open one's", "wharf", []string{"e-wh01"}, []string{"e-wh01"}},
+		{"an open epic before a closed one of the same title", "upstream", []string{"e-pr02"}, []string{"e-pr02"}},
+		{"an open epic before a closed one by a part of the title", "quay", []string{"e-qy02"}, miss},
+		{"a closed epic where no open one fits", "alpha", []string{"e-nb02"}, miss},
+		{"two open whole titles, the closed one no candidate", "twin", []string{"e-tw01", "e-tw02"}, []string{"e-tw01", "e-tw02"}},
+		{"two open epics by a part of the title", "box", []string{"e-nb01", "e-nb03"}, miss},
+		{"two closed epics and no open one", "old", []string{"e-ol01", "e-ol02"}, miss},
+		{"the start of a closed epic's id before a whole title", "e-id02x", []string{"e-id02x9"}, []string{"e-id01"}},
+	} {
+		check := func(how string, want, got []string, ce *core.Error) {
+			t.Helper()
+			switch {
+			case len(want) == 1:
+				if ce != nil || !slices.Equal(got, want) {
+					t.Errorf("%s: %s = %v, %v; want %s", c.name, how, got, ce, want[0])
+				}
+			case len(want) == 0:
+				if ce == nil || ce.Kind != core.KindEpicNotFound {
+					t.Errorf("%s: %s = %v, %+v; want epic-not-found", c.name, how, got, ce)
+				}
+			case ce == nil || ce.Kind != core.KindEpicAmbiguous || !slices.Equal(ce.Candidates, want):
+				t.Errorf("%s: %s = %v, %+v; want epic-ambiguous between %v", c.name, how, got, ce, want)
+			}
+		}
+		id, err := a.ResolveEpic(c.ref)
+		check("-e "+c.ref, c.want, []string{id}, core.AsError(err))
+		for q, want := range map[string][]string{"epic:" + c.ref: c.want, "epic:'" + c.ref + "'": c.quoted} {
+			tasks, err := a.List(QueryOpts{Query: q})
+			var got []string
+			for i := range tasks {
+				got = append(got, tasks[i].Epic)
+			}
+			check("-q "+q, want, got, core.AsError(err))
+		}
+	}
+}
+
 // Two ids that differ only in case are each named by the ref written exactly
 // so, and a ref written like neither is ambiguous rather than a guess.
 func TestEpicIDsThatDifferOnlyInCaseStayApart(t *testing.T) {

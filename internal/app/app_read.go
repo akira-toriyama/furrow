@@ -172,10 +172,10 @@ type ShowEntry struct {
 //     missing while `epic show`, `note`, `edit` and `lint` all report the
 //     unreadable shard. The store is therefore read ONCE, up front, and a read
 //     failure is returned: "not found" and "unreadable" are different answers.
-//   - Dedupe by the REF. An epic takes several refs (id, unique prefix, unique
-//     title substring), so `show <id> <prefix>` would render it twice and
-//     inflate the "N of M ids not found" arithmetic. Dedup is by the RESOLVED
-//     id; the ref-level set only keeps a repeated MISS from being listed twice.
+//   - Dedupe by the REF. An epic takes several refs (ResolveEpic), so
+//     `show <id> <prefix>` would render it twice and inflate the "N of M ids
+//     not found" arithmetic. Dedup is by the RESOLVED id; the ref-level set
+//     only keeps a repeated MISS from being listed twice.
 func (a *App) ShowBatch(refs []string, withBody bool) ([]ShowEntry, []string, error) {
 	idx, err := a.load()
 	if err != nil {

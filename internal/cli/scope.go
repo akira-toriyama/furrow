@@ -53,10 +53,10 @@ func repoScopeIn(cmd *cobra.Command, a *app.App, board scopeRefs, flagRepo strin
 // selector matches exactly what the equivalent read lists. The scope lands in
 // ScopeRepo and an explicit -r in Repo (repoScope); the explicit -l value is a
 // pure tag filter (Label) that ANDs with the scope and never clears it. -e
-// resolves through the same strict path `epic show` uses (exact id, unique id
-// prefix, unique title substring; a miss/ambiguity is exit 2 + candidates), so
-// a typo never silently returns []; a command without the flag passes "". The
-// filtering stays silent (stderr quiet, stdout pure data).
+// resolves through the same strict path `epic show` uses (app.ResolveEpic; a
+// miss/ambiguity is exit 2 + candidates), so a typo never silently returns []; a
+// command without the flag passes "". The filtering stays silent (stderr quiet,
+// stdout pure data).
 func scopedQuery(cmd *cobra.Command, a *app.App, flagLabel, flagRepo, flagEpic string) (app.QueryOpts, error) {
 	return scopedQueryIn(cmd, a, a, flagLabel, flagRepo, flagEpic)
 }

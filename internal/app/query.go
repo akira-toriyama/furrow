@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -383,11 +382,10 @@ func carriers(idx *core.Index, field, literal string) int {
 }
 
 // resolveEpicRef binds one epic ref against the epics and the pointers the
-// snapshot carries. Unquoted, it is the SAME resolution -e uses (resolveEpicIn:
-// exact id, else unique id prefix, else unique title substring, each
-// case-folded), so `-q epic:X` cannot disagree with `-e X`; quoted, it is exact
-// only — the id as written, else the pointer itself, else the id in another
-// case, else the whole title (case-folded, as title:'…' is whole-field) — which
+// snapshot carries. Unquoted, it is the SAME resolution -e uses
+// (resolveEpicIn), so `-q epic:X` cannot disagree with `-e X`; quoted, it is
+// exact only — the id as written, else the pointer itself, else the id in
+// another case, else the whole title as -e reads it (epicsByWholeTitle) — which
 // is how a pointer named in candidates is selected, even one that spells an
 // epic's whole title or its id in another case (the epic has its id).
 // Beyond -e: a pointer the snapshot (or a union read's other snapshot) carries
@@ -414,13 +412,7 @@ func (c *queryCompiler) resolveEpicRef(field string, v query.Value, epics []core
 		total += carriers(c.wider, field, lit)
 	}
 	carried := total > 0
-	var byTitle []string
-	for i := range epics {
-		if strings.EqualFold(epics[i].Title, lit) {
-			byTitle = append(byTitle, epics[i].ID)
-		}
-	}
-	sort.Strings(byTitle)
+	byTitle := c.app.epicsByWholeTitle(lit, epics)
 	// The pointer's own story, for the ambiguity messages: how many tasks
 	// carry it (both snapshots in a union read), lint's name for the dangling
 	// pointer where lint looks (the live board's own carriers), and how the

@@ -926,10 +926,10 @@ func checkSuccessor(e *core.Epic, successor string, epics []core.Epic, lanes cor
 // i.e. before the shard that stamps Updated is saved, and the two are one
 // write (editEpicProse).
 //
-// ref resolves like every other epic reference (exact id, unique id prefix,
-// unique title substring) — so an unknown epic is exit 2 with candidates, not
-// the task path's exit 1. An empty/whitespace-only note is exit 2, checked
-// BEFORE resolution exactly as AddNote checks it before the index load.
+// ref resolves like every other epic reference (ResolveEpic) — so an unknown
+// epic is exit 2 with candidates, not the task path's exit 1. An
+// empty/whitespace-only note is exit 2, checked BEFORE resolution exactly as
+// AddNote checks it before the index load.
 func (a *App) EpicNote(ref, text string) (*core.Epic, *core.Epic, error) {
 	before, after, _, err := a.noteEpicProse(ref, text, noteLast)
 	return before, after, err
@@ -1210,11 +1210,17 @@ func (a *App) nextScopeIn(epics []core.Epic, repos map[string]core.EpicRepos, o 
 	return s
 }
 
-// ResolveEpic turns a user-supplied reference into an epic id, shaped exactly
-// like ResolveRepo so `-e` is as typo-safe as `-r`: an exact id, else a unique id
-// prefix, else a unique title substring, each case-folded. Anything ambiguous or
-// absent is exit 2 with the candidates: every epic an ambiguous ref matches, or
-// the few nearest to one that matches none (epicNotFound).
+// ResolveEpic turns a user-supplied reference into an epic id, shaped like
+// ResolveRepo so `-e` is as typo-safe as `-r`. It takes the first of these that
+// any epic fits, each case-folded: the whole id, a prefix of the id, the whole
+// title, a substring of the title. Anything ambiguous or absent is exit 2 with
+// the candidates: every epic an ambiguous ref matches, or the few nearest to one
+// that matches none (epicNotFound).
+//
+// The whole title comes before the substring, or an epic whose title is one
+// common word could not be named by it: `-e inbox` was ambiguous between the
+// epic `inbox` and every title that mentions an inbox. Either way of matching a
+// title passes over the closed epics while an open one fits (epicsByTitle).
 //
 // A ref shaped like a task id is not matched against the titles. A title may
 // quote a task's id, and that id handed to an epic command or a `-e` resolved to
@@ -1260,19 +1266,18 @@ func (a *App) resolveEpicIn(ref string, epics []core.Epic) (string, error) {
 	if ref == "" {
 		return "", core.Validationf("", "epic reference must not be empty")
 	}
-	var byPrefix, byTitle []string
+	var byPrefix, byWholeTitle, byTitlePart []string
 	lower := strings.ToLower(ref)
-	readTitles := !a.isTaskIDShape(ref)
 	for i := range epics {
-		e := &epics[i]
-		if strings.HasPrefix(strings.ToLower(e.ID), lower) {
-			byPrefix = append(byPrefix, e.ID)
-		}
-		if readTitles && strings.Contains(strings.ToLower(e.Title), lower) {
-			byTitle = append(byTitle, e.ID)
+		if id := epics[i].ID; strings.HasPrefix(strings.ToLower(id), lower) {
+			byPrefix = append(byPrefix, id)
 		}
 	}
-	for _, hits := range [][]string{epicsByWholeID(ref, epics), byPrefix, byTitle} {
+	if !a.isTaskIDShape(ref) {
+		byWholeTitle = a.epicsByWholeTitle(ref, epics)
+		byTitlePart = a.epicsByTitle(epics, func(title string) bool { return strings.Contains(strings.ToLower(title), lower) })
+	}
+	for _, hits := range [][]string{epicsByWholeID(ref, epics), byPrefix, byWholeTitle, byTitlePart} {
 		switch len(hits) {
 		case 1:
 			return hits[0], nil
@@ -1305,6 +1310,34 @@ func epicsByWholeID(ref string, epics []core.Epic) []string {
 		}
 	}
 	return folded
+}
+
+// epicsByWholeTitle is the ids of the epics ref is the whole title of.
+func (a *App) epicsByWholeTitle(ref string, epics []core.Epic) []string {
+	return a.epicsByTitle(epics, func(title string) bool { return strings.EqualFold(title, ref) })
+}
+
+// epicsByTitle is the ids, sorted, of the epics whose title fits: of the open
+// ones, or of the closed ones when no open one fits. The closed epics stay on the
+// board for good, so counting them made ever more words of a title ambiguous.
+func (a *App) epicsByTitle(epics []core.Epic, fits func(title string) bool) []string {
+	lanes := a.EpicLanes()
+	var open, closed []string
+	for i := range epics {
+		switch e := &epics[i]; {
+		case !fits(e.Title):
+		case e.IsOpen(lanes):
+			open = append(open, e.ID)
+		default:
+			closed = append(closed, e.ID)
+		}
+	}
+	hits := open
+	if len(hits) == 0 {
+		hits = closed
+	}
+	slices.Sort(hits)
+	return hits
 }
 
 // mutateEpic is the single write funnel: load, apply, stamp `updated` when the
