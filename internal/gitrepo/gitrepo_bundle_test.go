@@ -105,3 +105,28 @@ func TestDirtyChangesKeepsOddPathsLiteralAndSplitsRenames(t *testing.T) {
 		t.Errorf("DirtyChanges = %+v, want %+v", changes, want)
 	}
 }
+
+// Ignored lists what an ignore rule keeps out of git, by its literal name, and
+// neither a file git tracks all the same nor one under no rule.
+func TestIgnoredListsWhatNoCommitWillHold(t *testing.T) {
+	git := gittest.GitOrSkip(t)
+	dir := initRepo(t, git)
+	if err := os.MkdirAll(filepath.Join(dir, ".furrow", "bodies"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	put(t, dir, map[string]string{".furrow/bodies/tracked.md": "a\n"})
+	r, err := Open(context.Background(), filepath.Join(dir, ".furrow"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Commit(context.Background(), "seed", ".furrow"); err != nil {
+		t.Fatal(err)
+	}
+	odd := `.furrow/bodies/odd "name" é.md`
+	put(t, dir, map[string]string{".git/info/exclude": ".furrow/bodies/\n", odd: "x\n", ".furrow/new.md": "x\n"})
+
+	ignored, err := r.Ignored(context.Background(), ".furrow")
+	if want := []Change{{Path: odd, Untracked: true}}; err != nil || !reflect.DeepEqual(ignored, want) {
+		t.Errorf("Ignored = %+v, %v; want %+v", ignored, err, want)
+	}
+}

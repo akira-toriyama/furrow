@@ -37,7 +37,10 @@ func newDoctorCmd() *cobra.Command {
 			"--json is one object: {config, env_furrow_dir, env_furrow_board, boards,\n" +
 			"resolutions, problems, healthy}. In `resolutions`, `scope_repo` is the repo that\n" +
 			"commands are scoped to in that directory. A board's `repo` is only what its\n" +
-			"[[board]] entry declares, or its own config.toml if it has no entry.",
+			"[[board]] entry declares, or its own config.toml if it has no entry.\n" +
+			"`git.uncommitted_bodies` counts the bodies written, edited or removed since the\n" +
+			"last commit. For the keys that `furrow board --json` has too, read\n" +
+			"`furrow board --help`. `mode` is \"\" when the config.toml was not read.",
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// An asserted dir must exist — a typo'd path is bad usage (exit 2,
@@ -102,8 +105,21 @@ func boardStateLine(b app.BoardEntry) string {
 	return fmt.Sprintf("  repo: %s  state: %s  writable: %t", repo, state, b.Writable)
 }
 
-// printDoctorHuman renders the report: one block per board (its state line,
-// scopes and git column), then the resolutions and the findings.
+// boardModeLine is the two facts that say who commits a board's writes: its mode,
+// and whether this machine's autocommit is on for it.
+func boardModeLine(b app.BoardEntry) string {
+	mode, auto := b.Mode, "off"
+	if mode == "" {
+		mode = "(unknown)" // the board's config.toml was not read
+	}
+	if b.AutoCommit {
+		auto = "on"
+	}
+	return fmt.Sprintf("  mode: %s  autocommit: %s", mode, auto)
+}
+
+// printDoctorHuman renders the report: one block per board (its state and mode
+// lines, scopes and git column), then the resolutions and the findings.
 func printDoctorHuman(r *app.DoctorReport) {
 	fmt.Fprintf(out, "config: %s\n", r.Config)
 	if r.EnvDir != "" {
@@ -115,6 +131,7 @@ func printDoctorHuman(r *app.DoctorReport) {
 	for _, b := range r.Boards {
 		fmt.Fprintf(out, "\n%s\n", b.Store)
 		fmt.Fprintln(out, boardStateLine(b.BoardEntry))
+		fmt.Fprintln(out, boardModeLine(b.BoardEntry))
 		fmt.Fprintf(out, "  scopes: %s\n", strings.Join(b.Scopes, ", "))
 		fmt.Fprintf(out, "  git: %s\n", gitLine(b.Git))
 	}
@@ -152,10 +169,14 @@ func printDoctorHuman(r *app.DoctorReport) {
 }
 
 // gitLine renders a board's git column: the state, with the counts when an
-// upstream was actually compared.
+// upstream was actually compared, and the uncommitted bodies when there are any.
 func gitLine(g app.DoctorGit) string {
-	if g.State != app.GitOK {
-		return g.State
+	line := g.State
+	if g.State == app.GitOK {
+		line = fmt.Sprintf("ok (ahead %d, behind %d — as of the last fetch)", g.Ahead, g.Behind)
 	}
-	return fmt.Sprintf("ok (ahead %d, behind %d — as of the last fetch)", g.Ahead, g.Behind)
+	if g.UncommittedBodies > 0 {
+		line += fmt.Sprintf("; uncommitted bodies: %d", g.UncommittedBodies)
+	}
+	return line
 }
