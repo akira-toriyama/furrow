@@ -245,7 +245,7 @@ func TestATaskIDShapeIsNotReadAgainstEpicTitles(t *testing.T) {
 				"t-73qa left": {epic: "e-aaaa"},
 				"73qa":        {epic: "e-aaaa"},
 				"t-":          {kind: core.KindEpicAmbiguous},
-				"e-gone":      {epic: "e-dddd"}, // an epic id's shape is still read against the titles
+				"e-gone":      {kind: core.KindEpicNotFound}, // though a title quotes it
 				"e-none":      {kind: core.KindEpicNotFound},
 			},
 		},
