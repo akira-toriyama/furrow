@@ -13,14 +13,16 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  id-token: write # mint the OIDC token that signs the build-provenance attestation
-  attestations: write # publish the provenance attestation to the repo
+  contents: read
 
 jobs:
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: write
+      id-token: write # mint the OIDC token that signs the build-provenance attestation
+      attestations: write # publish the provenance attestation to the repo
     env:
       GOTOOLCHAIN: local
     steps:
@@ -188,3 +190,24 @@ jobs:
         with:
           subject-path: dist/furrow_${{ steps.rel.outputs.version }}_darwin_arm64.tar.gz
           sbom-path: dist/furrow_${{ steps.rel.outputs.version }}_darwin_arm64.tar.gz.spdx.sbom.json
+
+  # Runs sync-task-lane.yml's own install step on the release, without a token,
+  # as the job of a repo pinned to it does. A pin may be raised to this release
+  # once this job is green: when that step fails, no such repo gets its tasks
+  # moved. A job of its own, so that a re-run does not publish again.
+  installable:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the release as sync-task-lane.yml does
+        env:
+          VER: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          yq -e '.jobs.sync.steps[] | select(.name == "Install furrow (*") | .run' \
+            .github/workflows/sync-task-lane.yml > "$RUNNER_TEMP/install.sh"
+          bash -e "$RUNNER_TEMP/install.sh"

@@ -35,6 +35,8 @@ name: sync-task-lane
 # here to bump: the hand-bumped default this replaced shipped v4.0.0 inside the
 # v5.0.0 and v5.1.0 tags, and the fleet ran the older binary for 14 days.
 # scripts/check-version-lockstep.sh refuses a concrete default.
+# Bump a pin only to a release whose release.yml run is green: that run's last
+# job installs the release with the install step below.
 #
 # ORDERING RULE (learned the hard way on 2026-07-13). CI is the board's THIRD
 # WRITER and it runs a PINNED, therefore possibly older, binary. A board's layout
