@@ -133,13 +133,14 @@ func TestCompileRefusals(t *testing.T) {
 		{"a raw interval past the ceiling", "FREQ=DAILY;INTERVAL=10001", `the interval in "FREQ=DAILY;INTERVAL=10001" must be at most 10000`},
 		{"a part written twice", "FREQ=DAILY;COUNT=2;COUNT=0", "COUNT is written twice"},
 		{"a part written twice alike", "FREQ=DAILY;FREQ=DAILY", "FREQ is written twice"},
-		{"raw rule that does not parse", "FREQ=NEVER", "not a usable RRULE line"},
+		{"raw rule that does not parse", "FREQ=DAILY;", "not a usable RRULE line"},
 		{"a 6th weekday of the month", "FREQ=MONTHLY;BYDAY=+6FR", "BYDAY=+6FR counts within a month"},
 		{"a sixth-to-last weekday of the month", "FREQ=MONTHLY;BYDAY=-6FR", "BYDAY=-6FR counts within a month"},
 		{"a 6th weekday beside one the month has", "FREQ=MONTHLY;BYDAY=+1FR,+6FR", "BYDAY=+6FR counts within a month"},
 		{"a number past the year's own 53, in a month", "FREQ=MONTHLY;BYDAY=+54FR", "BYDAY=+54FR counts within a month"},
 		{"a 20th weekday of a yearly rule's month", "FREQ=YEARLY;BYMONTH=12;BYDAY=+20FR", "BYDAY=+20FR counts within a month"},
-		{"a 54th weekday of the year", "FREQ=YEARLY;BYDAY=+54FR", "between 1 and 53"},
+		{"a 54th weekday of the year", "FREQ=YEARLY;BYDAY=+54FR", "BYDAY=+54FR counts within a year"},
+		{"a 54th-to-last weekday of the year", "FREQ=YEARLY;BYDAY=-54FR", "use +1 to +53, or -1 to -53"},
 		{"a numbered weekday of a week", "FREQ=WEEKLY;BYDAY=+20FR", "BYDAY=+20FR numbers a weekday, which has no effect under FREQ=WEEKLY"},
 		{"the way out of a numbered weekday", "FREQ=WEEKLY;BYDAY=+20FR", "drop the number (BYDAY=FR), or use FREQ=MONTHLY"},
 		{"a numbered weekday of a day", "FREQ=DAILY;BYDAY=+2FR", "no effect under FREQ=DAILY"},
@@ -155,10 +156,7 @@ func TestCompileRefusals(t *testing.T) {
 		{"a day after Easter's year", "FREQ=DAILY;BYEASTER=251", "use -80 to 250"},
 		{"DTSTART as a term of the rule", "FREQ=DAILY;DTSTART=20200101T000000Z", "DTSTART"},
 		{"DTSTART on its own line", "DTSTART:20200101T000000Z\nRRULE:FREQ=DAILY", "DTSTART"},
-		// TZID=UTC, not a named zone: parseHead upper-cases the whole raw line, and
-		// time.LoadLocation("AMERICA/NEW_YORK") resolves only on a case-insensitive
-		// filesystem — the refusal under test would be a parse error on Linux CI.
-		{"DTSTART with a zone", "DTSTART;TZID=UTC:20200101T083000\nRRULE:FREQ=WEEKLY;BYDAY=MO", "DTSTART"},
+		{"DTSTART with a zone", "DTSTART;TZID=America/New_York:20200101T083000\nRRULE:FREQ=WEEKLY;BYDAY=MO", "DTSTART"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -487,17 +485,26 @@ func TestDtstartIsRefusedAtBothDoors(t *testing.T) {
 	for _, spec := range []string{
 		"FREQ=DAILY;DTSTART=20200101T000000Z",
 		"DTSTART:20200101T000000Z\nRRULE:FREQ=DAILY",
+		"dtstart;tzid=America/New_York:20200101T083000\nrrule:freq=daily",
 		"FREQ=MONTHLY;DTSTART=20200101T000000Z;BYMONTHDAY=15",
+		// No value of it is taken, so none is read: the library said `parsing
+		// time "TWO" as "20060102T150405Z"` (t-9frn).
+		"freq=daily;dtstart=two",
+		"FREQ=DAILY;DTSTART",
+		"DTSTART:two\nFREQ=DAILY",
 	} {
-		if line, err := Compile(spec, nil); err == nil {
-			t.Errorf("Compile(%q) = %q, want a refusal — the DTSTART was dropped", spec, line)
+		const why = "is not accepted — the series counts from the task's own date (its due, or its start when it has no due), which furrow stores as its repeat_anchor; drop the DTSTART"
+		want := fmt.Sprintf("the DTSTART in %q %s", spec, why)
+		if line, err := Compile(spec, nil); err == nil || err.Error() != want {
+			t.Errorf("Compile(%q) = %q, %v; want %q", spec, line, err, want)
 		}
-		if err := Valid(spec, anchor, DayEnds, time.UTC); err == nil {
-			t.Errorf("Valid(%q) accepted a stored DTSTART — lint would never see it", spec)
+		want = fmt.Sprintf("stored recurrence rule %q: the DTSTART %s", spec, why)
+		if err := Valid(spec, anchor, DayEnds, time.UTC); err == nil || err.Error() != want {
+			t.Errorf("Valid(%q) = %v; want %q", spec, err, want)
 		}
 	}
-	// The refusal reads the DTSTART off the parsed LINE, before build assigns
-	// the anchor to Dtstart — a check after that refuses everything.
+	// build assigns the anchor to the option's Dtstart, so a refusal that read
+	// it there refused every rule.
 	if err := Valid("FREQ=DAILY", anchor, DayEnds, time.UTC); err != nil {
 		t.Errorf("a plain stored rule was reported invalid: %v", err)
 	}
@@ -1307,11 +1314,17 @@ func TestAByPartsValueIsRefusedInFurrowsWords(t *testing.T) {
 }
 
 // An UNTIL and a WKST that cannot be read are refused as a BY… part is
-// (t-s000). The library said `parsing time "TWO" as "20060102T150405Z": cannot
-// parse "TWO" as "2006"` for the one and `undefined weekday: XX` for the other.
-func TestAnUntilOrAWeekStartIsRefusedInFurrowsWords(t *testing.T) {
+// (t-s000), and so are a FREQ and a part no rule has (t-9frn). The library said
+// `parsing time "TWO" as "20060102T150405Z": cannot parse "TWO" as "2006"`,
+// `undefined weekday: XX`, `undefined frequency: TWO` and `unknown RRULE
+// property: FOO`. An UNTIL at Go's zero time it read as no UNTIL, so the rule
+// was stored with no end.
+func TestAPartThatCannotBeReadIsRefusedInFurrowsWords(t *testing.T) {
 	const until = "must be a date that exists, as YYYYMMDD (the whole day), or an instant in UTC, as YYYYMMDDTHHMMSSZ"
+	const zero = "is before every date a series can have, so it ends nothing — write the last date, as YYYYMMDD (the whole day), or an instant in UTC, as YYYYMMDDTHHMMSSZ"
 	const wkst = "must be a weekday (MO, TU, WE, TH, FR, SA, SU)"
+	const freq = "must be one of DAILY, WEEKLY, MONTHLY, YEARLY"
+	const none = "names no part of a rule; write one of FREQ, INTERVAL, COUNT, UNTIL, WKST, BYDAY, BYMONTH, BYMONTHDAY, BYYEARDAY, BYWEEKNO, BYSETPOS, BYEASTER, or drop it"
 	anchor := time.Date(2026, 12, 1, 23, 59, 59, 0, jst)
 	midnight := func(day string) (time.Time, error) { return time.Parse(time.DateOnly, day) }
 	for _, c := range []struct {
@@ -1320,10 +1333,17 @@ func TestAnUntilOrAWeekStartIsRefusedInFurrowsWords(t *testing.T) {
 		why    string
 	}{
 		{"UNTIL", []string{"two", "", "2027-01-08", "20270230", "20271301", "20270108t250000z", "20270108t0000z", "20270108t000000+0900", "20270108,20270109"}, until},
+		{"UNTIL", []string{"00010101t000000z", "00010101t000000", "00010101t000000.5z"}, zero},
 		{"WKST", []string{"xx", "", "m", "2", "monday", "xmo", "mo,tu", " mo"}, wkst},
+		{"FREQ", []string{"two", "", "day", "daily,weekly", " daily"}, freq},
+		{"FOO", []string{"1", ""}, none},
+		{"BYWEEKDAY", []string{"mo"}, none},
 	} {
 		for _, v := range c.values {
 			line := "freq=weekly;" + strings.ToLower(c.part) + "=" + v
+			if c.part == "FREQ" { // a rule has one
+				line = "interval=2;freq=" + v
+			}
 			want := fmt.Sprintf("the %s in %q %s", c.part, line, c.why)
 			if got, err := Compile(line, midnight); err == nil || err.Error() != want {
 				t.Errorf("Compile(%q) = %q, %v; want %q", line, got, err, want)
@@ -1337,6 +1357,7 @@ func TestAnUntilOrAWeekStartIsRefusedInFurrowsWords(t *testing.T) {
 	// Each spelling the library takes is still taken, a WKST with a number
 	// before it among them: a shard may hold one.
 	for _, v := range []string{
+		"UNTIL=00010101T000001Z",
 		"UNTIL=20280229", "UNTIL=20270108T235959", "UNTIL=20270108T235959Z", "UNTIL=20270108T235959.5Z",
 		"WKST=MO", "WKST=TU", "WKST=WE", "WKST=TH", "WKST=FR", "WKST=SA", "WKST=SU", "WKST=+2TU",
 	} {
