@@ -83,7 +83,7 @@ func (k Key) dotted() string {
 }
 
 // BoardKeys is the settable-key vocabulary of a BOARD config.toml, derived by
-// reflection from the same raw decode struct Load reads: one registration, so
+// reflection from the same raw decode struct LoadBytes reads: one registration, so
 // the writer can never accept a key the reader ignores (or reject one it
 // honors), and `furrow vocab config-keys` lists a new key with no second one.
 func BoardKeys() []Key { return structKeys(reflect.TypeOf(raw{})) }

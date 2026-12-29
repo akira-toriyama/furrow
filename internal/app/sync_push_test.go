@@ -372,9 +372,9 @@ func TestSyncNeverTakesAnUnpushedCommitForALandedOne(t *testing.T) {
 // waited past the 30 seconds and got board-busy, which is not what they ask.
 func lockWaitForALoadedMachine(t *testing.T) {
 	t.Helper()
-	saved := BoardLockWait
-	BoardLockWait = 5 * time.Minute
-	t.Cleanup(func() { BoardLockWait = saved })
+	saved := boardLockWait
+	boardLockWait = 5 * time.Minute
+	t.Cleanup(func() { boardLockWait = saved })
 }
 
 // Five writers in one checkout, under the gate the projects board has.

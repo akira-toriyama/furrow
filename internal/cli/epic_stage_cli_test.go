@@ -425,7 +425,7 @@ func TestEpicShowDoneLineListsEveryDoneMember(t *testing.T) {
 			t.Setenv(app.EnvBoard, "")
 			t.Setenv(app.EnvDir, "")
 			scope := filepath.Join(t.TempDir(), "org")
-			if _, err := app.Init(filepath.Join(scope, "projects")); err != nil {
+			if _, err := initBoard(filepath.Join(scope, "projects")); err != nil {
 				t.Fatal(err)
 			}
 			board := filepath.Join(scope, "projects", app.DirName)

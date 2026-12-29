@@ -98,7 +98,7 @@ func pointerRepoLayout(t *testing.T) (scoped, board *app.App) {
 	t.Setenv(app.EnvDir, "")
 	root := t.TempDir()
 	central := filepath.Join(root, "central")
-	cboard, err := app.Init(central)
+	cboard, err := initBoard(central)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +285,7 @@ func localBoardLayout(t *testing.T, boardConfig string) (checkout, inside string
 	root := t.TempDir()
 	checkout = filepath.Join(root, "code")
 	inside = filepath.Join(checkout, "workspace")
-	board, err := app.Init(inside)
+	board, err := initBoard(inside)
 	if err != nil {
 		t.Fatal(err)
 	}

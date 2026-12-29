@@ -112,7 +112,7 @@ func TestIsSortField(t *testing.T) {
 	}
 }
 
-// TaskOrder is the tiebreak App.Due leans on once its primary key (the due
+// TaskOrder is the tiebreak ReadRun.Due leans on once its primary key (the due
 // instant) ties, so its TOTALITY is the contract: if two DISTINCT tasks could
 // compare 0, the caller would be back to depending on a sort's stability, which
 // is exactly the defect it exists to remove. Its second contract is that it

@@ -56,7 +56,7 @@ func TestCLIArchiveByIDRefusesALiveDep(t *testing.T) {
 // goes on the sweep after its dependent has.
 func TestCLIArchiveSweepHoldsLiveDeps(t *testing.T) {
 	dir := t.TempDir()
-	ia, err := app.Init(dir)
+	ia, err := initBoard(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

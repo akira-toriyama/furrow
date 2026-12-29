@@ -8,7 +8,7 @@ import (
 	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
-// AddSpec is one task to bulk-create via AddMany. Like Add, a nil Priority
+// AddSpec is one task to bulk-create (AddBatch). Like Add, a nil Priority
 // means "append in lane". Body follows Add's policy exactly — taken verbatim
 // when set, a "# <title>" heading seeded when empty.
 type AddSpec struct {
@@ -32,25 +32,19 @@ type AddSpec struct {
 	meta core.MetaValues
 }
 
-// AddMany creates several tasks in ONE write: every body, then the index.
+// addMany creates several tasks in ONE write: every body, then the index.
 // (Where nothing undoes a write that stops part-way — an unguarded store — an
-// interrupted import leaves orphan body files, which `furrow lint` reports.)
-// All lanes are validated up front so a bad spec fails before anything is
-// written.
-// source names the input a failing spec's error points into, as "--batch"
-// names AddBatch's; see specAt.
-func (a *App) AddMany(specs []AddSpec, source string) ([]core.Task, error) {
-	return a.addMany(specs, source)
-}
-
-// addMany is the ONE implementation of the task-creation rule — single Add is a
+// interrupted batch leaves orphan body files, which `furrow lint` reports.) Every
+// spec is validated up front, so a bad one fails before anything is written.
+//
+// It is the ONE implementation of the task-creation rule — single Add is a
 // one-element call of this (t-dk6w), so the bulk-vs-single divergence class
 // add_parity_test.go records (t-adx9: --value/--effort dropped; t-ek9y: --type
 // dropped; --check dropped; an unfolded title) is structurally impossible: a
 // rule added here exists on both paths by construction. source names the bulk
-// input in the error prefix ("--batch") — a failing spec
-// must be nameable in a batch; single Add passes "" and its errors keep the
-// classic single-task wording.
+// input in the error prefix ("--batch"; see specAt) — a failing spec must be
+// nameable in a batch; single Add passes "" and its errors keep the classic
+// single-task wording.
 func (a *App) addMany(specs []AddSpec, source string) ([]core.Task, error) {
 	if len(specs) == 0 {
 		return nil, nil

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"reflect"
 	"regexp"
 	"slices"
@@ -122,26 +121,12 @@ type rawMetaKey struct {
 	Description string  `toml:"description"`
 }
 
-// Load reads config.toml at path and returns the effective config plus any
-// clamp warnings (each a human-readable string). A missing file is not an
-// error: it returns Default() with no warnings. A malformed file IS an error
-// (the user wrote broken TOML — that is worth stopping for). An UNKNOWN key is
-// neither: it is ignored with a warning naming the file, line, and key.
-func Load(path string) (*Config, []string, error) {
-	// #nosec G304 -- path is furrow's own config location, resolved by the
-	// app layer from the store dir / XDG (never attacker-supplied).
-	data, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return Default(), nil, nil
-	}
-	if err != nil {
-		return nil, nil, err
-	}
-	return LoadBytes(data, path)
-}
-
-// LoadBytes is Load over in-memory content — the validation half of `config
-// set`, which must know what a document WOULD mean before writing it.
+// LoadBytes returns the effective config a config.toml with this content means,
+// plus any clamp warnings (each a human-readable string). path is what the
+// warnings and errors call the file; nothing is read from it, so `config set`
+// can ask what a document WOULD mean before writing it. A malformed file IS an
+// error (the user wrote broken TOML — that is worth stopping for). An UNKNOWN
+// key is not: it is ignored with a warning naming the file, line, and key.
 func LoadBytes(data []byte, path string) (*Config, []string, error) {
 	var r raw
 	unknown, mistyped, err := decodeSalvaging(data, &r, path)

@@ -750,8 +750,8 @@ func validateSortField(field string) error {
 //
 // The repo scope asks which checkout WORKS a task (QueryOpts.ByAssignee): a
 // task with an assignee repo is in that repo's next alone.
-func (a *App) Next(o QueryOpts) ([]core.Task, error) {
-	tasks, _, err := a.NextAndHeld(o)
+func (r *ReadRun) Next(o QueryOpts) ([]core.Task, error) {
+	tasks, _, err := r.NextAndHeld(o)
 	return tasks, err
 }
 
@@ -759,8 +759,13 @@ func (a *App) Next(o QueryOpts) ([]core.Task, error) {
 // date alone. They pass every other test of the same walk, the filters and the
 // epic scope included, so each one counted is a task the read lists once its day
 // comes. The limit caps the tasks and not the count.
-func (a *App) NextAndHeld(o QueryOpts) (tasks []core.Task, held int, err error) {
-	return a.NewReadRun().NextAndHeld(o)
+func (r *ReadRun) NextAndHeld(o QueryOpts) (tasks []core.Task, held int, err error) {
+	idx, scope, err := r.scoped(o)
+	if err != nil {
+		return nil, 0, err
+	}
+	o.ByAssignee = true
+	return r.a.nextIn(idx, scope, o)
 }
 
 // NextWorkedElsewhere counts the tasks a Next read with o leaves out for one
@@ -769,8 +774,15 @@ func (a *App) NextAndHeld(o QueryOpts) (tasks []core.Task, held int, err error) 
 // every other filter, the lanes, the deps and the epic scope ride along — so
 // the count is exactly what the assignee rule took out of this read. 0 for a
 // read of the whole board, which that rule does not narrow.
-func (a *App) NextWorkedElsewhere(o QueryOpts) (int, error) {
-	return a.NewReadRun().NextWorkedElsewhere(o)
+func (r *ReadRun) NextWorkedElsewhere(o QueryOpts) (int, error) {
+	if o.here() == "" {
+		return 0, nil
+	}
+	idx, scope, err := r.scoped(o)
+	if err != nil {
+		return 0, err
+	}
+	return r.a.workedElsewhereIn(idx, scope, o)
 }
 
 // workedElsewhereIn is NextWorkedElsewhere over a snapshot the caller holds.
@@ -802,8 +814,15 @@ type RepoHidden struct{ Drafts, Outside int }
 // epic, and an epic of other repos answered with nothing at all. A task assigned
 // to the read's repo is in the read, wherever it belongs. Without -e the repo is
 // what next is about, and nothing is counted.
-func (a *App) NextHiddenByRepo(o QueryOpts) (RepoHidden, error) {
-	return a.NewReadRun().NextHiddenByRepo(o)
+func (r *ReadRun) NextHiddenByRepo(o QueryOpts) (RepoHidden, error) {
+	if o.Epic == "" || o.here() == "" {
+		return RepoHidden{}, nil
+	}
+	idx, err := r.board()
+	if err != nil {
+		return RepoHidden{}, err
+	}
+	return r.a.hiddenByRepoIn(idx, o)
 }
 
 // hiddenByRepoIn is NextHiddenByRepo over a snapshot the caller holds.
@@ -876,8 +895,15 @@ func (a *App) QueueLane() string {
 // startAhead is how many tasks `next --lanes <those lanes>` lists and this does
 // not count: their start is still ahead, their own lane does not read it, and
 // the queue lane does (heldByStartOnceQueued).
-func (a *App) NextOutsideLanes(o QueryOpts) (lanes []LaneCount, startAhead int, err error) {
-	return a.NewReadRun().NextOutsideLanes(o)
+func (r *ReadRun) NextOutsideLanes(o QueryOpts) (lanes []LaneCount, startAhead int, err error) {
+	if len(o.Lanes) > 0 {
+		return nil, 0, nil
+	}
+	idx, scope, err := r.scoped(o)
+	if err != nil {
+		return nil, 0, err
+	}
+	return r.a.nextOutsideLanesIn(idx, scope, o)
 }
 
 // nextOutsideLanesIn is NextOutsideLanes over a snapshot the caller holds, for
@@ -922,8 +948,12 @@ type FocusHidden struct{ Other, Unfiled int }
 // the scoped one, neither capped, so -n cannot skew the difference. Every other
 // filter (-r, -l, -q, --lanes) rides along, so the count is exactly what
 // `furrow next --all-epics` would add.
-func (a *App) NextHiddenByFocus(o QueryOpts) (FocusHidden, error) {
-	return a.NewReadRun().NextHiddenByFocus(o)
+func (r *ReadRun) NextHiddenByFocus(o QueryOpts) (FocusHidden, error) {
+	idx, scope, err := r.scoped(o)
+	if err != nil {
+		return FocusHidden{}, err
+	}
+	return r.a.hiddenByFocusIn(idx, scope, o)
 }
 
 // hiddenByFocusIn is NextHiddenByFocus over a snapshot the caller holds.

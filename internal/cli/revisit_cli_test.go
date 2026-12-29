@@ -10,15 +10,24 @@ import (
 	"time"
 
 	"github.com/akira-toriyama/furrow/v12/internal/app"
-	"github.com/akira-toriyama/furrow/v12/internal/config"
 	"github.com/akira-toriyama/furrow/v12/internal/core"
-	"github.com/akira-toriyama/furrow/v12/internal/store/fsstore"
 )
 
 // pastClock stamps writes at a fixed past instant so tests can seed aged tasks.
 type pastClock struct{ t time.Time }
 
 func (c pastClock) Now() time.Time { return c.t.UTC().Truncate(time.Second) }
+
+// agedApp opens the board FURROW_DIR names with its clock that many days back.
+func agedApp(t *testing.T, days int) *app.App {
+	t.Helper()
+	a, err := app.Open(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Clock = pastClock{t: time.Now().AddDate(0, 0, -days)}
+	return a
+}
 
 type revisitRow struct {
 	ID      string `json:"id"`
@@ -149,7 +158,7 @@ func TestCLIRevisitNDJSON(t *testing.T) {
 // the real system clock.)
 func TestCLIRevisitConfigStaleDaysDefault(t *testing.T) {
 	dir := t.TempDir()
-	if _, err := app.Init(dir); err != nil {
+	if _, err := initBoard(dir); err != nil {
 		t.Fatal(err)
 	}
 	fdir := filepath.Join(dir, app.DirName)
@@ -159,12 +168,7 @@ func TestCLIRevisitConfigStaleDaysDefault(t *testing.T) {
 	t.Setenv(app.EnvDir, fdir)
 
 	// Seed an estimated task whose Updated is 30 days ago (so only `stale` can fire).
-	cfg, _, err := config.Load(filepath.Join(fdir, "config.toml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	st := fsstore.New(fdir, cfg.Lanes, cfg.IDPrefix, cfg.EpicIDPrefix, cfg.IDWidth)
-	aged := app.NewWithStore(st, cfg, pastClock{t: time.Now().AddDate(0, 0, -30)})
+	aged := agedApp(t, 30)
 	v, e := 3, 2
 	old, err := aged.Add("aged task", app.AddOpts{Lane: "ready", Value: &v, Effort: &e, Repos: []string{"o/r"}})
 	if err != nil {
@@ -238,13 +242,7 @@ func TestCLIRevisitHumanRowsEndWithSignals(t *testing.T) {
 // `furrow note` answers it. (Aged via a past-clock app over the same store, as above.)
 func TestCLIRevisitReadsWatchLanesFromConfig(t *testing.T) {
 	initStore(t)
-	fdir := os.Getenv(app.EnvDir)
-	cfg, _, err := config.Load(filepath.Join(fdir, "config.toml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	st := fsstore.New(fdir, cfg.Lanes, cfg.IDPrefix, cfg.EpicIDPrefix, cfg.IDWidth)
-	aged := app.NewWithStore(st, cfg, pastClock{t: time.Now().AddDate(0, 0, -45)})
+	aged := agedApp(t, 45)
 	old, err := aged.Add("check once the upstream fix ships", app.AddOpts{Lane: "waiting", Repos: []string{"o/r"}})
 	if err != nil {
 		t.Fatal(err)
