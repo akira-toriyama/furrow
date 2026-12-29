@@ -110,7 +110,8 @@ on:
           empty (the default) and the version is derived from the tag the caller
           pinned this reusable to (job.workflow_ref), so @vX.Y.Z runs binary
           vX.Y.Z automatically. Set it only when pinning a non-tag ref (a branch
-          or SHA), which has no release binary to derive.
+          or SHA), which has no release binary to derive. The release must have
+          the asset provenance.sigstore.jsonl; v12.0.0 and older do not.
         type: string
         default: ""
     secrets:
@@ -205,9 +206,13 @@ jobs:
 
       - name: Install furrow (pinned release binary, checksum + provenance verified)
         if: steps.gate.outputs.proceed == 'true'
+        # No token on purpose: nothing here may read the GitHub API. The jobs of
+        # one repo share one API limit, and `gh attestation verify` without
+        # --bundle reads the attestation through it. While a busy hour had the
+        # limit used up, every attempt was a 403, and the merged PR's task
+        # stayed open (t-2me5). Release assets do not count against that limit.
         env:
           VER: ${{ steps.furrow.outputs.version }}
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           ver="$VER"
@@ -215,6 +220,10 @@ jobs:
           file="furrow_${ver#v}_linux_amd64.tar.gz"
           curl -fsSL --retry 3 -o "/tmp/$file" "$base/$file"
           curl -fsSL --retry 3 -o /tmp/furrow-checksums.txt "$base/checksums.txt"
+          curl -fsSL --retry 3 -o /tmp/provenance.sigstore.jsonl "$base/provenance.sigstore.jsonl" || {
+            echo "::error title=furrow not installed::could not download provenance.sigstore.jsonl of furrow $ver. v12.0.0 and older do not have it: if furrow-version names one of them, pass a later release. Otherwise re-run this job."
+            exit 1
+          }
           # Match the filename as a WHOLE FIELD, not a substring. Since v0.8.0 the
           # release also ships per-archive SBOMs, and checksums.txt lists them —
           # their names EXTEND the archive's ("…tar.gz.spdx.sbom.json"), so an
@@ -232,14 +241,14 @@ jobs:
           # matches THIS release's own checksums.txt (self-consistent — a forged
           # release could ship a matching pair). `gh attestation verify` also proves
           # the artifact was built by furrow's release workflow. Fail-closed.
-          # Releases from v0.6.2+ are attested; the version is this workflow's own
-          # tag, so verify only ever runs against an attested build.
-          # Bounded retry (mirrors the artifact/checksum curls' `--retry 3`): the
-          # attestations API / Sigstore transparency log can blip, and this step is
-          # fail-closed — don't drop a genuinely-attested release's lane sync on a
-          # transient hiccup. Still hard-fails after the last attempt.
+          # The bundle comes from the release it vouches for, and that is enough:
+          # its signature names the workflow that made it, and --signer-workflow
+          # accepts release.yml's alone.
+          # Bounded retry: gh downloads Sigstore's trust root first, and that can
+          # blip. Still hard-fails after the last attempt.
           for i in 1 2 3; do
             if gh attestation verify "/tmp/$file" \
+                 --bundle /tmp/provenance.sigstore.jsonl \
                  --repo akira-toriyama/furrow \
                  --signer-workflow akira-toriyama/furrow/.github/workflows/release.yml; then
               break

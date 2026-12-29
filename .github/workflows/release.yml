@@ -109,11 +109,27 @@ jobs:
       # verifies it with `gh attestation verify` after the sha256 check, so the
       # integrity chain no longer rests solely on the same release's checksums.txt.
       - name: Attest release artifacts
+        id: provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
             dist/*.tar.gz
             dist/checksums.txt
+
+      # The attestation as a release asset, which sync-task-lane.yml verifies
+      # against: reading it from GitHub instead takes an API call, which fails
+      # while the calling repo's API limit is used up (t-2me5).
+      # Before the SBOM steps, so that a failed one cannot leave a published
+      # release that no caller can install.
+      - name: Publish the provenance bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          cp "$BUNDLE" provenance.sigstore.jsonl
+          gh release upload "$TAG" provenance.sigstore.jsonl --clobber --repo "$GITHUB_REPOSITORY"
 
       # The SBOM attest steps need CONCRETE paths. actions/attest glob-expands
       # `subject-path` but NOT `sbom-path` (it fs.stat()s the raw string), so a
