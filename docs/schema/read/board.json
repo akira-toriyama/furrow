@@ -4,7 +4,7 @@
   "description": "What `furrow board --json` prints; --ndjson prints it on one line. It describes this version of furrow. Every key is always there but those whose description says when, and null means no value. What the keys hold: `furrow board --help`.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["store","copy_of","source","mode","layout","scope_repo","auto_filter","autocommit","lanes","next_lanes","default_lane","done_lane","terminal","start_ignore_lanes","due_ignore_lanes","epic_id_prefix","epic_lanes","epic_default_lane","epic_active_lane","epic_standing_lane","epic_done_lane","epic_closed_lanes","epic_max_active_per_repo","stale_days","archive_older_than_days","timezone","meta_keys","schema_version","binary_schema_version","schema_state","writable","git"],
+  "required": ["store","copy_of","source","mode","layout","scope_repo","auto_filter","autocommit","lanes","next_lanes","default_lane","done_lane","terminal","start_ignore_lanes","due_ignore_lanes","id_prefix","id_width","epic_id_prefix","epic_lanes","epic_default_lane","epic_active_lane","epic_standing_lane","epic_done_lane","epic_closed_lanes","epic_max_active_per_repo","stale_days","archive_older_than_days","timezone","meta_keys","schema_version","binary_schema_version","schema_state","writable","git"],
   "properties": {
     "store": { "type": "string" },
     "copy_of": { "type": "string" },
@@ -21,6 +21,8 @@
     "terminal": { "type": "array", "items": { "type": "string" } },
     "start_ignore_lanes": { "type": "array", "items": { "type": "string" } },
     "due_ignore_lanes": { "type": "array", "items": { "type": "string" } },
+    "id_prefix": { "type": "string" },
+    "id_width": { "type": "integer" },
     "epic_id_prefix": { "type": "string" },
     "epic_lanes": { "type": "array", "items": { "type": "string" } },
     "epic_default_lane": { "type": "string" },

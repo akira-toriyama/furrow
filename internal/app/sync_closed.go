@@ -198,6 +198,20 @@ func endedUpstream(ctx context.Context, r *gitrepo.Repo, spec, base, upstream st
 	return out
 }
 
+// shardAt is the shard at path in the commit rev, decoded; nil when rev holds
+// none and when what it holds does not decode.
+func shardAt[S any](ctx context.Context, r *gitrepo.Repo, rev, path string, decode func([]byte) (*S, error)) *S {
+	data := r.FileAt(ctx, rev, path)
+	if data == nil {
+		return nil
+	}
+	shard, err := decode(data)
+	if err != nil {
+		return nil
+	}
+	return shard
+}
+
 // taskShardAt returns id's shard as rev holds it — the hot one, else the
 // archive's copy — and whether it is the hot one; nil when rev holds neither.
 func taskShardAt(ctx context.Context, r *gitrepo.Repo, spec, rev, id string) (data []byte, hot bool) {
@@ -303,24 +317,14 @@ type closeDispute struct {
 // merge base at all. The caller words the remedy without ids and omits
 // details.occurrences.
 func closeDisputes(ctx context.Context, r *gitrepo.Repo, spec, local, upstream string, cs []shardConflict) (ds []closeDispute, read bool) {
-	taskAt := func(rev, path string) *core.Task {
-		data := r.FileAt(ctx, rev, path)
-		if data == nil {
-			return nil
-		}
-		t, err := core.UnmarshalTask(data)
-		if err != nil {
-			return nil
-		}
-		return t
-	}
 	prefix := specJoin(spec, "tasks/")
 	for _, c := range cs {
 		name, ok := strings.CutPrefix(c.Path, prefix)
 		if !ok || !strings.HasSuffix(name, ".json") || strings.Contains(name, "/") || !slices.Contains(c.Fields, "closed") {
 			continue
 		}
-		mine, theirs := taskAt(local, c.Path), taskAt(upstream, c.Path)
+		mine := shardAt(ctx, r, local, c.Path, core.UnmarshalTask)
+		theirs := shardAt(ctx, r, upstream, c.Path, core.UnmarshalTask)
 		if mine == nil || theirs == nil || mine.Closed == nil || theirs.Closed == nil {
 			continue
 		}

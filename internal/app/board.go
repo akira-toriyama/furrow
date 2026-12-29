@@ -99,7 +99,12 @@ type BoardVocab struct {
 	// in a lane with no such row (t-yp8r).
 	StartIgnoreLanes []string `json:"start_ignore_lanes"`
 	DueIgnoreLanes   []string `json:"due_ignore_lanes"`
-	EpicIDPrefix     string   `json:"epic_id_prefix"` // prefix a new epic id gets ([ids].epic_prefix)
+	// The shape of the ids the board draws ([ids]): a prefix, then IDWidth random
+	// characters, for a task and an epic alike. An id drawn before the board
+	// changed its config keeps the shape it has.
+	IDPrefix     string `json:"id_prefix"`      // prefix a new task id gets ([ids].prefix)
+	IDWidth      int    `json:"id_width"`       // how many characters follow the prefix ([ids].width)
+	EpicIDPrefix string `json:"epic_id_prefix"` // prefix a new epic id gets ([ids].epic_prefix)
 	// The epic lanes and their roles ([epic.lanes]). A reader tells an epic's
 	// state by these, never by a lane's name: the names are the board's own.
 	EpicLanes            []string `json:"epic_lanes"`               // every epic lane, in listing order
@@ -312,6 +317,8 @@ func (a *App) boardVocab() BoardVocab {
 		Terminal:             inLaneOrder(a.Cfg.Lanes, a.Cfg.Terminal),
 		StartIgnoreLanes:     inLaneOrder(a.Cfg.Lanes, a.startSkipLanes()),
 		DueIgnoreLanes:       inLaneOrder(a.Cfg.Lanes, a.dueSkipLanes()),
+		IDPrefix:             a.Cfg.IDPrefix,
+		IDWidth:              a.Cfg.IDWidth,
 		EpicIDPrefix:         a.Cfg.EpicIDPrefix,
 		EpicLanes:            slices.Clone(epics.Order),
 		EpicDefaultLane:      epics.Default,

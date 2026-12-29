@@ -58,6 +58,7 @@ var lintCodes = map[string]bool{
 	"dangling-link":           true,
 	"dep-cycle":               true,
 	"dep-missing":             true,
+	"dep-parked":              true,
 	"done-draft":              true,
 	"done-unclosed":           true,
 	"due-inversion":           true,

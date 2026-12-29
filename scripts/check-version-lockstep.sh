@@ -94,11 +94,13 @@ echo "ok — go.mod's module path carries the release pin's major (/v$major)"
 
 # vendorHash freshness. A flake cannot re-derive the vendored-module hash at
 # eval time, so flake.nix carries a stamp of the go.sum its vendorHash was
-# computed against; when go.mod/go.sum change and the re-pin ritual (fakeHash →
-# nix build → paste) is skipped, every `nix build`/`nix run` is already failing
+# computed against; when go.mod/go.sum change and nobody runs
+# scripts/repin-vendorhash.sh, every `nix build`/`nix run` is already failing
 # with a fixed-output hash mismatch — this catches it at check/CI time, with no
 # nix on the runner (#127 shipped exactly that breakage: it dropped every charm
-# module from go.sum and left the pre-removal vendorHash in place).
+# module from go.sum and left the pre-removal vendorHash in place). Both errors
+# name that script alone: it writes the stamps only after a `nix build` passed,
+# and a stamp written by hand would turn this check green with no such proof.
 stamp="$(sed -n 's/^[[:space:]]*# go\.sum sha256: \([0-9a-f]\{64\}\).*/\1/p' flake.nix | head -1)"
 if command -v shasum >/dev/null 2>&1; then
   gosum="$(shasum -a 256 go.sum | cut -d' ' -f1)"
@@ -107,9 +109,9 @@ else
 fi
 
 if [ -z "$stamp" ]; then
-  echo "✖ flake.nix carries no '# go.sum sha256: <hash>' stamp — the vendorHash" >&2
-  echo "  freshness guard has nothing to compare. Re-add the stamp line:" >&2
-  echo "  # go.sum sha256: $gosum" >&2
+  echo "✖ flake.nix carries no '# go.sum sha256: <hash>' stamp, so nothing shows that" >&2
+  echo "  its vendorHash was derived from this go.sum. Re-pin, which writes the stamp:" >&2
+  echo "  sh scripts/repin-vendorhash.sh   # needs nix; writes flake.nix" >&2
   exit 1
 fi
 
@@ -120,9 +122,7 @@ if [ "$stamp" != "$gosum" ]; then
   echo >&2
   echo "nix build is broken right now (fixed-output hash mismatch). Re-pin with" >&2
   echo "  sh scripts/repin-vendorhash.sh   # needs nix; writes flake.nix" >&2
-  echo "(= set vendorHash = pkgs.lib.fakeHash, nix build .#, paste the 'got:' hash," >&2
-  echo "   refresh the '# go.sum sha256:' stamp to $gosum)" >&2
   exit 1
 fi
 
-echo "ok — flake.nix vendorHash stamp matches go.sum (re-pin ritual not skipped)"
+echo "ok — flake.nix vendorHash stamp matches go.sum"

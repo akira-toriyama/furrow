@@ -154,17 +154,7 @@ func incomingChange(ctx context.Context, r *gitrepo.Repo, spec, path string, sta
 		return ch, false
 	}
 	archived := func(rev string) bool { return r.FileAt(ctx, rev, specJoin(spec, "archive/tasks/"+name)) != nil }
-	taskAt := func(rev string) *core.Task {
-		data := r.FileAt(ctx, rev, path)
-		if data == nil {
-			return nil
-		}
-		t, err := core.UnmarshalTask(data)
-		if err != nil {
-			return nil
-		}
-		return t
-	}
+	taskAt := func(rev string) *core.Task { return shardAt(ctx, r, rev, path, core.UnmarshalTask) }
 	ch.ID = strings.TrimSuffix(name, ".json")
 	switch status {
 	case 'A':

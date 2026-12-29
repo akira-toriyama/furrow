@@ -226,8 +226,11 @@ func refineRead(a *app.App, lanes laneValues, read string) func(owner reflect.Ty
 				n.Enum = app.IncomingKindList()
 			}
 		case "mode":
-			if owner == reflect.TypeFor[app.BoardInfo]() {
+			switch owner {
+			case reflect.TypeFor[app.BoardInfo]():
 				n.Enum = config.Modes()
+			case reflect.TypeFor[app.BoardEntry]():
+				n.Enum = append(config.Modes(), "") // a board whose config was not read
 			}
 		case "layout":
 			if owner == reflect.TypeFor[app.BoardInfo]() {

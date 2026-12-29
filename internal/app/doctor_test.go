@@ -814,3 +814,150 @@ func TestDoctorNoBoardsIsInfoWhereTheWalkAnswers(t *testing.T) {
 		}
 	})
 }
+
+// Which boards of a machine are standalone and which commit after each write:
+// `furrow board` answers it for the cwd's board alone, so a [[board]] whose
+// autocommit had landed under the entry before it was found only by a cd into
+// each board (t-hbke). Every row answers what `board` answers there.
+func TestDoctorSaysModeAndAutocommitOfEveryBoard(t *testing.T) {
+	t.Setenv(EnvDir, "")
+	t.Setenv(EnvBoard, "")
+	_, standalone := standaloneRepo(t, true)
+	_, shared, _ := setupClones(t)
+	unlisted := t.TempDir()
+	mustInitBoard(t, unlisted)
+	missing := filepath.Join(t.TempDir(), "gone")
+	testutil.UserConfig(t, storeEntry(filepath.Join(standalone, DirName), standalone, true)+
+		storeEntry(filepath.Join(shared, DirName), shared, false)+
+		storeEntry(filepath.Join(missing, DirName), t.TempDir(), true))
+
+	r := mustDoctor(t, unlisted)
+	got := map[string]DoctorBoard{}
+	for _, b := range r.Boards {
+		got[filepath.Dir(b.Store)] = b
+	}
+	for _, c := range []struct {
+		name, dir, mode string
+		autocommit      bool
+	}{
+		{"standalone", standalone, config.ModeStandalone, true},
+		{"shared", shared, config.ModeShared, false},
+		{"no entry names it", unlisted, config.ModeShared, false},
+		{"not on disk: the mode was not read, the user config was", missing, "", true},
+	} {
+		b, ok := got[c.dir]
+		if !ok {
+			t.Errorf("%s: no row for %s in %+v", c.name, c.dir, r.Boards)
+			continue
+		}
+		if b.Mode != c.mode || b.AutoCommit != c.autocommit {
+			t.Errorf("%s: mode %q, autocommit %t; want %q, %t", c.name, b.Mode, b.AutoCommit, c.mode, c.autocommit)
+		}
+		if !b.Exists {
+			continue
+		}
+		if info := openBoard(t, c.dir).Board(); info.Mode != b.Mode || info.AutoCommit != b.AutoCommit {
+			t.Errorf("%s: `board` there answers mode %q, autocommit %t; doctor %q, %t", c.name, info.Mode, info.AutoCommit, b.Mode, b.AutoCommit)
+		}
+	}
+}
+
+// The bodies no commit holds as they are now. On a standalone board the commits
+// are the only backup, and doctor said nothing of a body edited by hand there
+// (t-hbke). It is a count and never a finding: the machine stays healthy.
+func TestDoctorCountsTheUncommittedBodies(t *testing.T) {
+	t.Setenv(EnvDir, "")
+	t.Setenv(EnvBoard, "")
+	git, dir := standaloneRepo(t, false)
+	testutil.UserConfig(t, storeEntry(filepath.Join(dir, DirName), dir, true))
+	add := func(title string) string {
+		t.Helper()
+		task, err := openBoard(t, dir).Add(title, AddOpts{Body: title + "\n"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return task.ID
+	}
+	commit := func() {
+		t.Helper()
+		gittest.RunGit(t, git, dir, "add", "-A")
+		gittest.RunGit(t, git, dir, "commit", "-q", "-m", "board")
+	}
+	want := func(when string, n int) {
+		t.Helper()
+		r := mustDoctor(t, dir)
+		if len(r.Boards) != 1 || r.Boards[0].Git != (DoctorGit{State: GitNoUpstream, UncommittedBodies: n}) {
+			t.Errorf("%s: boards = %+v, want one, %s with %d uncommitted bodies", when, r.Boards, GitNoUpstream, n)
+		}
+		if !r.Healthy {
+			t.Errorf("%s: an uncommitted body is no problem: %+v", when, r.Problems)
+		}
+	}
+
+	edited, removed := add("edited"), add("removed")
+	want("before the first commit", 2)
+	commit()
+	want("all committed", 0)
+	handEdit(t, dir, edited, "by hand\n")
+	want("one edited by hand", 1)
+	add("new")
+	want("and one new", 2)
+	if err := os.Remove(filepath.Join(dir, DirName, filepath.FromSlash(core.BodyPath(removed)))); err != nil {
+		t.Fatal(err)
+	}
+	want("and one removed", 3)
+	commit()
+	writeFile(t, filepath.Join(dir, DirName, "bodies", "note.txt"), "no body\n")
+	cfg := filepath.Join(dir, DirName, "config.toml")
+	b, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, cfg, string(b)+"\n# edited\n")
+	want("only files that are no body", 0)
+	gittest.RunGit(t, git, dir, "rm", "-q", "--cached", DirName+"/"+core.BodyPath(edited))
+	want("one taken out of the index and left on disk", 1)
+}
+
+// The standalone recipe without its `git init`: the code repo around the board
+// ignores it, so git status has nothing to say of bodies that are in no commit.
+func TestDoctorCountsTheBodiesOfABoardThatGitIgnores(t *testing.T) {
+	git := gittest.GitOrSkip(t)
+	code := t.TempDir()
+	gittest.RunGit(t, git, code, "init", "-q", "-b", "main")
+	writeFile(t, filepath.Join(code, ".git", "info", "exclude"), "board/\n")
+	board := filepath.Join(code, "board")
+	store := mustInitBoard(t, board)
+	for _, title := range []string{"one", "two"} {
+		if _, err := openBoard(t, board).Add(title, AddOpts{Body: title + "\n"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	testutil.UserConfig(t, storeEntry(store, code, true))
+
+	r := mustDoctor(t, code)
+	if len(r.Boards) != 1 || r.Boards[0].Git != (DoctorGit{State: GitNoUpstream, UncommittedBodies: 2}) {
+		t.Errorf("boards = %+v, want one with 2 uncommitted bodies", r.Boards)
+	}
+}
+
+// Where git cannot say what is uncommitted, the column says so instead of 0,
+// and the finding about unpushed commits, which git could answer, stays.
+func TestDoctorSaysWhenTheUncommittedBodiesCannotBeCounted(t *testing.T) {
+	git, clone, _ := setupClones(t)
+	if _, err := openBoard(t, clone).Add("unpushed", AddOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	gittest.RunGit(t, git, clone, "add", "-A")
+	gittest.RunGit(t, git, clone, "commit", "-q", "-m", "unpushed")
+	writeFile(t, filepath.Join(clone, ".git", "index"), "no index\n")
+	testutil.UserConfig(t, testutil.BoardEntry(filepath.Join(clone, DirName), "", clone))
+
+	r := mustDoctor(t, "")
+	if len(r.Boards) != 1 || r.Boards[0].Git != (DoctorGit{State: GitUnavailable}) {
+		t.Errorf("boards = %+v, want one whose git state is %q", r.Boards, GitUnavailable)
+	}
+	if len(findProblems(r, "board-ahead")) != 1 {
+		t.Errorf("want the board-ahead finding still: %+v", r.Problems)
+	}
+}
