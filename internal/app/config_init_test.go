@@ -1,8 +1,10 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -112,6 +114,50 @@ func TestInitGlobalConfig_FlagsOverrideDerivation(t *testing.T) {
 	}
 	if len(global.Boards[0].Scopes) != 1 || global.Boards[0].Scopes[0] != "/explicit/scope" {
 		t.Errorf("flag --scope ignored; got %v", global.Boards[0].Scopes)
+	}
+}
+
+// A --path discovery refuses as no store is refused before the file is written.
+// It was written, `config init` said that the directories under the scope "now
+// resolve" to it, the next command was exit 2, and a second `config init` was
+// refused because the file existed (t-9frn).
+func TestInitGlobalConfig_RefusesAPathThatIsNoStore(t *testing.T) {
+	root := canonicalPath(t.TempDir())
+	repo := filepath.Join(root, "org", "proj")
+	if _, err := Init(repo); err != nil {
+		t.Fatal(err)
+	}
+	board := filepath.Join(repo, DirName)
+	cfgHome := testutil.ConfigHome(t)
+	cfgPath := filepath.Join(cfgHome, "furrow", "config.toml")
+	relative, err := filepath.Rel(filepath.Dir(cfgPath), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range []string{repo, repo + "/", relative} {
+		_, err := InitGlobalConfig(root, path, nil)
+		fe := core.AsError(err)
+		if fe == nil || fe.Code != core.CodeValidation || !slices.Equal(fe.Candidates, []string{board}) ||
+			!strings.Contains(fe.Msg, fmt.Sprintf("--path %q is not a furrow store but the directory holding its .furrow; did you mean %q?", path, board)) {
+			t.Errorf("--path %s = %+v, want exit 2 naming %s", path, err, board)
+		}
+		if exists(filepath.Dir(cfgPath)) {
+			t.Fatalf("--path %s: a refused init left %s behind", path, filepath.Dir(cfgPath))
+		}
+	}
+
+	// The path it names is taken, with nothing in the way.
+	w, err := InitGlobalConfig(root, board, nil)
+	if err != nil || w.Store != board {
+		t.Fatalf("--path %s = %+v, %v; want it written", board, w, err)
+	}
+	sibling := filepath.Join(root, "org", "sibling")
+	if err := os.MkdirAll(sibling, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := discover(sibling); err != nil || res.Dir != board {
+		t.Errorf("a sibling checkout resolves to %+v, %v; want %s", res, err, board)
 	}
 }
 

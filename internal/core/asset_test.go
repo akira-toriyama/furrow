@@ -70,6 +70,17 @@ func TestAttachLine(t *testing.T) {
 	if got := AttachLine("SHOT.PNG", "assets/t-1-SHOT.PNG"); got != "![SHOT.PNG](assets/t-1-SHOT.PNG)" {
 		t.Errorf("uppercase image line = %q", got)
 	}
+	// The name is the link's text, and a bracket in it does not end the text.
+	for name, want := range map[string]string{
+		"b].txt":           `[b\].txt](assets/t-1-x)`,
+		"[draft] plan.txt": `[\[draft\] plan.txt](assets/t-1-x)`,
+		`b\].txt`:          `[b\\\].txt](assets/t-1-x)`,
+		"[[t-2]].txt":      `[\[\[t-2\]\].txt](assets/t-1-x)`,
+	} {
+		if got := AttachLine(name, "assets/t-1-x"); got != want {
+			t.Errorf("AttachLine(%q) = %s, want %s", name, got, want)
+		}
+	}
 }
 
 func TestAssetPathAndRef(t *testing.T) {

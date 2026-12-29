@@ -100,7 +100,7 @@ func undefinableMetaKey(w string) (string, bool) {
 // at path, of the key w opens with: for a warning the app layer makes about a
 // value Load keeps as written (default_repo).
 func Located(data []byte, path, w string) string {
-	return located(path, keyLines(data), w)
+	return located(path, keyLines(withoutBOM(data)), w)
 }
 
 // EmptyLine is what to write by hand for `config set <key> ""`, which writes no

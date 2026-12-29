@@ -61,16 +61,21 @@ var everyRe = regexp.MustCompile(`^every (-?[0-9]+) (day|days|week|weeks|month|m
 // rulePart is one NAME=value of a raw RRULE line.
 type rulePart struct{ name, value string }
 
-// ruleParts splits a raw line, typed or stored, the way the library does. Five
+// ruleParts splits a raw line, typed or stored, the way the library does. Six
 // things a line says are gone from the option the library parses it into: that
-// a part was written twice (the last one wins), a COUNT=0, an INTERVAL=0 and
-// the 0 of a BYDAY=0FR (each is the option's "none"), and that an UNTIL was a
-// bare DATE. Both doors, Compile and build, read them here, so they cannot
-// disagree about a line.
+// a part was written twice (the last one wins), a COUNT=0, an INTERVAL=0, the 0
+// of a BYDAY=0FR and an UNTIL at Go's zero time (each is the option's "none"),
+// and that an UNTIL was a bare DATE. Both doors, Compile and build, read them
+// here, so they cannot disagree about a line.
 func ruleParts(line string) []rulePart {
 	line = strings.ToUpper(strings.TrimSpace(line))
-	line = line[strings.LastIndex(line, "\n")+1:] // a DTSTART may stand on a line of its own
 	var out []rulePart
+	if i := strings.LastIndex(line, "\n"); i >= 0 { // a DTSTART may stand on a line of its own
+		if at := strings.IndexAny(line, ";:"); at >= 0 && line[:at] == "DTSTART" {
+			out = append(out, rulePart{"DTSTART", line[at+1 : i]})
+		}
+		line = line[i+1:]
+	}
 	for _, p := range strings.Split(strings.TrimPrefix(line, "RRULE:"), ";") {
 		name, value, _ := strings.Cut(p, "=")
 		out = append(out, rulePart{name, value})
@@ -194,10 +199,41 @@ func weekStartFault(value string) string {
 	return fmt.Sprintf("must be a weekday (%s)", strings.Join(weekdayCodes, ", "))
 }
 
+// freqFault is numberFault for a FREQ. One finer than DAILY passes here, because
+// refuseSubDaily says why it is refused.
+func freqFault(value string) string {
+	if _, err := rrule.StrToFreq(value); err != nil {
+		return "must be one of DAILY, WEEKLY, MONTHLY, YEARLY"
+	}
+	return ""
+}
+
+// ruleNames are the parts a rule may have (RFC 5545 §3.3.10, and the library's
+// BYEASTER), but for the three furrow refuses (subDailyParts).
+var ruleNames = []string{
+	"FREQ", "INTERVAL", "COUNT", "UNTIL", "WKST", "BYDAY", "BYMONTH",
+	"BYMONTHDAY", "BYYEARDAY", "BYWEEKNO", "BYSETPOS", "BYEASTER",
+}
+
+// dtstartFault is why a DTSTART is refused, whatever it says and in either raw
+// spelling (a `DTSTART=` term of the `;`-list, or a leading `DTSTART:` or
+// `DTSTART;TZID=…` line: ruleParts reads both).
+//
+// A series counts from repeat_anchor, the first occurrence's own date, and from
+// nothing else: the stored line is rendered without a DTSTART and the expander
+// assigns the anchor over whatever one was parsed. So a DTSTART can only ever be
+// a value furrow took and then ignored, which is the one outcome worse than a
+// refusal, and the shard schema publishes the promise that no line has one.
+const dtstartFault = "is not accepted — the series counts from the task's own date (its due, or its start when it has no due), which furrow stores as its repeat_anchor; drop the DTSTART"
+
 // untilFault is numberFault for an UNTIL. The layouts are the library's, which
 // picks one by the length of the value (rrule-go v1.8.2 str.go:27); the one
 // with a clock and no Z is taken and not offered, because it reads as UTC and
 // does not say so.
+//
+// The first second of the year 1 is refused, because it is Go's zero time: the
+// library reads that as no UNTIL, and a rule typed with an end was stored
+// without one. A bare DATE names its day's end, which is not zero.
 func untilFault(value string) string {
 	layout := rrule.DateTimeFormat
 	switch len(value) {
@@ -206,8 +242,12 @@ func untilFault(value string) string {
 	case len(rrule.LocalDateTimeFormat):
 		layout = rrule.LocalDateTimeFormat
 	}
-	if _, err := time.Parse(layout, value); err != nil {
-		return "must be a date that exists, as YYYYMMDD (the whole day), or an instant in UTC, as YYYYMMDDTHHMMSSZ"
+	const write = "as YYYYMMDD (the whole day), or an instant in UTC, as YYYYMMDDTHHMMSSZ"
+	switch t, err := time.Parse(layout, value); {
+	case err != nil:
+		return "must be a date that exists, " + write
+	case layout != rrule.DateFormat && t.Truncate(time.Second).IsZero():
+		return "is before every date a series can have, so it ends nothing — write the last date, " + write
 	}
 	return ""
 }
@@ -226,6 +266,10 @@ func refuseValues(parts []rulePart, typed string) error {
 		}
 		word, why := p.name, ""
 		switch _, list := numberLists[p.name]; {
+		case p.name == "DTSTART":
+			why = dtstartFault
+		case p.name == "FREQ":
+			why = freqFault(p.value)
 		case p.name == "COUNT" || p.name == "INTERVAL":
 			word, why = strings.ToLower(p.name), numberFault(p.name, p.value)
 		case p.name == "BYDAY":
@@ -236,6 +280,9 @@ func refuseValues(parts []rulePart, typed string) error {
 			why = untilFault(p.value)
 		case list:
 			why = listFault(p.name, p.value)
+		case p.name != "": // an empty one is a stray `;`, which the library refuses
+			// Quoted, or the space in `FREQ=DAILY; COUNT=3` is not seen.
+			word, why = strconv.Quote(p.name), "names no part of a rule; write one of "+strings.Join(ruleNames, ", ")+", or drop it"
 		}
 		if why == "" {
 			continue
@@ -336,13 +383,6 @@ func Compile(spec string, resolveDate func(string) (time.Time, error)) (string, 
 	if err := refuseSubDaily(opt); err != nil {
 		return "", err
 	}
-	// A DTSTART is the other property furrow cannot honour: RRuleString() drops
-	// it on the way to disk and build() overwrites it with the anchor, so
-	// accepting one would store a rule that silently disagrees with what was
-	// typed. Refusing keeps the promise the shard schema already publishes.
-	if err := refuseDtstart(opt); err != nil {
-		return "", err
-	}
 	if err := refuseOutOfReach(opt); err != nil {
 		return "", err
 	}
@@ -370,21 +410,6 @@ func refuseSubDaily(opt *rrule.ROption) error {
 	return nil
 }
 
-// refuseDtstart rejects a DTSTART, in either raw spelling (a `DTSTART=` term of
-// the `;`-list, or a leading `DTSTART:`/`DTSTART;TZID=…` line) — the parsed
-// ROption carries both the same way.
-//
-// A series counts from repeat_anchor, the first occurrence's own date, and from
-// nothing else: the stored line is rendered without a DTSTART and the expander
-// assigns the anchor over whatever one was parsed. So a DTSTART can only ever be a value furrow
-// took and then ignored, which is the one outcome worse than a refusal.
-func refuseDtstart(opt *rrule.ROption) error {
-	if !opt.Dtstart.IsZero() {
-		return fmt.Errorf("a DTSTART is not accepted in a rule — the series counts from the task's own date (its due, or its start when it has no due), which furrow stores as its repeat_anchor; drop the DTSTART")
-	}
-	return nil
-}
-
 // Easter falls on March 22 to April 25, so these are the offsets that stay
 // inside Easter's own year whichever day it is: January 1 at the earliest,
 // December 31 at the latest.
@@ -394,13 +419,14 @@ const (
 )
 
 // refuseOutOfReach rejects a number with no day to count to: one that counts past
-// its period (a weekday past the 5th of a month, a day from Easter that leaves
-// Easter's year), and a numbered weekday in a rule with no period to count it in.
+// its period (a weekday past the 5th of a month or the 53rd of a year, a day
+// from Easter that leaves Easter's year), and a numbered weekday in a rule with
+// no period to count it in.
 //
-// The library bounds neither of the first two (it holds every BYDAY number to
-// the year's 53, and a BYEASTER to nothing) and indexes its day tables with the
-// result unchecked (rrule-go v1.8.2 rrule.go:469, :472 and :485), so expanding
-// `FREQ=MONTHLY;BYDAY=+20FR` or `FREQ=YEARLY;BYEASTER=300` was a panic.
+// The library holds every BYDAY number to the year's 53, in words that name no
+// part, and bounds neither the month's nor a BYEASTER: it indexes its day tables
+// with the result unchecked (rrule-go v1.8.2 rrule.go:469, :472 and :485), so
+// expanding `FREQ=MONTHLY;BYDAY=+20FR` or `FREQ=YEARLY;BYEASTER=300` was a panic.
 //
 // A BYDAY number counts within a month under MONTHLY, and under YEARLY when a
 // BYMONTH narrows it (RFC 5545 §3.3.10); under YEARLY alone it counts within the
@@ -423,6 +449,8 @@ func refuseOutOfReach(opt *rrule.ROption) error {
 			return fmt.Errorf("BYDAY=%s numbers a weekday beside a BYWEEKNO, and a week has only one of each weekday (RFC 5545 forbids the pair) — drop the number (BYDAY=%s), or drop the BYWEEKNO", w, plain)
 		case inMonth && (n > 5 || n < -5):
 			return fmt.Errorf("BYDAY=%s counts within a month, and no month has more than 5 of one weekday, so it has no occurrence — use +1 to +5, or -1 to -5", w)
+		case n > 53 || n < -53:
+			return fmt.Errorf("BYDAY=%s counts within a year, and no year has more than 53 of one weekday, so it has no occurrence — use +1 to +53, or -1 to -53", w)
 		}
 	}
 	for _, n := range opt.Byeaster {
@@ -885,12 +913,7 @@ func build(line string, anchor time.Time, edge Edge, loc *time.Location) (series
 	if err != nil {
 		return series{}, err
 	}
-	// The refusals read the PARSED LINE, before the anchor is assigned over
-	// Dtstart below — a DTSTART check after it would refuse every rule.
 	if err := refuseSubDaily(opt); err != nil {
-		return series{}, fmt.Errorf("stored recurrence rule %q: %v", line, err)
-	}
-	if err := refuseDtstart(opt); err != nil {
 		return series{}, fmt.Errorf("stored recurrence rule %q: %v", line, err)
 	}
 	if err := refuseOutOfReach(opt); err != nil {
@@ -899,10 +922,9 @@ func build(line string, anchor time.Time, edge Edge, loc *time.Location) (series
 	if err := refuseZeroWeekday(parts); err != nil {
 		return series{}, fmt.Errorf("stored recurrence rule %q: %v", line, err)
 	}
-	// The anchor is what the series counts from: a DTSTART the line carries is
-	// overwritten, never honoured, which is why Compile and the refusal above
-	// turn one away. It enters the library in the gap-free frame, so every
-	// occurrence comes back in that frame too.
+	// The anchor is what the series counts from (dtstartFault). It enters the
+	// library in the gap-free frame, so every occurrence comes back in that frame
+	// too.
 	opt.Dtstart = anchorFrame(anchor, edge, loc)
 	if !opt.Until.IsZero() {
 		// UNTIL is stored as a true instant and the library compares it against

@@ -312,20 +312,41 @@ type SetResult struct {
 // appended at EOF. Top-level inserts land before the first table header —
 // TOML's own requirement.
 func SetInSection(doc, section, key, rendered string) (SetResult, error) {
+	mark, doc := cutBOM(doc)
 	lines := strings.Split(doc, "\n")
 	start, end, found := sectionSpan(lines, section)
 	if !found {
 		if section == "" {
-			return insertTopLevel(lines, key, rendered), nil
+			return insertTopLevel(lines, key, rendered).after(mark), nil
 		}
 		out := strings.TrimRight(doc, "\n")
 		if out != "" {
 			out += "\n\n"
 		}
 		out += "[" + renderHeader(section) + "]\n" + renderKey(key) + " = " + rendered + "\n"
-		return SetResult{Doc: out}, nil
+		return SetResult{Doc: out}.after(mark), nil
 	}
-	return setInSpan(lines, start, end, key, rendered)
+	res, err := setInSpan(lines, start, end, key, rendered)
+	return res.after(mark), err
+}
+
+// bom is the UTF-8 byte-order mark.
+const bom = "\uFEFF"
+
+// cutBOM splits a byte-order mark off a document to edit: it stands ahead of the
+// first line, which is no header and no key with it. The operator's editor put
+// it there, so the edited document has it back (SetResult.after).
+func cutBOM(doc string) (mark, rest string) {
+	if rest, ok := strings.CutPrefix(doc, bom); ok {
+		return bom, rest
+	}
+	return "", doc
+}
+
+// after is r with mark at the start of the edited document.
+func (r SetResult) after(mark string) SetResult {
+	r.Doc = mark + r.Doc
+	return r
 }
 
 // setInSpan sets key inside the block [start(header), end): an existing key's
@@ -353,6 +374,7 @@ func setInSpan(lines []string, start, end int, key, rendered string) (SetResult,
 // warnings a document carries WITH the key that the same document without it
 // does not. A key that is not there leaves doc unchanged.
 func UnsetInSection(doc, section, key string) string {
+	_, doc = cutBOM(doc) // no read misses it
 	lines := strings.Split(doc, "\n")
 	start, end, found := sectionSpan(lines, section)
 	if !found {
@@ -363,6 +385,7 @@ func UnsetInSection(doc, section, key string) string {
 
 // UnsetInArrayTable is UnsetInSection for the index-th [[table]] block.
 func UnsetInArrayTable(doc, table string, index int) func(key string) string {
+	_, doc = cutBOM(doc)
 	return func(key string) string {
 		lines := strings.Split(doc, "\n")
 		start, end, ok := arrayTableSpan(lines, table, index)
@@ -391,12 +414,14 @@ func unsetKey(lines []string, start, end int, key string) string {
 // the [[board]] entry case. The block must exist (creating entries is `config
 // init`'s and the operator's job, not the writer's).
 func SetInArrayTable(doc, table string, index int, key, rendered string) (SetResult, error) {
+	mark, doc := cutBOM(doc)
 	lines := strings.Split(doc, "\n")
 	start, end, ok := arrayTableSpan(lines, table, index)
 	if !ok {
 		return SetResult{}, fmt.Errorf("no [[%s]] entry #%d in the document", table, index+1)
 	}
-	return setInSpan(lines, start, end, key, rendered)
+	res, err := setInSpan(lines, start, end, key, rendered)
+	return res.after(mark), err
 }
 
 // arrayTableSpan finds the index-th [[table]] block: [start(header), end).

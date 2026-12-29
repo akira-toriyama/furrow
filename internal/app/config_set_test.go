@@ -59,6 +59,25 @@ func TestConfigSetBoardRefusesADefaultRepoTheReaderWouldClamp(t *testing.T) {
 	}
 }
 
+// A config.toml saved with a byte-order mark opens, and a set edits the table on
+// its first line and keeps the mark (t-9frn).
+func TestConfigSetBoardOnAFileWithAByteOrderMark(t *testing.T) {
+	a, path := boardWithConfig(t, "\uFEFF[priority]\nstep = 5\n")
+	a, err := openAt(a.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Cfg.PriorityStep != 5 || len(a.Warnings) != 0 {
+		t.Fatalf("step = %d, warnings %q; want 5 and none", a.Cfg.PriorityStep, a.Warnings)
+	}
+	if _, err := a.ConfigSetBoard("priority.step", "20"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "\uFEFF[priority]\nstep = 20\n" {
+		t.Errorf("config.toml = %q, %v; want the one value changed", got, err)
+	}
+}
+
 // A board with no config.toml is one with the defaults, and that is no warning.
 func TestABoardWithNoConfigFileHasTheDefaults(t *testing.T) {
 	a, path := boardWithConfig(t, "[priority]\nstep = 5\n")

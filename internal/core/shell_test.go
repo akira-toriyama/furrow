@@ -16,6 +16,9 @@ func TestShellQuote(t *testing.T) {
 		"$HOME`id`":      "'$HOME`id`'",
 		"a&b":            "'a&b'",
 		"FREQ=DAILY;X=1": "'FREQ=DAILY;X=1'",
+		"=later":         "'=later'",
+		"=":              "'='",
+		"--due=+1d":      "--due=+1d",
 	} {
 		if got := ShellQuote(in); got != want {
 			t.Errorf("ShellQuote(%q) = %s, want %s", in, got, want)
