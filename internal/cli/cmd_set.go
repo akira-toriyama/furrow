@@ -377,15 +377,6 @@ func setApply(a *app.App, ids []string, o app.SetOpts) error {
 	}
 	var renumbered []core.PriorityChange
 	rs, closed := newWriteReports(), []*core.Task(nil)
-	// The re-date note counts the occurrences passed from the date each task
-	// carried BEFORE the write, which the shard no longer holds after it — so a
-	// write that can owe that note (app.SetRepeatWarnings's gate: it names a
-	// start or a due and binds no rule) reads the selection first, and the
-	// emitter's own pre-read reuses it.
-	var befores map[string]*core.Task
-	if (o.Due != nil && !o.ClearDue || o.Start != nil && !o.ClearStart) && o.Repeat == nil {
-		befores = readBefores(a, ids)
-	}
 	mutate := func() ([]*core.Task, error) {
 		res, err := a.Do(app.SetWrite(o), ids)
 		if err != nil {
@@ -394,7 +385,7 @@ func setApply(a *app.App, ids []string, o app.SetOpts) error {
 		ts := res.Tasks
 		renumbered = res.Renumbered
 		rs.collect(res)
-		rs.warn(a, ts, o, befores)
+		rs.warn(a, ts, o)
 		closed = ts
 		return ts, nil
 	}
@@ -407,7 +398,7 @@ func setApply(a *app.App, ids []string, o app.SetOpts) error {
 		}
 		return mergeExtra(extra, rs.annotate(after))
 	}
-	if err := emitMutationManyTagged(a, "set", ids, befores, mutate, annotate, dateEcho); err != nil {
+	if err := emitMutationManyTagged(a, "set", mutate, annotate, dateEcho); err != nil {
 		return err
 	}
 	// `set --lane done` closes like `done` does, so it owes the same receipt:

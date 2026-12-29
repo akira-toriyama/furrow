@@ -77,33 +77,26 @@ func mergeExtra(extra, add map[string]any) map[string]any {
 	return extra
 }
 
-// emitMutation runs a single-task edit on id and reports it. In machine mode
-// (--json or --ndjson) it snapshots the task before the change and prints
-// {before, after, changed}, so an agent sees the effect inline without a
-// follow-up `show`. The pre-fetch is skipped (and harmless) in human mode;
-// the mutate closure is the authoritative source of any not-found /
-// validation error.
-func emitMutation(a *app.App, verb, id string, mutate func() (*core.Task, error)) error {
-	return emitMutationWith(a, verb, id, mutate, nil)
+// emitMutation runs a single-task edit and reports it. In machine mode
+// (--json or --ndjson) it prints {before, after, changed}, so an agent sees
+// the effect inline without a follow-up `show`. `before` is the task as the
+// write's own read of the board found it (app.Before), asked after the write:
+// reading it first cost every reported write a second read of the board.
+func emitMutation(a *app.App, verb string, mutate func() (*core.Task, error)) error {
+	return emitMutationWith(a, verb, mutate, nil)
 }
 
 // emitMutationWith is emitMutation plus an optional `annotate`: given the
 // resulting task it returns extra top-level fields to merge into the --json
 // {before,after,changed} envelope (and may write a human note to stderr).
-func emitMutationWith(a *app.App, verb, id string, mutate func() (*core.Task, error), annotate func(after *core.Task) map[string]any) error {
-	return emitMutationVerb(a, func() string { return verb }, id, mutate, annotate)
+func emitMutationWith(a *app.App, verb string, mutate func() (*core.Task, error), annotate func(after *core.Task) map[string]any) error {
+	return emitMutationVerb(a, func() string { return verb }, mutate, annotate)
 }
 
 // emitMutationVerb is emitMutationWith with the human line's verb read AFTER
 // mutate, for a write that can turn out to be a no-op it must name (`edit
 // --body` of the stored body says "unchanged").
-func emitMutationVerb(a *app.App, verb func() string, id string, mutate func() (*core.Task, error), annotate func(after *core.Task) map[string]any) error {
-	var before *core.Task
-	if jsonMode() {
-		if b, _, err := a.Get(id); err == nil {
-			before = b
-		}
-	}
+func emitMutationVerb(a *app.App, verb func() string, mutate func() (*core.Task, error), annotate func(after *core.Task) map[string]any) error {
 	after, err := mutate()
 	if err != nil {
 		return err
@@ -113,7 +106,7 @@ func emitMutationVerb(a *app.App, verb func() string, id string, mutate func() (
 		extra = annotate(after)
 	}
 	printNotes(a)
-	printMutation(verb(), before, after, extra)
+	printMutation(verb(), a.Before(after.ID), after, extra)
 	return nil
 }
 
@@ -122,30 +115,14 @@ func emitMutationVerb(a *app.App, verb func() string, id string, mutate func() (
 // ALWAYS an array (a single id is a one-element array: a command whose Use
 // says `<id>...` has array cardinality by SIGNATURE, and the runtime argv
 // length must not fork the shape — the always-array rule), --ndjson one
-// envelope per line, human mode one verb line per task. Befores come from one
-// batch read; a miss there is harmless because the mutate closure is the
-// authority and fails the whole batch before anything is printed. The optional
+// envelope per line, human mode one verb line per task. Each `before` is the
+// task as the write's own read found it (emitMutation); a task the board did
+// not have then reads null. The optional
 // annotate: given a resulting task it returns extra top-level fields merged
 // into THAT task's envelope — the batch twin of emitMutationWith's annotate (done --note
 // surfaces `appended` on each, a single-id set its `renumbered`).
-func emitMutationManyWith(a *app.App, verb string, ids []string, mutate func() ([]*core.Task, error), annotate func(after *core.Task) map[string]any) error {
-	return emitMutationManyTagged(a, verb, ids, nil, mutate, annotate, nil)
-}
-
-// readBefores is the selection as it stood before a write, keyed by task id.
-// Best effort: a read that fails leaves the map empty, and the write reports
-// the failure in its own order. Its load is the App's first, so it is also the
-// board snapshot the write's lint delta and autocommit compare against (see
-// app.load).
-func readBefores(a *app.App, ids []string) map[string]*core.Task {
-	befores := map[string]*core.Task{}
-	if items, _, err := a.GetBatch(ids, false); err == nil {
-		for i := range items {
-			t := items[i].Task
-			befores[t.ID] = &t
-		}
-	}
-	return befores
+func emitMutationManyWith(a *app.App, verb string, mutate func() ([]*core.Task, error), annotate func(after *core.Task) map[string]any) error {
+	return emitMutationManyTagged(a, verb, mutate, annotate, nil)
 }
 
 // laneVerb is the word of a lane write's line: verb, or `noted` for a task that
@@ -166,22 +143,14 @@ func laneVerb(a *app.App, verb string) func(*core.Task) string {
 // calendar, the form every row renders a due in) instead of leaving the caller
 // to `show` it back — seven drill runs computed the resulting dates by hand
 // because nothing echoed them. nil tags nothing; JSON is untouched, its
-// envelopes already carry before/after. befores is a pre-write read the caller
-// already made (readBefores) for its own use; nil reads one here when the
-// envelope needs it.
-func emitMutationManyTagged(a *app.App, verb string, ids []string, befores map[string]*core.Task, mutate func() ([]*core.Task, error), annotate func(after *core.Task) map[string]any, tag func(*core.Task) string) error {
-	return emitMutationMany(a, func(*core.Task) string { return verb }, ids, befores, mutate, annotate, tag)
+// envelopes already carry before/after.
+func emitMutationManyTagged(a *app.App, verb string, mutate func() ([]*core.Task, error), annotate func(after *core.Task) map[string]any, tag func(*core.Task) string) error {
+	return emitMutationMany(a, func(*core.Task) string { return verb }, mutate, annotate, tag)
 }
 
 // emitMutationMany is the one implementation of the batch report. verb words the
 // human line of a task the write changed.
-func emitMutationMany(a *app.App, verb func(*core.Task) string, ids []string, befores map[string]*core.Task, mutate func() ([]*core.Task, error), annotate func(after *core.Task) map[string]any, tag func(*core.Task) string) error {
-	if befores == nil {
-		befores = map[string]*core.Task{}
-		if jsonMode() {
-			befores = readBefores(a, ids)
-		}
-	}
+func emitMutationMany(a *app.App, verb func(*core.Task) string, mutate func() ([]*core.Task, error), annotate func(after *core.Task) map[string]any, tag func(*core.Task) string) error {
 	after, err := mutate()
 	if err != nil {
 		return err
@@ -200,7 +169,7 @@ func emitMutationMany(a *app.App, verb func(*core.Task) string, ids []string, be
 	if jsonMode() {
 		envs := make([]any, 0, len(after))
 		for i, t := range after {
-			envs = append(envs, mutationEnvelope(befores[t.ID], t, extras[i]))
+			envs = append(envs, mutationEnvelope(a.Before(t.ID), t, extras[i]))
 		}
 		if flagNDJSON {
 			for _, e := range envs {
@@ -416,7 +385,7 @@ func newDoneCmd() *cobra.Command {
 				}
 				args = taskIDs(tasks)
 			}
-			if err := emitMutationMany(a, laneVerb(a, "done"), args, nil, func() ([]*core.Task, error) {
+			if err := emitMutationMany(a, laneVerb(a, "done"), func() ([]*core.Task, error) {
 				res, err := a.Do(app.DoneWrite(notePtr), args)
 				rs.collect(res)
 				after = res.Tasks
@@ -518,7 +487,7 @@ func newMoveCmd() *cobra.Command {
 				}
 				ids = taskIDs(tasks)
 			}
-			if err := emitMutationMany(a, laneVerb(a, "moved"), ids, nil, func() ([]*core.Task, error) {
+			if err := emitMutationMany(a, laneVerb(a, "moved"), func() ([]*core.Task, error) {
 				res, err := a.Do(app.MoveWrite(lane, notePtr), ids)
 				rs.collect(res)
 				after = res.Tasks
@@ -630,11 +599,13 @@ func newNoteCmd() *cobra.Command {
 			effect := func() map[string]any {
 				return sectionEffect(map[string]any{key: strings.TrimRight(text, "\n")}, sec)
 			}
-			epic, rerr := a.RefTargetsEpic(args[0])
+			// One read of the board says which entity the ref names, and the
+			// task's write starts from it (app.Route).
+			route, rerr := a.Route(args[0])
 			if rerr != nil {
 				return rerr
 			}
-			if epic {
+			if route.Epic {
 				var before, after *core.Epic
 				var nerr error
 				switch {
@@ -651,15 +622,15 @@ func newNoteCmd() *cobra.Command {
 				printEpicMutation(a, "noted", before, after, effect())
 				return nil
 			}
-			return emitMutationWith(a, "noted", args[0],
+			return emitMutationWith(a, "noted",
 				func() (after *core.Task, err error) {
 					switch {
 					case in != "":
-						after, sec, err = a.AddNoteToSection(args[0], in, text)
+						after, sec, err = route.AddNoteToSection(in, text)
 					case prepend:
-						after, err = a.PrependNote(args[0], text)
+						after, err = route.PrependNote(text)
 					default:
-						after, err = a.AddNote(args[0], text)
+						after, err = route.AddNote(text)
 					}
 					return after, err
 				},
@@ -752,14 +723,18 @@ func newCheckCmd() *cobra.Command {
 					if err != nil {
 						return nil, err
 					}
+					after, err := a.RemoveCheck(args[0], i)
+					if err != nil {
+						return nil, err
+					}
 					// The row is gone from the task the write returns, so it
-					// is read first — a delete is the mode where "which item
-					// was that" matters most.
-					if before, _, err := a.Get(args[0]); err == nil && i >= 0 && i < len(before.Checklist) {
+					// is read off the task as the write found it — a delete
+					// is the mode where "which item was that" matters most.
+					if before := a.Before(after.ID); before != nil && i >= 0 && i < len(before.Checklist) {
 						gone := checkRow{i, before.Checklist[i], "  (removed)"}
 						rows = func(*core.Task) []checkRow { return []checkRow{gone} }
 					}
-					return a.RemoveCheck(args[0], i)
+					return after, nil
 				}
 			case cmd.Flags().Changed("reword"):
 				verb = "checklist~"
@@ -785,7 +760,7 @@ func newCheckCmd() *cobra.Command {
 				}
 			}
 			var after *core.Task
-			if err := emitMutation(a, verb, args[0], func() (*core.Task, error) {
+			if err := emitMutation(a, verb, func() (*core.Task, error) {
 				t, err := mutate()
 				after = t
 				return t, err
@@ -896,11 +871,11 @@ func newWriteReports() *writeReports {
 // asked for — a rule it bound that skips a month or stands off its own anchor,
 // a date it moved to where the series never lands or past occurrences that are
 // then never created, a start or a due it moved apart from the other — keyed by
-// the RETURNED task's id, as befores (the tasks as they stood before the write;
-// nil when not read) is. Call it after collect. WHICH writes owe a note is the app's to say
-// (SetRepeatWarnings reads the edit): re-printing one on every unrelated edit
+// the RETURNED task's id. Call it after collect. WHICH writes owe a note is the app's to say
+// (SetRepeatWarnings reads the edit, and the task as the write found it:
+// app.Before): re-printing one on every unrelated edit
 // of a repeating task taught the reader to ignore it.
-func (s *writeReports) warn(a *app.App, tasks []*core.Task, o app.SetOpts, befores map[string]*core.Task) {
+func (s *writeReports) warn(a *app.App, tasks []*core.Task, o app.SetOpts) {
 	for _, t := range tasks {
 		subject := t
 		// A write that BINDS a rule and CLOSES in one go hands the rule straight
@@ -918,7 +893,7 @@ func (s *writeReports) warn(a *app.App, tasks []*core.Task, o app.SetOpts, befor
 				}
 			}
 		}
-		if ws := a.SetRepeatWarnings(subject, o, befores[t.ID]); len(ws) > 0 {
+		if ws := a.SetRepeatWarnings(subject, o, a.Before(t.ID)); len(ws) > 0 {
 			s.warns[t.ID] = ws
 		}
 	}

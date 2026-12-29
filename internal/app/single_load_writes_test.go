@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -45,6 +46,141 @@ func TestWritesLoadTheBoardOnce(t *testing.T) {
 				t.Errorf("%s read the board %d times; want 1", c.name, spy.loads)
 			}
 		})
+	}
+}
+
+// commandOn is the App of one command on a's board: its own first read of the
+// board, counted. The App that seeded the board read it empty, so it has no
+// `before` to report for what the seed added.
+func commandOn(a *App) (*App, *loadSpy) {
+	spy := &loadSpy{Store: a.Store}
+	return NewWithStore(spy, a.Cfg, a.Clock), spy
+}
+
+// A write reports the task as it stood before it, and the CLI used to read
+// that first: `set --due` loaded the board for the `before` and again for the
+// write, `note` loaded it to tell a task from an epic and again to write. On
+// a board of 2,300 tasks the two were most of what either command cost. The
+// `before` is now the task as the write's own load found it (Before), and a
+// note starts from the load that routed its ref (Route).
+func TestAReportedWriteLoadsTheBoardOnce(t *testing.T) {
+	t.Run("set", func(t *testing.T) {
+		a := newApp()
+		tk := mustAdd(t, a, "seed", AddOpts{Labels: []string{"keep"}})
+		cmd, spy := commandOn(a)
+
+		res, err := cmd.Do(SetWrite(SetOpts{AddLabels: []string{"bug"}}), []string{tk.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := cmd.Before(res.Tasks[0].ID)
+		if spy.loads != 1 {
+			t.Errorf("the board was loaded %d times, want 1", spy.loads)
+		}
+		if before == nil || strings.Join(before.Labels, ",") != "keep" {
+			t.Fatalf("Before = %+v; want the task with the labels it had", before)
+		}
+		if got := strings.Join(res.Tasks[0].Labels, ","); got != "bug,keep" {
+			t.Errorf("after the write the labels are %q", got)
+		}
+		// Each answer is the caller's own.
+		before.Labels[0] = "scribbled"
+		if again := cmd.Before(tk.ID); again.Labels[0] != "keep" {
+			t.Errorf("a caller's edit of one answer reached the next: %v", again.Labels)
+		}
+	})
+
+	t.Run("note", func(t *testing.T) {
+		a := newApp()
+		tk := mustAdd(t, a, "seed", AddOpts{Body: "first\n"})
+		cmd, spy := commandOn(a)
+
+		route, err := cmd.Route(tk.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if route.Epic {
+			t.Fatal("a task id was routed to the epic store")
+		}
+		after, err := route.AddNote("second")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if spy.loads != 1 {
+			t.Errorf("the board was loaded %d times, want 1", spy.loads)
+		}
+		if before := cmd.Before(after.ID); before == nil || !before.Updated.Equal(tk.Updated) {
+			t.Errorf("Before = %+v; want the task as it stood, updated %s", before, tk.Updated)
+		}
+		if body, _ := a.Store.LoadBody(tk.ID); body != "first\n\nsecond\n" {
+			t.Errorf("body = %q", body)
+		}
+	})
+}
+
+// Before has an answer only for a task the board held when this process first
+// read it.
+func TestBeforeIsNilForWhatTheBoardDidNotHold(t *testing.T) {
+	a := newApp()
+	if got := a.Before("t-nope1"); got != nil {
+		t.Errorf("an App that has read no board answered %+v", got)
+	}
+	tk := mustAdd(t, a, "made by this process", AddOpts{})
+	if got := a.Before(tk.ID); got != nil {
+		t.Errorf("a task this process made has a before: %+v", got)
+	}
+	cmd, _ := commandOn(a)
+	if _, err := cmd.Do(SetWrite(SetOpts{Value: ptr(3)}), []string{tk.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if got := cmd.Before("t-nope1"); got != nil {
+		t.Errorf("an id the board does not hold answered %+v", got)
+	}
+}
+
+// A Route hands the index it read to ONE write. A write that is refused may
+// have edited the index it was given, so the next write of the same Route
+// starts from the board, not from what the refused one left behind.
+func TestARouteHandsItsLoadToOneWrite(t *testing.T) {
+	a := newApp()
+	tk := mustAdd(t, a, "seed", AddOpts{Body: "## Log\n\nfirst\n"})
+	cmd, spy := commandOn(a)
+
+	route, err := cmd.Route(tk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := route.AddNoteToSection("No such heading", "lost"); err == nil {
+		t.Fatal("a note to a section the body does not have was written")
+	}
+	if spy.loads != 1 {
+		t.Fatalf("the refused write loaded the board %d times, want 1", spy.loads)
+	}
+	if _, err := route.AddNote("kept"); err != nil {
+		t.Fatal(err)
+	}
+	if spy.loads != 2 {
+		t.Errorf("the write after a refused one made %d loads in all, want 2: it must not reuse the refused write's index", spy.loads)
+	}
+	if body, _ := a.Store.LoadBody(tk.ID); body != "## Log\n\nfirst\n\nkept\n" {
+		t.Errorf("body = %q", body)
+	}
+}
+
+// `set --due nonsense` names no date, which the flag alone says: the refusal
+// costs no read of the board. The CLI's read for the `before` used to come
+// first, so the typo waited for a load of every shard.
+func TestSetRefusesAMisspelledDateBeforeReadingTheBoard(t *testing.T) {
+	a := newApp()
+	tk := mustAdd(t, a, "seed", AddOpts{})
+	cmd, spy := commandOn(a)
+
+	_, err := cmd.Do(SetWrite(SetOpts{Due: ptr("nonsense")}), []string{tk.ID})
+	if ce := core.AsError(err); ce == nil || ce.Code != core.CodeValidation {
+		t.Fatalf("err = %v; want a validation refusal", err)
+	}
+	if spy.loads != 0 || spy.epicLoads != 0 {
+		t.Errorf("the refusal read the board: %d loads, %d epic loads", spy.loads, spy.epicLoads)
 	}
 }
 

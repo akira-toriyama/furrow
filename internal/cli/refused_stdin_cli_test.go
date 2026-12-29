@@ -161,7 +161,11 @@ func TestAFailureThatKeepsNoStdin(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := a.AddNote(id, "landed"); err != nil {
+		route, err := a.Route(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := route.AddNote("landed"); err != nil {
 			t.Fatal(err)
 		}
 		stdinRead = []byte("landed")

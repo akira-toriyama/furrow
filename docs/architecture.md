@@ -361,14 +361,15 @@ against a real `fsstore`.
 `internal/app` is the **only mutation funnel**: the CLI (and any front-end,
 through the CLI/JSON contract) calls `App` methods, one per verb; the
 authoritative list is the exported method set of [`internal/app`](../internal/app).
-One place for every edit is what keeps the invariants from being re-implemented. `App.load()` canonicalizes on
-every read, so reads see lane→priority→id order regardless of any hand-edit.
+One place for every edit keeps the invariants from being re-implemented. `App.load()` canonicalizes on
+every read, so reads see lane→priority→id order despite hand-edits.
 
 **Every verb reads the board once** — writes through `App.mutate`/`mutateIn`
-(a verb that validates first applies against the index it already holds), and
+(a verb that validates first applies against the index it holds: `App.Route`
+for `note`/`edit`; the reported `before` is `App.Before`), and
 the reads through one snapshot (`epicDetailIn`, `epicMemberStats`; `ls` and
 `next` share a `ReadRun` with their notes' counts, a search a `SearchRun`). A second load is a second snapshot: `check` once range-checked
-on one and indexed on another, a panic when a co-writer shortened the list.
+one and indexed another, a panic when a co-writer shortened the list.
 
 **A write that changes nothing leaves `updated` alone.** Every write path
 re-marshals the shard after the edit and compares bytes (`App.stampIfChanged`;

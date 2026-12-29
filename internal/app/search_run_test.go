@@ -542,3 +542,64 @@ func TestSearchRunQueryErrorsWhereAWalkInOrderDoes(t *testing.T) {
 		}
 	}
 }
+
+// A search reads the bodies its walk needs in one call of the store: those of
+// the candidates whose shard fields missed, and every candidate's under
+// --all-matches. It read them one after another, each opening bodies/ again,
+// and `search` took 210 ms, not 110, on a board of 2,300 tasks. A -q
+// term on the body is read ahead the same way when no -n ends the walk early,
+// and the term walk reads none of those bodies again.
+func TestSearchReadsItsBodiesTogether(t *testing.T) {
+	for _, c := range []struct {
+		name           string
+		o              QueryOpts
+		hits           int
+		loads, batches int
+	}{
+		{"a word", QueryOpts{}, 2, 2, 1},
+		{"under -n", QueryOpts{Limit: 1}, 1, 2, 1},
+		{"--all-matches", QueryOpts{AllMatches: true}, 2, 3, 1},
+		{"-q on the body", QueryOpts{Query: "body:needle"}, 1, 3, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := newApp()
+			mustAdd(t, a, "needle title", AddOpts{Body: "plain"})
+			mustAdd(t, a, "other", AddOpts{Body: "a needle in prose"})
+			mustAdd(t, a, "third", AddOpts{Body: "nothing"})
+			cs := &countingStore{Store: a.Store}
+			a.Store = cs
+
+			hits, err := a.Search(c.o, "needle", false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(hits) != c.hits {
+				t.Errorf("%d hits, want %d: %+v", len(hits), c.hits, hits)
+			}
+			if cs.loads != c.loads || cs.batches != c.batches {
+				t.Errorf("%d bodies read in %d calls of the store, want %d in %d", cs.loads, cs.batches, c.loads, c.batches)
+			}
+		})
+	}
+}
+
+// An epic search reads its bodies the same way.
+func TestEpicSearchReadsItsBodiesTogether(t *testing.T) {
+	a := newApp()
+	mustEpic(t, a, "needle crate", EpicAddOpts{Body: "plain"})
+	mustEpic(t, a, "other", EpicAddOpts{Body: "a needle in prose"})
+	mustEpic(t, a, "third", EpicAddOpts{Body: "nothing"})
+	cs := &countingStore{Store: a.Store}
+	a.Store = cs
+
+	hits, err := a.EpicSearch(EpicSearchOpts{}, "needle", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 2 {
+		t.Errorf("%d hits, want 2: %+v", len(hits), hits)
+	}
+	if cs.loads != 2 || cs.batches != 1 {
+		t.Errorf("%d bodies read in %d calls of the store, want 2 in 1", cs.loads, cs.batches)
+	}
+}

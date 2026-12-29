@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"runtime"
 	"strings"
 	"sync"
@@ -192,10 +193,11 @@ func (c *bodyCache) get(id string) (string, error) {
 	return b.text, b.err
 }
 
-// getAll is get for each of ids, in their order, and the store's LoadBodies
-// for the run: the bodies no read has asked for yet are read in one call of
-// it. The error is the one get returns for the first of ids that fails.
-func (c *bodyCache) getAll(ids []string) ([]string, error) {
+// readAhead is the store's LoadBodies for the run: the bodies of ids that no
+// read has asked for yet are read in one call of it, and each get that
+// follows answers from that read. A call that fails keeps nothing, so a get
+// after it reads its own body and returns that body's own error.
+func (c *bodyCache) readAhead(ids []string) {
 	var (
 		unread  []string
 		entries []*cachedBody
@@ -207,18 +209,25 @@ func (c *bodyCache) getAll(ids []string) ([]string, error) {
 		}
 	}
 	c.mu.Unlock()
-	if len(unread) > 0 {
-		// A call that fails keeps nothing: get below reads up to the body
-		// that failed, and returns that body's own error.
-		if texts, err := c.store.LoadBodies(unread); err == nil {
-			for k, b := range entries {
-				b.once.Do(func() {
-					b.text = texts[k]
-					b.read.Store(true)
-				})
-			}
-		}
+	if len(unread) == 0 {
+		return
 	}
+	texts, err := c.store.LoadBodies(unread)
+	if err != nil {
+		return
+	}
+	for k, b := range entries {
+		b.once.Do(func() {
+			b.text = texts[k]
+			b.read.Store(true)
+		})
+	}
+}
+
+// getAll is get for each of ids, in their order, after one readAhead of them.
+// The error is the one get returns for the first of ids that fails.
+func (c *bodyCache) getAll(ids []string) ([]string, error) {
+	c.readAhead(ids)
 	out := make([]string, len(ids))
 	for i, id := range ids {
 		text, err := c.get(id)
@@ -283,7 +292,7 @@ func (r *SearchRun) UnmatchedIDs(o QueryOpts) (ids, elsewhere []string, err erro
 // their snippets and, under AllMatches, their match lists.
 //
 // The term walk is CPU work — a regex over every candidate's body — so it runs
-// on all the cores (eachParallel), while the walk's results are kept in index
+// on all the cores (firsts), while the walk's results are kept in index
 // order: a read's first error, and its -n cut, fall where a walk in order puts
 // them. Under -n the candidates go to the walk in batches that double, so a
 // capped read stops soon after its last hit instead of walking the board.
@@ -305,15 +314,17 @@ func (r *SearchRun) tasks(o QueryOpts, show bool) ([]SearchHit, error) {
 	// other store and epics too, so the query loads nothing the run has not.
 	// The query is evaluated in index order on one goroutine: its compiler
 	// keeps state that is not safe to share.
-	qpred, err := r.a.queryPred(o.Query, src.idx, queryRead{
-		staleDays: r.a.Cfg.RevisitStaleDays,
-		loadBody:  src.bodies.get,
-		archived:  o.Archived,
-		loadOther: func() *core.Index { return r.storeIndex(!o.Archived) },
-		loadEpics: r.epicList,
-	})
-	if err != nil {
-		return nil, err
+	var qc *queryCompiler
+	if o.Query != "" {
+		if qc, err = r.a.bindQuery(o.Query, src.idx, queryRead{
+			staleDays: r.a.Cfg.RevisitStaleDays,
+			loadBody:  src.bodies.get,
+			archived:  o.Archived,
+			loadOther: func() *core.Index { return r.storeIndex(!o.Archived) },
+			loadEpics: r.epicList,
+		}); err != nil {
+			return nil, err
+		}
 	}
 	var (
 		out   []SearchHit
@@ -321,6 +332,19 @@ func (r *SearchRun) tasks(o QueryOpts, show bool) ([]SearchHit, error) {
 		qerr  error
 	)
 	tasks := src.idx.Tasks
+	if qc != nil && o.Limit <= 0 {
+		// A read with no -n asks the query about every task the filters
+		// keep, so the bodies it will read are read ahead, together. Under
+		// -n the walk stops where its last hit falls, and how far that is
+		// only the walk knows. A body that cannot be read is left to the
+		// walk, which fails at that task, after the hits before it.
+		for i := range tasks {
+			if o.match(&tasks[i]) {
+				cands = append(cands, &tasks[i])
+			}
+		}
+		_ = qc.readAhead(cands, src.bodies.getAll)
+	}
 	for i, size := 0, firstBatch(o.Limit); i < len(tasks) && qerr == nil; size *= 2 {
 		cands = cands[:0]
 		for ; i < len(tasks) && (o.Limit <= 0 || len(cands) < size); i++ {
@@ -328,8 +352,8 @@ func (r *SearchRun) tasks(o QueryOpts, show bool) ([]SearchHit, error) {
 			if !o.match(t) {
 				continue
 			}
-			if qpred != nil {
-				ok, err := qpred(t)
+			if qc != nil {
+				ok, err := qc.match(t)
 				if err != nil {
 					qerr = err
 					break
@@ -340,12 +364,11 @@ func (r *SearchRun) tasks(o QueryOpts, show bool) ([]SearchHit, error) {
 			}
 			cands = append(cands, t)
 		}
-		found := make([]firstMatch, len(cands))
-		eachParallel(len(cands), func(k int) {
-			t := cands[k]
-			found[k] = r.first(func() (string, error) { return src.bodies.get(t.ID) }, o.AllMatches, show,
-				func(body func() (string, error)) (string, string, error) { return core.FindText(t, r.needle, body) })
-		})
+		found := r.firsts(len(cands), src.bodies, o.AllMatches, show,
+			func(k int) string { return cands[k].ID },
+			func(k int, body func() (string, error)) (string, string, error) {
+				return core.FindText(cands[k], r.needle, body)
+			})
 		for k, t := range cands {
 			if found[k].err != nil {
 				return nil, found[k].err
@@ -377,6 +400,48 @@ func firstBatch(limit int) int {
 type firstMatch struct {
 	field, snippet string
 	err            error
+}
+
+// errBodyAhead is the body's answer on firsts' first pass, which reads none.
+var errBodyAhead = errors.New("the body is read after the shard fields")
+
+// firsts is first for each of n candidates of one store, in their order and on
+// all the cores (eachParallel): find walks candidate k, whose body is id(k)'s.
+//
+// The shard fields go first, for every candidate: one that holds the needle
+// there is answered, and its body is never read. The bodies the walk does
+// need — every candidate's under --all-matches — are then read together
+// (bodyCache.readAhead), and the candidates that asked for one are walked
+// again. Read one candidate after another, each body opened bodies/ again,
+// and `search` took 210 ms, not 110, on a board of 2,300 tasks. A body
+// that cannot be read still fails its own candidate.
+func (r *SearchRun) firsts(n int, bodies *bodyCache, all, show bool, id func(k int) string, find func(k int, body func() (string, error)) (string, string, error)) []firstMatch {
+	found := make([]firstMatch, n)
+	asked := make([]bool, n)
+	walk := func(k int, read func() (string, error)) {
+		found[k] = r.first(read, all, show, func(body func() (string, error)) (string, string, error) { return find(k, body) })
+	}
+	eachParallel(n, func(k int) {
+		walk(k, func() (string, error) {
+			asked[k] = true
+			return "", errBodyAhead
+		})
+	})
+	var (
+		again []int
+		ids   []string
+	)
+	for k := range n {
+		if asked[k] {
+			again, ids = append(again, k), append(ids, id(k))
+		}
+	}
+	bodies.readAhead(ids)
+	eachParallel(len(again), func(i int) {
+		k := again[i]
+		walk(k, func() (string, error) { return bodies.get(ids[i]) })
+	})
+	return found
 }
 
 // first walks one task's or epic's fields for the needle with find
@@ -581,12 +646,11 @@ func (r *SearchRun) epicHits(o EpicSearchOpts, show bool) ([]EpicSearchHit, erro
 			cands = append(cands, it)
 		}
 	}
-	found := make([]firstMatch, len(cands))
-	eachParallel(len(cands), func(k int) {
-		e := &cands[k].Epic
-		found[k] = r.first(func() (string, error) { return src.bodies.get(e.ID) }, o.AllMatches, show,
-			func(body func() (string, error)) (string, string, error) { return core.FindEpicText(e, r.needle, body) })
-	})
+	found := r.firsts(len(cands), src.bodies, o.AllMatches, show,
+		func(k int) string { return cands[k].Epic.ID },
+		func(k int, body func() (string, error)) (string, string, error) {
+			return core.FindEpicText(&cands[k].Epic, r.needle, body)
+		})
 	var out []EpicSearchHit
 	for k := range cands {
 		if found[k].err != nil {

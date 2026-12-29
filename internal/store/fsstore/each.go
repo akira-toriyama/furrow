@@ -8,8 +8,19 @@ import (
 
 // maxReaders caps the goroutines that read one directory's files, and with
 // them the descriptors a load holds at once: a reader has one file open at a
-// time, whatever the size of the board. The number is not tuned: no other was
-// measured against it.
+// time, whatever the size of the board.
+//
+// Eight is the measured choice (2026-12-30, a board of 2,300 tasks, 12 CPUs,
+// load average 4 to 6). Median ms of `ls --json`, for the first run on a board
+// just cloned, whose files are not in the page cache, and for a warm one:
+//
+//	readers    1    4      8   12
+//	first    297  110  82-85   80
+//	warm      80   48     49   51
+//
+// Twelve gain little on the first run and make a warm `show` and `ls -q` 6 and
+// 12% slower. Four are as fast on a warm board, and 8% faster at `search`, but
+// 30% slower on the first run.
 const maxReaders = 8
 
 // eachOf runs f(i) for every i in [0, n) and returns when every call has: on

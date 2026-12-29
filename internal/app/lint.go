@@ -471,7 +471,9 @@ func (a *App) lintStoreShape(idx *core.Index, epics []core.Epic) ([]core.Problem
 // the asset ledger (orphan / oversized). Keep it one pass: the [[id]] link
 // check and the asset-ref check deliberately share the same body read, and the
 // "referenced" set the pass accumulates is what the orphan check consumes.
-// links rides the same read, for lintRepeatForks.
+// links rides the same read, for lintRepeatForks. The bodies are read
+// together (LoadBodies): `brief` runs this on every session start, and one
+// read per body made it take 434 ms, not 346, on a board of 2,300 tasks.
 func (a *App) lintBodyContent(hasTask, hasEpic map[string]bool, bodyIDs []string) (_ []core.Problem, links *bodyLinks, _ error) {
 	var ps []core.Problem
 	links = &bodyLinks{previous: map[string]string{}, linked: map[string]bool{}}
@@ -530,11 +532,12 @@ func (a *App) lintBodyContent(hasTask, hasEpic map[string]bool, bodyIDs []string
 
 	linkRe := core.LinkPattern(a.Cfg.IDPrefix)
 	epicLinkRe := core.LinkPattern(a.Cfg.EpicIDPrefix)
-	for _, bid := range bodyIDs {
-		body, err := a.Store.LoadBody(bid)
-		if err != nil {
-			return nil, nil, err
-		}
+	bodies, err := a.Store.LoadBodies(bodyIDs)
+	if err != nil {
+		return nil, nil, err
+	}
+	for i, bid := range bodyIDs {
+		body := bodies[i]
 		if prev, ok := core.PreviousLink(body); ok {
 			links.previous[bid] = prev
 		}
