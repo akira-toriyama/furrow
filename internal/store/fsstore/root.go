@@ -155,6 +155,30 @@ func (t *tree) stat(name string) (os.FileInfo, error) {
 	return fi, t.leaves(name, err)
 }
 
+// within opens the directory dir once, for a caller that reads many of its
+// files, and returns the read of one by its name there: what readFile(join(dir,
+// name)) returns, for every name. A read through the tree's own root opens dir
+// again for each file, which was most of the time a load of 2,000 shards took.
+//
+// The directory's own root refuses a name the tree's root follows, a link to
+// another directory of the store, and any other failure is the tree's to word,
+// so a read that fails there is made again the old way. Where dir cannot be
+// opened as a root, every read is. The caller calls done when it has read; read
+// is safe to call from several goroutines (os.Root's methods are).
+func (t *tree) within(dir string) (read func(name string) ([]byte, error), done func()) {
+	whole := func(name string) ([]byte, error) { return t.readFile(join(dir, name)) }
+	sub, err := t.root.OpenRoot(dir)
+	if err != nil {
+		return whole, func() {}
+	}
+	return func(name string) ([]byte, error) {
+		if b, err := sub.ReadFile(name); err == nil {
+			return b, nil
+		}
+		return whole(name)
+	}, func() { _ = sub.Close() }
+}
+
 // readDir lists the directory name, sorted by filename as os.ReadDir sorts.
 func (t *tree) readDir(name string) ([]os.DirEntry, error) {
 	d, err := t.root.Open(name)
