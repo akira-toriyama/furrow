@@ -68,14 +68,16 @@ type taskPred func(*core.Task) (bool, error)
 // there is none), and loadEpics the epics; unset, the compiler loads each
 // itself, once per compile. A SearchRun sets both to its own snapshots: its
 // reads run on several goroutines, where a load of the compiler's own
-// (App.load) would race.
+// (App.load) would race. loadBodies is loadBody for many ids, for the read
+// that reads its bodies ahead of the walk (matchWith).
 type queryRead struct {
-	staleDays int
-	loadBody  func(string) (string, error)
-	archived  bool
-	wider     *core.Index
-	loadOther func() *core.Index
-	loadEpics func() ([]core.Epic, error)
+	staleDays  int
+	loadBody   func(string) (string, error)
+	loadBodies func(ids []string) ([]string, error)
+	archived   bool
+	wider      *core.Index
+	loadOther  func() *core.Index
+	loadEpics  func() ([]core.Epic, error)
 }
 
 // queryPred compiles a raw `-q` string against the loaded index, or returns
@@ -126,12 +128,7 @@ func JoinQueries(qs []string) (string, error) {
 // A read with a window (stats' --since/--until) covers both stores, so only what
 // neither has is left out of it.
 func (a *App) UnmatchedIDs(o QueryOpts) (ids, elsewhere []string, err error) {
-	return unmatchedIDs(o, func(archived bool) (*core.Index, error) {
-		if archived == o.Archived {
-			return a.listIndex(o)
-		}
-		return a.otherIndex(o.Archived), nil
-	})
+	return a.NewReadRun().UnmatchedIDs(o)
 }
 
 // unmatchedIDs is App.UnmatchedIDs over the caller's own snapshots; index is

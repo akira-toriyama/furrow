@@ -1,7 +1,6 @@
 package app
 
 import (
-	"slices"
 	"time"
 
 	"github.com/akira-toriyama/furrow/v12/internal/core"
@@ -97,80 +96,7 @@ type TreeNode struct {
 // o.Limit caps the number of GROUPS, never the tasks — a limit that truncated
 // mid-group would silently amputate members from an epic it did show.
 func (a *App) Tree(o QueryOpts) ([]TreeGroup, error) {
-	limit := o.Limit
-	o.Limit = 0 // the limit is on groups, applied after they are built
-	epics, err := a.Store.LoadEpics()
-	if err != nil {
-		return nil, err
-	}
-	if o.Epic != "" {
-		if o.Epic, err = a.resolveEpicIn(o.Epic, epics); err != nil {
-			return nil, err
-		}
-	}
-	rootID := o.Epic
-	tasks, idx, err := a.listMatched(o)
-	if err != nil {
-		return nil, err
-	}
-
-	doneIDs, now := a.readDone(idx, o.Archived), a.Clock.Now()
-
-	// members[epicID] preserves the incoming order, so tasks inside a group keep
-	// whatever order the query produced (canonical lane->priority->id, or --sort's).
-	members := map[string][]core.Task{}
-	var unfiled []core.Task
-	known := core.EpicsByID(epics)
-	for _, t := range tasks {
-		// An epic that does not exist (lint's epic-missing) has no group to hold
-		// the task, so it is drawn with the unfiled ones rather than dropped.
-		if known[t.Epic] == nil {
-			unfiled = append(unfiled, t)
-			continue
-		}
-		members[t.Epic] = append(members[t.Epic], t)
-	}
-
-	// Roll-ups run over the FULL index, never the filtered set, so `--lane ready` can
-	// not make an epic look 1/1 when it is 1/7. The filtered `members` map drives
-	// only what the tree DRAWS.
-	in := a.membersIn(idx, epics, now)
-	lanes := a.EpicLanes()
-
-	groups := make([]TreeGroup, 0, len(members)+1)
-	for i := range epics {
-		e := &epics[i]
-		if rootID != "" && e.ID != rootID {
-			continue
-		}
-		if rootID == "" && len(members[e.ID]) == 0 {
-			continue
-		}
-		st := in.stats[e.ID]
-		p := st.progress()
-		groups = append(groups, TreeGroup{
-			Epic:     e,
-			Repos:    in.repos[e.ID],
-			Active:   e.IsActive(lanes),
-			Progress: &p,
-			Stuck:    st.stuck(e, lanes),
-			OpenDeps: openEpicDeps(e, epics, lanes),
-			Waiting:  st.waiting(),
-			Tasks:    a.treeNodes(idx, members[e.ID], doneIDs, now),
-		})
-	}
-	slices.SortStableFunc(groups, func(x, y TreeGroup) int { return compareEpics(x.Epic, y.Epic, lanes) })
-
-	// The unfiled group is appended LAST and is suppressed when a single epic was
-	// requested (`--tree -e <id>` asked about one epic, not about the backlog
-	// of unfiled work; -e already filtered the unfiled tasks out).
-	if rootID == "" && len(unfiled) > 0 {
-		groups = append(groups, TreeGroup{Tasks: a.treeNodes(idx, unfiled, doneIDs, now)})
-	}
-	if limit > 0 && len(groups) > limit {
-		groups = groups[:limit]
-	}
-	return groups, nil
+	return a.NewReadRun().Tree(o)
 }
 
 func (a *App) treeNodes(idx *core.Index, tasks []core.Task, doneIDs map[string]bool, now time.Time) []TreeNode {

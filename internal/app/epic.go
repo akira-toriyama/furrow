@@ -1177,18 +1177,6 @@ func (s EpicScope) admits(epic string) bool {
 	return epic == "" || s.Active[epic]
 }
 
-// nextScopeOn is nextScopeIn over an index the caller already holds.
-func (a *App) nextScopeOn(idx *core.Index, o QueryOpts) (EpicScope, error) {
-	if o.Epic != "" || o.AllEpics {
-		return EpicScope{}, nil
-	}
-	epics, err := a.Store.LoadEpics()
-	if err != nil {
-		return EpicScope{}, err
-	}
-	return a.nextScopeIn(epics, a.epicRepos(idx), o), nil
-}
-
 // nextScopeIn computes the active-epic scope Next applies to o, over the epics,
 // and their derived repos, the caller already holds. A board-wide read
 // (`--all-repos`) sees every repo's active epic — their union, not an error,

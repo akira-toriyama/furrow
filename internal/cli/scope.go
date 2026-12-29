@@ -21,11 +21,23 @@ import (
 // At most one of the two is set. (An empty -r and -r beside --all-repos never
 // reach here: repoFlagsErr refuses them.)
 func repoScope(cmd *cobra.Command, a *app.App, flagRepo string) (scope, repo string, err error) {
+	return repoScopeIn(cmd, a, a, flagRepo)
+}
+
+// scopeRefs resolves the -r and the -e of a read against the board: *app.App,
+// or the app.ReadRun of a command whose reads share one load of it.
+type scopeRefs interface {
+	ResolveRepo(arg string) (string, error)
+	ResolveEpic(ref string) (string, error)
+}
+
+// repoScopeIn is repoScope with the board its -r is resolved against.
+func repoScopeIn(cmd *cobra.Command, a *app.App, board scopeRefs, flagRepo string) (scope, repo string, err error) {
 	if allRepos(cmd) {
 		return "", "", nil
 	}
 	if cmd.Flags().Changed("repo") {
-		if repo, err = a.ResolveRepo(flagRepo); err != nil {
+		if repo, err = board.ResolveRepo(flagRepo); err != nil {
 			return "", "", severalMiss(cmd, "repo", flagRepo, err)
 		}
 		return "", repo, nil
@@ -46,13 +58,19 @@ func repoScope(cmd *cobra.Command, a *app.App, flagRepo string) (scope, repo str
 // a typo never silently returns []; a command without the flag passes "". The
 // filtering stays silent (stderr quiet, stdout pure data).
 func scopedQuery(cmd *cobra.Command, a *app.App, flagLabel, flagRepo, flagEpic string) (app.QueryOpts, error) {
+	return scopedQueryIn(cmd, a, a, flagLabel, flagRepo, flagEpic)
+}
+
+// scopedQueryIn is scopedQuery with the board its -r and -e are resolved
+// against: the run of a command that reads it again for its rows.
+func scopedQueryIn(cmd *cobra.Command, a *app.App, board scopeRefs, flagLabel, flagRepo, flagEpic string) (app.QueryOpts, error) {
 	o := app.QueryOpts{Label: flagLabel}
 	var err error
-	if o.ScopeRepo, o.Repo, err = repoScope(cmd, a, flagRepo); err != nil {
+	if o.ScopeRepo, o.Repo, err = repoScopeIn(cmd, a, board, flagRepo); err != nil {
 		return o, err
 	}
 	if flagEpic != "" {
-		id, err := a.ResolveEpic(flagEpic)
+		id, err := board.ResolveEpic(flagEpic)
 		if err != nil {
 			return o, severalMiss(cmd, "epic", flagEpic, err)
 		}
@@ -66,8 +84,9 @@ func scopedQuery(cmd *cobra.Command, a *app.App, flagLabel, flagRepo, flagEpic s
 // repo that has tasks, exits 2 with the repo in candidates (the caller almost
 // certainly wanted -r). It never fires alongside an explicit -r (under
 // --all-repos it does: the caller named no repo), and a tag with >0
-// matches is unaffected. g is the App, or the SearchRun of
-// a search, whose run may still be loading on another goroutine.
+// matches is unaffected. g is the App, the ReadRun of a read that shares its
+// load with its notes, or the SearchRun of a search, whose run may still be
+// loading on another goroutine.
 func labelDidYouMean(cmd *cobra.Command, g repoGuard, o app.QueryOpts, n int) error {
 	if n > 0 || o.Label == "" || cmd.Flags().Changed("repo") {
 		return nil
@@ -75,7 +94,8 @@ func labelDidYouMean(cmd *cobra.Command, g repoGuard, o app.QueryOpts, n int) er
 	return g.DidYouMeanRepo(o.Label)
 }
 
-// repoGuard is the board labelDidYouMean reads: *app.App or *app.SearchRun.
+// repoGuard is the board labelDidYouMean reads: *app.App, *app.ReadRun or
+// *app.SearchRun.
 type repoGuard interface{ DidYouMeanRepo(label string) error }
 
 // hintUnmatchedIDs names the id: values of -q that no task of the store the read
@@ -105,7 +125,8 @@ func hintUnmatchedIDs(g idStore, o app.QueryOpts) {
 	stderrNote(note)
 }
 
-// idStore is what hintUnmatchedIDs looks ids up in: *app.App or *app.SearchRun.
+// idStore is what hintUnmatchedIDs looks ids up in: *app.App, *app.ReadRun or
+// *app.SearchRun.
 type idStore interface {
 	UnmatchedIDs(o app.QueryOpts) (ids, elsewhere []string, err error)
 }
@@ -141,14 +162,17 @@ const fixEpicLanes = "fix the table first: `furrow lint` says what is wrong, `fu
 //
 // It is quiet whenever the scope did not engage (-e, --all-epics, an epic-less
 // board), so the classic read stays byte-identical.
-func hintEpicScope(cmd *cobra.Command, a *app.App, o app.QueryOpts, tasks []core.Task) {
-	focus, err := a.NextFocus(o)
+//
+// run is next's own: each of next's notes reads the board its tasks came from,
+// and loads nothing again.
+func hintEpicScope(cmd *cobra.Command, a *app.App, run *app.ReadRun, o app.QueryOpts, tasks []core.Task) {
+	focus, err := run.NextFocus(o)
 	if err != nil || !focus.Scope.Engaged {
 		return
 	}
 	// An error counts as nothing hidden: the note is advisory and the read
 	// already succeeded.
-	counts, _ := a.NextHiddenByFocus(o)
+	counts, _ := run.NextHiddenByFocus(o)
 	hidden := focusHidden(counts)
 	if len(focus.Scope.Active) == 0 {
 		if mistake := a.EpicLanesMistake(); mistake != "" {
@@ -190,11 +214,11 @@ func hintEpicScope(cmd *cobra.Command, a *app.App, o app.QueryOpts, tasks []core
 // so it is neither named as one nor offered for the move. It speaks only when next printed no row — beside
 // rows the lanes are the listing's plain meaning — and names the read that
 // lists exactly the tasks it counted.
-func hintOutsideNextLanes(cmd *cobra.Command, a *app.App, o app.QueryOpts, tasks []core.Task) {
+func hintOutsideNextLanes(cmd *cobra.Command, a *app.App, run *app.ReadRun, o app.QueryOpts, tasks []core.Task) {
 	if len(tasks) > 0 {
 		return
 	}
-	lanes, startAhead, err := a.NextOutsideLanes(o)
+	lanes, startAhead, err := run.NextOutsideLanes(o)
 	if err != nil {
 		return
 	}
@@ -234,8 +258,8 @@ func noteOutsideNextLanes(cmd *cobra.Command, a *app.App, lanes []app.LaneCount,
 // shorter next without being told (a read never narrows silently), and the
 // focus being quiet because its actionable members were handed on has a
 // stated reason.
-func hintWorkedElsewhere(cmd *cobra.Command, a *app.App, o app.QueryOpts) {
-	n, err := a.NextWorkedElsewhere(o)
+func hintWorkedElsewhere(cmd *cobra.Command, run *app.ReadRun, o app.QueryOpts) {
+	n, err := run.NextWorkedElsewhere(o)
 	if err != nil {
 		return
 	}
@@ -381,11 +405,11 @@ func draftsOnly(o app.QueryOpts) app.QueryOpts {
 
 // hintNextDrafts is hintHiddenDrafts for `next`, whose read already holds a draft
 // that was handed to its repo (an assignee repo and no repos).
-func hintNextDrafts(cmd *cobra.Command, a *app.App, o app.QueryOpts) {
+func hintNextDrafts(cmd *cobra.Command, run *app.ReadRun, o app.QueryOpts) {
 	if readRepo(o) == "" {
 		return
 	}
-	drafts, err := a.Next(draftsOnly(o))
+	drafts, err := run.Next(draftsOnly(o))
 	if err != nil {
 		return
 	}
@@ -415,18 +439,18 @@ func draftsLine(cmd *cobra.Command, o app.QueryOpts, line string, handed bool) s
 }
 
 // hintHiddenByRepo is `ls -e`'s note on what the repo scope hides, for `next -e`.
-func hintHiddenByRepo(cmd *cobra.Command, a *app.App, o app.QueryOpts) {
-	h, err := a.NextHiddenByRepo(o)
+func hintHiddenByRepo(cmd *cobra.Command, run *app.ReadRun, o app.QueryOpts) {
+	h, err := run.NextHiddenByRepo(o)
 	if err != nil {
 		return
 	}
-	noteHiddenByRepo(cmd, a, o, h)
+	noteHiddenByRepo(cmd, run.List, o, h)
 }
 
 // noteHiddenByRepo prints app.NextHiddenByRepo's counts, for next and brief. The
 // read it names is ls, which lists what it counted: next would leave out the ones
-// that are not actionable.
-func noteHiddenByRepo(cmd *cobra.Command, a *app.App, o app.QueryOpts, h app.RepoHidden) {
+// that are not actionable. ls is the caller's List: the App's, or its run's.
+func noteHiddenByRepo(cmd *cobra.Command, ls func(app.QueryOpts) ([]core.Task, error), o app.QueryOpts, h app.RepoHidden) {
 	list, lanes := sameFilters(cmd, "ls", "epic", "label", "query"), strings.Join(o.Lanes, ",")
 	if lanes != "" {
 		list += " --lane " + core.ShellQuote(lanes)
@@ -434,7 +458,7 @@ func noteHiddenByRepo(cmd *cobra.Command, a *app.App, o app.QueryOpts, h app.Rep
 	if h.Drafts > 0 {
 		d := draftsOnly(o)
 		d.Lane, d.OpenOnly = lanes, true
-		all, err := a.List(d)
+		all, err := ls(d)
 		noteHiddenDrafts(h.Drafts, o, draftsLine(cmd, o, list, err == nil && len(all) > h.Drafts))
 	}
 	if h.Outside > 0 {
@@ -722,10 +746,10 @@ func noteHeldByStart(cmd *cobra.Command, n int) {
 // Scope: the due read drops the caller's lane filter here and the board's repo
 // scope inside App.Due (no AUTOMATIC narrowing may hide a date), so the count
 // still matches `furrow brief`'s sections. An explicit -r/-l applies to both.
-func hintDue(a *app.App, o app.QueryOpts) {
+func hintDue(run *app.ReadRun, o app.QueryOpts) {
 	o.Query, o.Lanes, o.AllEpics = "", nil, false
 	o.Epic, o.Lane = "", ""
-	sum, err := a.Due(o)
+	sum, err := run.Due(o)
 	if err != nil {
 		return
 	}

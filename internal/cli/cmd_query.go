@@ -138,7 +138,10 @@ func newLsCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			o, err := scopedQuery(cmd, a, joinOrFilter(f.label), f.repoValue(), f.epicValue())
+			// One load of the board answers the rows, the -r and -e they are
+			// scoped by, and what the notes count.
+			run := a.NewReadRun()
+			o, err := scopedQueryIn(cmd, a, run, joinOrFilter(f.label), f.repoValue(), f.epicValue())
 			if err != nil {
 				return err
 			}
@@ -151,7 +154,7 @@ func newLsCmd() *cobra.Command {
 			// filter that names them.
 			o.OpenOnly = !all && !a.NamesClosed(o)
 			if tree {
-				groups, err := a.Tree(o)
+				groups, err := run.Tree(o)
 				if err != nil {
 					return err
 				}
@@ -164,32 +167,32 @@ func newLsCmd() *cobra.Command {
 				for _, g := range groups {
 					matched += len(g.Tasks)
 				}
-				if err := labelDidYouMean(cmd, a, o, matched); err != nil {
+				if err := labelDidYouMean(cmd, run, o, matched); err != nil {
 					return err
 				}
-				hintUnmatchedIDs(a, o)
-				hintLsHidden(cmd, o, a.List)
+				hintUnmatchedIDs(run, o)
+				hintLsHidden(cmd, o, run.List)
 				hintCapped(len(groups), f.limit, "groups", func() (int, error) {
 					u := o
 					u.Limit = 0
-					all, err := a.Tree(u)
+					all, err := run.Tree(u)
 					return len(all), err
 				})
 				return emitTree(a, groups)
 			}
-			items, err := a.ListItems(o)
+			items, err := run.ListItems(o)
 			if err != nil {
 				return err
 			}
-			if err := labelDidYouMean(cmd, a, o, len(items)); err != nil {
+			if err := labelDidYouMean(cmd, run, o, len(items)); err != nil {
 				return err
 			}
-			hintUnmatchedIDs(a, o)
-			hintLsHidden(cmd, o, a.List)
+			hintUnmatchedIDs(run, o)
+			hintLsHidden(cmd, o, run.List)
 			hintCapped(len(items), f.limit, "", func() (int, error) {
 				u := o
 				u.Limit = 0
-				all, err := a.List(u)
+				all, err := run.List(u)
 				return len(all), err
 			})
 			// An empty listing is a valid result (exit 0), not a miss.
@@ -457,7 +460,10 @@ func newNextCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			o, err := scopedQuery(cmd, a, joinOrFilter(f.label), f.repoValue(), f.epicValue())
+			// One load of the board answers the tasks, the -r and -e they are
+			// scoped by, and every note below.
+			run := a.NewReadRun()
+			o, err := scopedQueryIn(cmd, a, run, joinOrFilter(f.label), f.repoValue(), f.epicValue())
 			if err != nil {
 				return err
 			}
@@ -476,30 +482,30 @@ func newNextCmd() *cobra.Command {
 					return err
 				}
 			}
-			tasks, held, err := a.NextAndHeld(o)
+			tasks, held, err := run.NextAndHeld(o)
 			if err != nil {
 				return err
 			}
-			if err := labelDidYouMean(cmd, a, o, len(tasks)); err != nil {
+			if err := labelDidYouMean(cmd, run, o, len(tasks)); err != nil {
 				return err
 			}
-			hintUnmatchedIDs(a, o)
+			hintUnmatchedIDs(run, o)
 			if o.Epic != "" {
-				hintHiddenByRepo(cmd, a, o)
+				hintHiddenByRepo(cmd, run, o)
 			} else {
-				hintNextDrafts(cmd, a, o)
+				hintNextDrafts(cmd, run, o)
 			}
 			hintCapped(len(tasks), f.limit, "", func() (int, error) {
 				u := o
 				u.Limit = 0
-				all, err := a.Next(u)
+				all, err := run.Next(u)
 				return len(all), err
 			})
-			hintEpicScope(cmd, a, o, tasks)
-			hintOutsideNextLanes(cmd, a, o, tasks)
+			hintEpicScope(cmd, a, run, o, tasks)
+			hintOutsideNextLanes(cmd, a, run, o, tasks)
 			noteHeldByStart(cmd, held)
-			hintWorkedElsewhere(cmd, a, o)
-			hintDue(a, o)
+			hintWorkedElsewhere(cmd, run, o)
+			hintDue(run, o)
 			// "nothing actionable" is a healthy empty result -> exit 0 (same as
 			// ls/revisit). --json/--ndjson attach a reason per task.
 			return emitActionable(a, tasks)
@@ -650,7 +656,7 @@ func newBriefCmd() *cobra.Command {
 			}
 			printBrief(a, b, scope)
 			// next's own notes, in its order, for what no section says.
-			noteHiddenByRepo(cmd, a, o, b.HiddenByRepo)
+			noteHiddenByRepo(cmd, a.List, o, b.HiddenByRepo)
 			noteHiddenByFocus(cmd, focusHidden(b.NextHiddenByFocus))
 			noteOutsideNextLanes(cmd, a, b.NextOutside, b.NextOutsideStartAhead)
 			noteHeldByStart(cmd, b.NextHeldByStart)

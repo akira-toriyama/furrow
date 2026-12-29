@@ -125,18 +125,6 @@ func inArchiveStore(err error) error {
 	return err
 }
 
-// listIndex picks List's source index: the archive store when o.Archived, else
-// the hot index. Both are canonicalized the same way so display order matches.
-// A missing archive dir loads as an empty index (fsstore.Load), so `ls
-// --archived` on a never-archived board is a clean empty result.
-func (a *App) listIndex(o QueryOpts) (*core.Index, error) {
-	if !o.Archived {
-		return a.load()
-	}
-	_, idx, err := a.archiveLoad()
-	return idx, err
-}
-
 // GetBatchArchived is GetBatch against the archive store — the read side of
 // `show --archived`. A missing archive dir loads as an empty index, so an id
 // that was never archived simply comes back in missing.
@@ -205,10 +193,11 @@ func (a *App) archivedDone(arc, hot *core.Index) map[string]bool {
 }
 
 // readDone is the done set of a read of idx: the archive's index when archived
-// (archivedDone), else the board's.
-func (a *App) readDone(idx *core.Index, archived bool) map[string]bool {
+// (archivedDone, with the board's index from hot, nil when it cannot be
+// loaded), else the board's.
+func (a *App) readDone(idx *core.Index, archived bool, hot func() *core.Index) map[string]bool {
 	if archived {
-		return a.archivedDone(idx, a.otherIndex(true))
+		return a.archivedDone(idx, hot())
 	}
 	return a.doneSet(idx)
 }

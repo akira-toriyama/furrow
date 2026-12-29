@@ -694,11 +694,7 @@ func (d DueSummary) Total() int { return len(d.Overdue) + len(d.Today) }
 // leads; a same-instant tie (every bare-day due lands on 23:59:59) breaks by the
 // index's canonical lane -> priority -> id order. See sortByDate.
 func (a *App) Due(o QueryOpts) (DueSummary, error) {
-	idx, err := a.load()
-	if err != nil {
-		return DueSummary{}, err
-	}
-	return a.dueIn(idx, o), nil
+	return a.NewReadRun().Due(o)
 }
 
 // dueIn is Due over a snapshot the caller already holds.

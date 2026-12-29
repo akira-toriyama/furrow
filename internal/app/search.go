@@ -62,11 +62,18 @@ func (a *App) Search(o QueryOpts, term string, regex bool) ([]SearchHit, error) 
 // lives for one command, and it never sees a write made after its first
 // read of a store.
 type SearchRun struct {
-	a      *App
+	snapshot
 	needle core.Needle
-	hot    taskSource
-	arc    taskSource
-	epics  epicSource
+}
+
+// snapshot is the board as one command's run reads it (a SearchRun, a
+// ReadRun): each store's index, the epics and each body are loaded by the
+// first read that needs them, once.
+type snapshot struct {
+	a     *App
+	hot   taskSource
+	arc   taskSource
+	epics epicSource
 }
 
 // NewSearchRun checks term and returns the run that searches for it; nothing
@@ -78,7 +85,7 @@ func (a *App) NewSearchRun(term string, regex bool) (*SearchRun, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &SearchRun{a: a, needle: needle}, nil
+	return &SearchRun{snapshot: snapshot{a: a}, needle: needle}, nil
 }
 
 // searchNeedle is the term check and needle both searches share: a blank term
@@ -104,34 +111,41 @@ type taskSource struct {
 }
 
 // taskStore loads the hot store, or the archive, once for the run.
-func (r *SearchRun) taskStore(archived bool) (*taskSource, error) {
+func (r *snapshot) taskStore(archived bool) (*taskSource, error) {
 	s := &r.hot
 	if archived {
 		s = &r.arc
 	}
 	s.once.Do(func() {
-		var load func(string) (string, error)
-		if s.idx, load, s.err = r.a.searchSource(archived); s.err == nil {
-			s.bodies = newBodyCache(load)
+		var bodies bodyStore
+		if s.idx, bodies, s.err = r.a.searchSource(archived); s.err == nil {
+			s.bodies = newBodyCache(bodies)
 		}
 	})
 	return s, s.err
 }
 
-// searchSource returns the index to scan and the body loader that goes with it.
-// They are returned together on purpose: `--archived` has to switch BOTH, and
-// switching only the index is the bug this signature makes impossible — a title
-// hit would still look right while every body hit read the wrong store.
-func (a *App) searchSource(archived bool) (*core.Index, func(string) (string, error), error) {
+// bodyStore is the bodies of one store: its LoadBody and LoadBodies.
+type bodyStore interface {
+	LoadBody(id string) (string, error)
+	LoadBodies(ids []string) ([]string, error)
+}
+
+// searchSource returns the index to scan and the store of the bodies that go
+// with it. They are returned together on purpose: `--archived` has to switch
+// BOTH, and switching only the index is the bug this signature makes
+// impossible — a title hit would still look right while every body hit read
+// the wrong store.
+func (a *App) searchSource(archived bool) (*core.Index, bodyStore, error) {
 	if !archived {
 		idx, err := a.load()
-		return idx, a.Store.LoadBody, err
+		return idx, a.Store, err
 	}
 	arc, idx, err := a.archiveLoad()
 	if err != nil {
 		return nil, nil, err
 	}
-	return idx, arc.LoadBody, nil
+	return idx, arc, nil
 }
 
 // bodyCache reads each body of one store once for a run, whoever asks: the -q
@@ -139,33 +153,81 @@ func (a *App) searchSource(archived bool) (*core.Index, func(string) (string, er
 // every read of the run. A failed read is kept as well, so every reader of
 // that body fails the same way.
 type bodyCache struct {
-	load func(string) (string, error)
-	mu   sync.Mutex
-	byID map[string]*cachedBody
+	store bodyStore
+	mu    sync.Mutex
+	byID  map[string]*cachedBody
 }
 
 type cachedBody struct {
 	once sync.Once
+	read atomic.Bool // text and err hold the read
 	text string
 	err  error
 }
 
-func newBodyCache(load func(string) (string, error)) *bodyCache {
-	return &bodyCache{load: load, byID: map[string]*cachedBody{}}
+func newBodyCache(store bodyStore) *bodyCache {
+	return &bodyCache{store: store, byID: map[string]*cachedBody{}}
+}
+
+// entry is id's place in the cache, made on the first ask.
+func (c *bodyCache) entry(id string) *cachedBody {
+	b := c.byID[id]
+	if b == nil {
+		b = &cachedBody{}
+		c.byID[id] = b
+	}
+	return b
 }
 
 // get returns id's body, loading it on the first ask; a concurrent ask for the
 // same id waits for that one load.
 func (c *bodyCache) get(id string) (string, error) {
 	c.mu.Lock()
-	b := c.byID[id]
-	if b == nil {
-		b = &cachedBody{}
-		c.byID[id] = b
+	b := c.entry(id)
+	c.mu.Unlock()
+	b.once.Do(func() {
+		b.text, b.err = c.store.LoadBody(id)
+		b.read.Store(true)
+	})
+	return b.text, b.err
+}
+
+// getAll is get for each of ids, in their order, and the store's LoadBodies
+// for the run: the bodies no read has asked for yet are read in one call of
+// it. The error is the one get returns for the first of ids that fails.
+func (c *bodyCache) getAll(ids []string) ([]string, error) {
+	var (
+		unread  []string
+		entries []*cachedBody
+	)
+	c.mu.Lock()
+	for _, id := range ids {
+		if b := c.entry(id); !b.read.Load() {
+			unread, entries = append(unread, id), append(entries, b)
+		}
 	}
 	c.mu.Unlock()
-	b.once.Do(func() { b.text, b.err = c.load(id) })
-	return b.text, b.err
+	if len(unread) > 0 {
+		// A call that fails keeps nothing: get below reads up to the body
+		// that failed, and returns that body's own error.
+		if texts, err := c.store.LoadBodies(unread); err == nil {
+			for k, b := range entries {
+				b.once.Do(func() {
+					b.text = texts[k]
+					b.read.Store(true)
+				})
+			}
+		}
+	}
+	out := make([]string, len(ids))
+	for i, id := range ids {
+		text, err := c.get(id)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = text
+	}
+	return out, nil
 }
 
 // Tasks is Search on the run's snapshot.
@@ -183,7 +245,7 @@ func (r *SearchRun) Count(o QueryOpts) (int, error) {
 
 // storeIndex is the run's snapshot of a task store, nil when it cannot be
 // loaded: what the -q compiler takes for the store its read does not scan.
-func (r *SearchRun) storeIndex(archived bool) *core.Index {
+func (r *snapshot) storeIndex(archived bool) *core.Index {
 	s, err := r.taskStore(archived)
 	if err != nil {
 		return nil
@@ -192,7 +254,7 @@ func (r *SearchRun) storeIndex(archived bool) *core.Index {
 }
 
 // epicList is the run's snapshot of the epics, for the -q compiler.
-func (r *SearchRun) epicList() ([]core.Epic, error) {
+func (r *snapshot) epicList() ([]core.Epic, error) {
 	s, err := r.epicStore()
 	if err != nil {
 		return nil, err
@@ -204,7 +266,7 @@ func (r *SearchRun) epicList() ([]core.Epic, error) {
 // it judges under --archived too. A command whose run may be loading on
 // another goroutine asks the run, not the App: App.load is not safe for
 // concurrent use.
-func (r *SearchRun) DidYouMeanRepo(label string) error {
+func (r *snapshot) DidYouMeanRepo(label string) error {
 	src, err := r.taskStore(false)
 	if err != nil {
 		return nil // App.DidYouMeanRepo's guard stands down on a load error too
@@ -444,11 +506,11 @@ type epicSource struct {
 	err    error
 }
 
-func (r *SearchRun) epicStore() (*epicSource, error) {
+func (r *snapshot) epicStore() (*epicSource, error) {
 	s := &r.epics
 	s.once.Do(func() {
 		if s.epics, s.err = r.a.Store.LoadEpics(); s.err == nil {
-			s.bodies = newBodyCache(r.a.Store.LoadBody)
+			s.bodies = newBodyCache(r.a.Store)
 		}
 	})
 	return s, s.err
