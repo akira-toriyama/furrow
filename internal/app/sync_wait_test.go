@@ -115,7 +115,9 @@ func TestSyncSaysWhatItWaitsFor(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(l.Release)
-		inFakeTime(t, func() { _, err = a.Sync(context.Background(), SyncOpts{}) })
+		if waited := inFakeTime(t, func() { _, err = a.Sync(context.Background(), SyncOpts{}) }); waited != BoardLockWait {
+			t.Errorf("Sync behind a held fetch lock came back after %v, want %v", waited, BoardLockWait)
+		}
 		if fe := core.AsError(err); fe == nil || fe.Kind != core.KindBoardBusy {
 			t.Fatalf("Sync behind a held fetch lock = %v, want board-busy", err)
 		}
