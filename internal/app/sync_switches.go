@@ -56,30 +56,19 @@ func (a *App) publishedSwitches(ctx context.Context, r *gitrepo.Repo, spec, upst
 			return nil
 		}
 	}
-	epicAt := func(rev, path string) *core.Epic {
-		data := r.FileAt(ctx, rev, path)
-		if data == nil {
-			return nil
-		}
-		e, err := core.UnmarshalEpic(data)
-		if err != nil {
-			return nil
-		}
-		return e
-	}
 	var out []EpicSwitch
 	for _, fc := range changed {
 		name, ok := strings.CutPrefix(fc.Path, prefix)
 		if !ok || !strings.HasSuffix(name, ".json") || strings.Contains(name, "/") || fc.Status == 'D' {
 			continue
 		}
-		after := epicAt("HEAD", fc.Path)
+		after := shardAt(ctx, r, "HEAD", fc.Path, core.UnmarshalEpic)
 		if after == nil || after.Activated == nil {
 			continue
 		}
 		// An added shard has no upstream copy: an epic created and activated
 		// since the last push is a switch too.
-		if before := epicAt(upstream, fc.Path); before != nil && before.Activated != nil && before.Activated.Equal(*after.Activated) {
+		if before := shardAt(ctx, r, upstream, fc.Path, core.UnmarshalEpic); before != nil && before.Activated != nil && before.Activated.Equal(*after.Activated) {
 			continue
 		}
 		out = append(out, EpicSwitch{Epic: after.ID, Title: after.Title, At: *after.Activated})

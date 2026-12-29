@@ -1171,49 +1171,6 @@ func lastPass(t time.Time) time.Time {
 	return again
 }
 
-// DayEnd reports whether t is the END of its calendar day in loc: the instant a
-// bare date binds, Wall of that day's 23:59:59, read at the whole second. It is
-// how a bare date is told from a timed one, and the clock alone does not say.
-// On the day a zone skips its last second the end of day sits at an earlier
-// clock (22:59:59 in America/Nuuk), and a reader that asked for 23:59:59
-// stopped seeing a bare date there: a due shifted onto that day and on again
-// kept 22:59:59, and a series bound on it ran as a timed one (t-qfbx).
-//
-// Wall's instant alone does not say either. On the day a zone REPEATS its last
-// hour (America/Santiago's 2026-04-04 runs 23:00 twice) two instants show
-// 23:59:59 and Wall names the second. Both end that day — the two passes of a
-// repeated hour are one occurrence (naked) — so a clock of 23:59:59 is an end of
-// day at either pass, and Wall is asked only about the clocks that are not: held
-// to its instant, a due written at the other pass
-// (`--due 2026-04-04T23:59:59-03:00`, or a bare date stored before Wall named
-// the second) would run as a timed series.
-func DayEnd(t time.Time, loc *time.Location) bool {
-	loc = calendar(loc)
-	w := t.In(loc)
-	if h, m, s := w.Clock(); h == 23 && m == 59 && s == 59 {
-		return true
-	}
-	y, mo, d := w.Date()
-	return t.Truncate(time.Second).Equal(Wall(y, mo, d, 23, 59, 59, 0, loc))
-}
-
-// DayStart reports whether t is the START of its calendar day in loc: the
-// instant a bare start date binds, Wall of that day's 00:00:00, read at the
-// whole second. It is DayEnd's twin, and the clock alone does not say here
-// either: on the day a zone skips its own midnight (America/Santiago's
-// 2026-09-06 begins at 01:00) the day starts at a later clock. A clock of
-// 00:00:00 starts its day at either pass of a repeated hour, as 23:59:59 ends
-// one.
-func DayStart(t time.Time, loc *time.Location) bool {
-	loc = calendar(loc)
-	w := t.In(loc)
-	if h, m, s := w.Clock(); h == 0 && m == 0 && s == 0 {
-		return true
-	}
-	y, mo, d := w.Date()
-	return t.Truncate(time.Second).Equal(Wall(y, mo, d, 0, 0, 0, 0, loc))
-}
-
 // Edge is the end of a calendar day a series' bare dates sit on, which follows
 // from the date the series counts from: a deadline given as a bare date is the
 // END of that day, a start date given as one is its first instant. The caller
@@ -1222,17 +1179,37 @@ func DayStart(t time.Time, loc *time.Location) bool {
 type Edge int
 
 const (
-	DayEnds   Edge = iota // counted from a due: a bare date is DayEnd
-	DayStarts             // counted from a start: a bare date is DayStart
+	DayEnds   Edge = iota // counted from a due: a bare date ends its day
+	DayStarts             // counted from a start: a bare date starts its day
 )
 
 // Bare reports whether t is a bare date of a series counted on this edge: the
-// test that tells a series promising DAYS from one promising instants.
+// test that tells a series promising DAYS from one promising instants. A bare
+// date binds Wall of its day at Clock, read here at the whole second, and the
+// clock alone does not say. On the day a zone skips its last second the end of
+// day sits at an earlier clock (22:59:59 in America/Nuuk), and a reader that
+// asked for 23:59:59 stopped seeing a bare date there: a due shifted onto that
+// day and on again kept 22:59:59, and a series bound on it ran as a timed one
+// (t-qfbx). On the day a zone skips its own midnight (America/Santiago's
+// 2026-09-06 begins at 01:00) the day starts at a later clock.
+//
+// Wall's instant alone does not say either. On the day a zone REPEATS its last
+// hour (America/Santiago's 2026-04-04 runs 23:00 twice) two instants show
+// 23:59:59 and Wall names the second. Both end that day — the two passes of a
+// repeated hour are one occurrence (naked) — so Clock is a bare date's at
+// either pass, and Wall is asked only about the clocks that are not Clock: held
+// to its instant, a due written at the other pass
+// (`--due 2026-04-04T23:59:59-03:00`, or a bare date stored before Wall named
+// the second) would run as a timed series.
 func (e Edge) Bare(t time.Time, loc *time.Location) bool {
-	if e == DayStarts {
-		return DayStart(t, loc)
+	loc = calendar(loc)
+	w := t.In(loc)
+	hour, minute, sec := e.Clock()
+	if h, m, s := w.Clock(); h == hour && m == minute && s == sec {
+		return true
 	}
-	return DayEnd(t, loc)
+	y, mo, d := w.Date()
+	return t.Truncate(time.Second).Equal(Wall(y, mo, d, hour, minute, sec, 0, loc))
 }
 
 // Clock is the wall clock a bare date of this edge is asked for: Wall of it is
