@@ -75,8 +75,18 @@ fi
 grep -Eq '^[[:space:]]*uses: akira-toriyama/glyph/\.github/actions/release-notes@v[0-9]' .github/workflows/release.yml || note "release.yml no longer renders its body with glyph's release-notes action (the action is what turns glyph's exits 1 and 3 into a placeholder body instead of a failed tagged job)"
 uncommented .github/workflows/release.yml | grep -qF -- '--release-notes ${{ steps.notes.outputs.file }}' || note "release.yml's GoReleaser no longer reads the release-notes action's file (--release-notes \${{ steps.notes.outputs.file }})"
 
+# (4) sync-task-lane.yml downloads the provenance bundle by the name release.yml
+# uploads it under. The two meet only once a release is out: with a name changed
+# in one of them, no repo that raises its pin to that release can install furrow.
+asset="$(uncommented .github/workflows/release.yml | sed -n 's/.*gh release upload "\$TAG" \([^ ]*\) .*/\1/p')"
+if [ -z "$asset" ]; then
+	note "release.yml no longer uploads the provenance bundle (gh release upload \"\$TAG\" <file> …), which sync-task-lane.yml installs from"
+else
+	uncommented .github/workflows/sync-task-lane.yml | grep -qF -- "\"\$base/$asset\"" || note "sync-task-lane.yml does not download $asset, the provenance bundle release.yml uploads"
+fi
+
 if [ "$fail" -ne 0 ]; then
 	printf '  release-config invariants drifted — a regression here ships silently (green CI, broken tag).\n' >&2
 	exit 1
 fi
-echo "ok — release-config invariants hold (ldflags path -> real package, draft:false, body from glyph's release-notes action)"
+echo "ok — release-config invariants hold (ldflags path -> real package, draft:false, body from glyph's release-notes action, one name for the provenance bundle)"
