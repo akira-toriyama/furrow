@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -158,6 +159,63 @@ func TestRemoveTasksChainAndAllOrNothing(t *testing.T) {
 // An epic's references are its members, the epics that wait on it, and the
 // [[e-…]] links in other bodies; --force unfiles, drops the edge, de-links,
 // and deletes shard + body.
+// A removal reads a title more strictly than -e: with a second epic that fits,
+// the same command run twice deleted both.
+func TestRemoveEpicTakesOnlyATitleNoOtherEpicHolds(t *testing.T) {
+	a := newApp()
+	lanes := a.EpicLanes()
+	saveEpics(t, a,
+		core.Epic{ID: "e-up01", Title: "upstream", Lane: lanes.Default},
+		core.Epic{ID: "e-up02", Title: "Upstream", Lane: lanes.Done},
+		core.Epic{ID: "e-nb01", Title: "inbox", Lane: lanes.Default},
+		core.Epic{ID: "e-nb02", Title: "alpha inbox", Lane: lanes.Done},
+		core.Epic{ID: "e-qy01", Title: "quay", Lane: lanes.Done},
+		core.Epic{ID: "e-qy02", Title: "quay repairs", Lane: lanes.Default},
+		core.Epic{ID: "e-so01", Title: "solo title", Lane: lanes.Done},
+	)
+	for ref, both := range map[string][]string{
+		"upstream": {"e-up01", "e-up02"},
+		"inbox":    {"e-nb01", "e-nb02"},
+		"INBOX":    {"e-nb01", "e-nb02"},
+		"quay":     {"e-qy01", "e-qy02"},
+	} {
+		if _, err := a.ResolveEpic(ref); err != nil {
+			t.Errorf("-e %s: %v; want an epic, as the removal alone is strict", ref, err)
+		}
+		for _, apply := range []bool{false, true} {
+			_, err := a.RemoveEpic(ref, RemoveOpts{Apply: apply, Force: true})
+			ce := core.AsError(err)
+			if ce == nil || ce.Kind != core.KindEpicAmbiguous || !slices.Equal(ce.Candidates, both) || !strings.Contains(ce.Msg, "by id") {
+				t.Errorf("RemoveEpic(%s, apply %v) = %+v; want epic-ambiguous between %v, asking for the id", ref, apply, ce, both)
+			}
+		}
+	}
+	for _, c := range []struct{ ref, id string }{
+		{"e-up02", "e-up02"},   // a whole id
+		{"e-nb02", "e-nb02"},   //
+		{"E-QY02", "e-qy02"},   // in another case
+		{"e-s", "e-so01"},      // the start of an id
+		{"upstream", "e-up01"}, // a title, once no other holds it
+	} {
+		rep, err := a.RemoveEpic(c.ref, RemoveOpts{Apply: true})
+		if err != nil || rep.Epic.ID != c.id {
+			t.Errorf("RemoveEpic(%s) = %+v, %v; want %s removed", c.ref, rep, err, c.id)
+		}
+	}
+	epics, err := a.Store.LoadEpics()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var left []string
+	for i := range epics {
+		left = append(left, epics[i].ID)
+	}
+	slices.Sort(left)
+	if want := []string{"e-nb01", "e-qy01"}; !slices.Equal(left, want) {
+		t.Errorf("left on the board: %v; want %v", left, want)
+	}
+}
+
 func TestRemoveEpicRefusesThenForceSevers(t *testing.T) {
 	a := newApp()
 	box, _ := a.EpicAdd("epic", EpicAddOpts{})

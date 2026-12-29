@@ -168,11 +168,10 @@ func TestQueryIsStale(t *testing.T) {
 // TestQueryGraph pins the direct-edge graph qualifiers: epic: (membership),
 // depends-on: and blocks: (the two directions of the Deps edge), and the ref
 // contract each shares with its sibling flag (t-5mcm): an epic ref resolves as
-// -e does (exact id, unique id prefix, unique case-folded title substring; a
-// miss is exit 2 epic-not-found with the epic ids as candidates, an ambiguity
-// epic-ambiguous with the contenders), and a task ref must exist (exit 2
-// validation, the misses in details.missing). Neither answers a bad ref with
-// 0 rows at exit 0 any more.
+// -e does (ResolveEpic; a miss is exit 2 epic-not-found with the epic ids as
+// candidates, an ambiguity epic-ambiguous with the contenders), and a task ref
+// must exist (exit 2 validation, the misses in details.missing). Neither answers
+// a bad ref with 0 rows at exit 0 any more.
 //
 // parent:/child-of: are gone with the hierarchy; epic: is the grouping spelling
 // that replaced them.

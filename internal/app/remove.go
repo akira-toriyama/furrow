@@ -330,8 +330,8 @@ func (a *App) referencesTo(idx *core.Index, targets map[string]bool, linkRe *reg
 }
 
 // RemoveEpic deletes one epic — shard, body, and the assets nothing else still
-// holds — resolving ref like every epic command (ResolveEpic). Its references
-// are its members (the `epic` field of each), the followers of its day (the
+// holds — resolving ref more strictly than the other epic commands
+// (resolveEpicToRemove). Its references are its members (the `epic` field of each), the followers of its day (the
 // `follows` field of each), the epics whose deps name it, the epics declaring it
 // as their successor, and the live [[e-id]] links in the board's other bodies. A
 // link in an archived body does not count: `lint` reports it (dangling-link)
@@ -348,7 +348,7 @@ func (a *App) referencesTo(idx *core.Index, targets map[string]bool, linkRe *reg
 // covers; its members are severed first, and that is not undone with the
 // rest: the re-run finds them severed and removes the epic.
 func (a *App) RemoveEpic(ref string, o RemoveOpts) (*RemoveEpicReport, error) {
-	e, err := a.resolveEpicRecord(ref)
+	e, err := a.resolveEpicToRemove(ref)
 	if err != nil {
 		return nil, a.epicSubjectMiss(ref, taskUse{cmd: "rm"}, err)
 	}
@@ -454,6 +454,36 @@ func (a *App) RemoveEpic(ref string, o RemoveOpts) (*RemoveEpicReport, error) {
 		return nil, err
 	}
 	return rep, nil
+}
+
+// resolveEpicToRemove is resolveEpicRecord for the removal, which takes a title
+// only when no other epic's title holds it, open or closed. ResolveEpic goes on to
+// the next epic that fits once the first is gone, so `epic rm inbox --yes` run a
+// second time deleted another epic.
+func (a *App) resolveEpicToRemove(ref string) (*core.Epic, error) {
+	epics, err := a.Store.LoadEpics()
+	if err != nil {
+		return nil, err
+	}
+	id, err := a.resolveEpicIn(ref, epics)
+	if err != nil {
+		return nil, err
+	}
+	lower := strings.ToLower(ref)
+	if !strings.HasPrefix(strings.ToLower(id), lower) { // named by its title
+		hits := []string{id}
+		for i := range epics {
+			if e := &epics[i]; e.ID != id && strings.Contains(strings.ToLower(e.Title), lower) {
+				hits = append(hits, e.ID)
+			}
+		}
+		if len(hits) > 1 {
+			ce := epicAmbiguous(ref, hits)
+			ce.Msg += " — a removal takes a title only when no other epic's title holds it, open or closed: name the epic by id"
+			return nil, ce
+		}
+	}
+	return findEpic(epics, id), nil
 }
 
 // addDepsOf records the deps of t that name a target. archived says which store

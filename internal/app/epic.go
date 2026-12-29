@@ -1284,16 +1284,21 @@ func (a *App) resolveEpicIn(ref string, epics []core.Epic) (string, error) {
 		case 0:
 			continue
 		default:
-			sort.Strings(hits)
-			return "", &core.Error{
-				Code:       core.CodeValidation,
-				Kind:       core.KindEpicAmbiguous,
-				Msg:        fmt.Sprintf("epic %q is ambiguous (%s)", ref, strings.Join(hits, ", ")),
-				Candidates: hits,
-			}
+			return "", epicAmbiguous(ref, hits)
 		}
 	}
 	return "", epicNotFound(ref, epics, a.EpicLanes())
+}
+
+// epicAmbiguous is the refusal of a ref that names each of hits.
+func epicAmbiguous(ref string, hits []string) *core.Error {
+	slices.Sort(hits)
+	return &core.Error{
+		Code:       core.CodeValidation,
+		Kind:       core.KindEpicAmbiguous,
+		Msg:        fmt.Sprintf("epic %q is ambiguous (%s)", ref, strings.Join(hits, ", ")),
+		Candidates: hits,
+	}
 }
 
 // epicsByWholeID is the ids ref spells whole, the one comparison every epic ref
