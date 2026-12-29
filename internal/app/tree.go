@@ -7,12 +7,8 @@ import (
 	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
-// The board, grouped by epic. Before v6 this drew a task->task `parent` forest of
-// arbitrary depth; measured on the real board, 107 of 108 parent edges pointed at
-// a task typed "epic", i.e. the hierarchy WAS epic membership wearing a general
-// mechanism. v6 makes that explicit: one level of grouping (epic -> its tasks),
-// and a task's internal breakdown lives in its checklist, where the one genuine
-// task-under-task edge on that board had no business being either.
+// The board, grouped by epic: one level, an epic and its tasks. Epics do not
+// nest, and a task holds no other task: its breakdown is its checklist.
 //
 // Deps are a different relation and stay separate: they form a DAG ACROSS epics —
 // a task in one epic can wait on a task in another — so they can never nest, and
@@ -27,9 +23,8 @@ import (
 // reconcile. Done/Total count members in the done lane vs all members, those in
 // an [epic].dropped_task_lanes lane left out of both.
 //
-// There is no recursive variant any more, and none is missing: epics do not nest,
-// so "direct members" and "the whole subtree" are the same set. (v5's
-// --progress-recursive existed only because containers could contain containers.)
+// There is no recursive variant: epics do not nest, so "direct members" and "the
+// whole subtree" are the same set.
 type Progress struct {
 	Done  int `json:"finished"`
 	Total int `json:"total"`

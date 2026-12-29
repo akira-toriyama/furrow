@@ -79,20 +79,7 @@ var assetRefRe = regexp.MustCompile(`\]\(\s*(?:\./)?assets/([^)\s"']+)`)
 // orphan assets (on disk, referenced by no body) and dangling refs (a body
 // pointing at an asset that is not on disk).
 func ExtractAssetRefs(text string) []string {
-	ms := assetRefRe.FindAllStringSubmatch(stripCode(text), -1)
-	if len(ms) == 0 {
-		return nil
-	}
-	var out []string
-	seen := map[string]bool{}
-	for _, m := range ms {
-		name := m[1]
-		if !seen[name] {
-			seen[name] = true
-			out = append(out, name)
-		}
-	}
-	return out
+	return liveMatches(text, assetRefRe)
 }
 
 // SanitizeAssetName reduces an arbitrary source filename to a safe, portable

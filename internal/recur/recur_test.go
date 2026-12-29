@@ -2019,8 +2019,8 @@ func TestABareDateBoundOnASkippedEveningIsStillABareDate(t *testing.T) {
 		{time.Date(2027, 3, 27, 22, 30, 0, 0, nuuk), false},
 		{time.Date(2027, 3, 28, 0, 59, 59, 0, nuuk), false},
 	} {
-		if got := DayEnd(c.at, nuuk); got != c.want {
-			t.Errorf("DayEnd(%s) = %v, want %v", c.at.In(nuuk).Format(time.RFC3339), got, c.want)
+		if got := DayEnds.Bare(c.at, nuuk); got != c.want {
+			t.Errorf("DayEnds.Bare(%s) = %v, want %v", c.at.In(nuuk).Format(time.RFC3339), got, c.want)
 		}
 	}
 	if first, off := OffLattice("FREQ=DAILY", sat, DayEnds, nuuk); off {
@@ -2059,8 +2059,8 @@ func TestBothPassesOfARepeatedLastSecondEndTheDay(t *testing.T) {
 		if got := c.at.In(scl).Format(time.RFC3339); got != c.want {
 			t.Fatalf("%s reads %s in Santiago, want %s — the fixture is wrong", c.name, got, c.want)
 		}
-		if !DayEnd(c.at, scl) {
-			t.Errorf("DayEnd(%s) = false — %s of 23:59:59 is the end of 2026-04-04 too", c.want, c.name)
+		if !DayEnds.Bare(c.at, scl) {
+			t.Errorf("DayEnds.Bare(%s) = false — %s of 23:59:59 is the end of 2026-04-04 too", c.want, c.name)
 		}
 	}
 }
@@ -2194,7 +2194,7 @@ func TestWallReadsEverySkippedClockTheGapsWidthLater(t *testing.T) {
 	// The skipped ends of day: kept on their day, and of those the ones
 	// time.Date alone would have left on it.
 	daysKept, daysKeptByDate, daysGone := 0, 0, 0
-	// The passes of a repeated 23:59:59, each of them an end of day (DayEnd),
+	// The passes of a repeated 23:59:59, each of them an end of day (Edge.Bare),
 	// and the days whose first pass time.Date alone names.
 	endPasses, firstByDate := 0, 0
 	// The minutes of a repeated hour, and those whose second pass time.Date
@@ -2277,8 +2277,8 @@ func TestWallReadsEverySkippedClockTheGapsWidthLater(t *testing.T) {
 							continue
 						}
 						endPasses++
-						if !DayEnd(pass, loc) {
-							fail("%s: DayEnd(%s) = false — a 23:59:59 the zone repeats ends its day at both passes",
+						if !DayEnds.Bare(pass, loc) {
+							fail("%s: DayEnds.Bare(%s) = false — a 23:59:59 the zone repeats ends its day at both passes",
 								name, pass.In(loc).Format(time.RFC3339))
 						}
 						if off != after {
@@ -2510,8 +2510,8 @@ func firstInstants(t *testing.T, zone, day string) (*time.Location, func(offset 
 	return loc, first
 }
 
-// DayStart is the test a bare start date is told by, as DayEnd is a bare
-// due's: the first instant of its day, which on a day with no midnight is
+// DayStarts.Bare is the test a bare start date is told by, as DayEnds.Bare is a
+// bare due's: the first instant of its day, which on a day with no midnight is
 // 01:00, and no other instant of the day.
 func TestDayStartIsTheFirstInstantOfItsDay(t *testing.T) {
 	for _, c := range noMidnightDays {
@@ -2519,16 +2519,16 @@ func TestDayStartIsTheFirstInstantOfItsDay(t *testing.T) {
 			loc, first := firstInstants(t, c.zone, c.day)
 			for offset := -1; offset <= 1; offset++ {
 				start := first(offset)
-				if !DayStart(start, loc) || !DayStarts.Bare(start, loc) {
+				if !DayStarts.Bare(start, loc) {
 					t.Errorf("%s is not read as the start of its day", start.Format(time.RFC3339))
 				}
 				// A shard holds whole seconds; what a clock adds below one is not
 				// another instant of the series.
-				if !DayStart(start.Add(500*time.Millisecond), loc) {
+				if !DayStarts.Bare(start.Add(500*time.Millisecond), loc) {
 					t.Errorf("%s and half a second is not read as the start of its day", start.Format(time.RFC3339))
 				}
 				for _, off := range []time.Duration{time.Second, time.Hour, -time.Second} {
-					if x := start.Add(off); DayStart(x, loc) {
+					if x := start.Add(off); DayStarts.Bare(x, loc) {
 						t.Errorf("%s is read as the start of a day", x.In(loc).Format(time.RFC3339))
 					}
 				}
@@ -2543,8 +2543,8 @@ func TestDayStartIsTheFirstInstantOfItsDay(t *testing.T) {
 		})
 	}
 	// A nil calendar is UTC, never the machine's zone.
-	if utc := time.Date(2027, 1, 20, 0, 0, 0, 0, time.UTC); !DayStart(utc, nil) || !DayStart(utc.In(jst), nil) || DayStart(utc, jst) {
-		t.Error("DayStart did not read a nil calendar as UTC")
+	if utc := time.Date(2027, 1, 20, 0, 0, 0, 0, time.UTC); !DayStarts.Bare(utc, nil) || !DayStarts.Bare(utc.In(jst), nil) || DayStarts.Bare(utc, jst) {
+		t.Error("DayStarts.Bare did not read a nil calendar as UTC")
 	}
 }
 

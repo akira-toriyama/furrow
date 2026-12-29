@@ -50,17 +50,18 @@ func PreviousLink(body string) (id string, ok bool) {
 // document the notation with [[t-…]] placeholders) from self-flagging. Returns
 // nil when there are no links.
 func ExtractLinks(text string, re *regexp.Regexp) []string {
-	ms := re.FindAllStringSubmatch(stripCode(text), -1)
-	if len(ms) == 0 {
-		return nil
-	}
+	return liveMatches(text, re)
+}
+
+// liveMatches returns what re's one capture group matches in text outside code
+// (see stripCode), in first-seen order and de-duplicated; nil for no match.
+func liveMatches(text string, re *regexp.Regexp) []string {
 	var out []string
 	seen := map[string]bool{}
-	for _, m := range ms {
-		id := m[1]
-		if !seen[id] {
-			seen[id] = true
-			out = append(out, id)
+	for _, m := range re.FindAllStringSubmatch(stripCode(text), -1) {
+		if ref := m[1]; !seen[ref] {
+			seen[ref] = true
+			out = append(out, ref)
 		}
 	}
 	return out

@@ -219,11 +219,11 @@ func TestABareStartIsRecursDayStart(t *testing.T) {
 		for off := -1; off <= 1; off++ {
 			day := time.Date(c.y, time.Month(c.m), c.d+off, 0, 0, 0, 0, time.UTC)
 			start := dayStart(day.Year(), day.Month(), day.Day(), loc)
-			if !recur.DayStart(start, loc) {
+			if !recur.DayStarts.Bare(start, loc) {
 				t.Errorf("%s %s: a bare start binds %s, which recur does not read as the start of a day",
 					c.zone, day.Format(dueDateLayout), start.In(loc).Format(time.RFC3339))
 			}
-			if recur.DayStart(start.Add(time.Second), loc) || recur.DayStart(start.Add(-time.Second), loc) {
+			if recur.DayStarts.Bare(start.Add(time.Second), loc) || recur.DayStarts.Bare(start.Add(-time.Second), loc) {
 				t.Errorf("%s %s: a second off the start of the day reads as one", c.zone, day.Format(dueDateLayout))
 			}
 			if by, bmo, bd := start.Add(-time.Second).In(loc).Date(); by == day.Year() && bmo == day.Month() && bd == day.Day() {
