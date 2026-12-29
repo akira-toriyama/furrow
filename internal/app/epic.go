@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -1157,12 +1158,17 @@ func (a *App) routeRef(ref string) (idx *core.Index, epic bool, miss *core.Error
 	return idx, false, nil, nil
 }
 
-// isTaskIDShape reports whether ref LOOKS like a task id ([ids].prefix +
-// base32) in any letter case. Like isEpicIDShape it never picks where a write
-// lands: it only keeps resolveEpicIn from reading ref against the titles.
-func (a *App) isTaskIDShape(ref string) bool {
-	suffix, ok := strings.CutPrefix(strings.ToLower(ref), strings.ToLower(a.Cfg.IDPrefix))
-	return ok && a.Cfg.IDPattern().MatchString(a.Cfg.IDPrefix+suffix)
+// isIDShape reports whether ref LOOKS like a task's id or an epic's, in any
+// letter case: the prefix, then letters and digits. The patterns set no length,
+// so the start of an id has the shape too; a ref with any other character in it
+// can be neither. Like isEpicIDShape it never picks where a write lands: it only
+// keeps resolveEpicIn from reading ref against the titles.
+func (a *App) isIDShape(ref string) bool {
+	shaped := func(prefix string, pattern *regexp.Regexp) bool {
+		suffix, ok := strings.CutPrefix(strings.ToLower(ref), strings.ToLower(prefix))
+		return ok && pattern.MatchString(prefix+suffix)
+	}
+	return shaped(a.Cfg.IDPrefix, a.Cfg.IDPattern()) || shaped(a.Cfg.EpicIDPrefix, a.Cfg.EpicIDPattern())
 }
 
 // isEpicIDShape reports whether ref LOOKS like an epic id ([ids].epic_prefix +
@@ -1263,11 +1269,14 @@ func (a *App) nextScopeIn(epics []core.Epic, repos map[string]core.EpicRepos, o 
 // epic `inbox` and every title that mentions an inbox. Either way of matching a
 // title passes over the closed epics while an open one fits (epicsByTitle).
 //
-// A ref shaped like a task id is not matched against the titles. A title may
-// quote a task's id, and that id handed to an epic command or a `-e` resolved to
-// the epic quoting it: `epic rm` deleted that epic at exit 0. The shape decides,
-// not whether the board holds the task: it may be archived or removed, or its id
-// typed in another case.
+// A ref shaped like an id, a task's or an epic's, is not matched against the
+// titles (isIDShape). A title may quote an id, and once the board no longer held
+// that id, a command given it resolved to the epic quoting it: the second `epic
+// rm <id> --yes` deleted that epic at exit 0, and `add -e <id>` filed the task
+// there. The shape decides, not whether the board holds the id: the task may be
+// archived, the epic removed, or the id typed in another case. The start of an id
+// has the shape too, so a title word that has it (`e-mail`) does not name the
+// epic by itself, and a longer part of the title does (`e-mail digest`).
 //
 // The id steps fold case because the title step does: a title may quote another
 // epic's id, so an id typed in upper case that only the titles were read for
@@ -1314,7 +1323,7 @@ func (a *App) resolveEpicIn(ref string, epics []core.Epic) (string, error) {
 			byPrefix = append(byPrefix, id)
 		}
 	}
-	if !a.isTaskIDShape(ref) {
+	if !a.isIDShape(ref) {
 		byWholeTitle = a.epicsByWholeTitle(ref, epics)
 		byTitlePart = a.epicsByTitle(epics, func(title string) bool { return strings.Contains(strings.ToLower(title), lower) })
 	}

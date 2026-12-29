@@ -645,10 +645,12 @@ func TestSearchQuerySharesBodyCache(t *testing.T) {
 // the carriers are the answer: non-empty by construction, so never a silent
 // 0 rows, and the repair (`set -q epic:<gone> -e <new>`) stays reachable.
 // Reading the ghost's OWN edges (blocks:, ancestor-of:) is refused, since no
-// store has them; a ghost nothing carries is still a miss. A pointer that
-// ALSO matches a live epic by prefix or title names two targets, and neither
-// may win silently (both orders were measured wrong by the refutation
-// passes): epic-ambiguous with both as candidates, like two title hits.
+// store has them; a ghost nothing carries is still a miss. A removed epic's id
+// is the carriers alone, whatever title mentions it, since no id is read
+// against the titles. A pointer that ALSO matches a live epic by prefix or title
+// names two targets, and neither may win silently (both orders were measured
+// wrong by the refutation passes): epic-ambiguous with both as candidates, like
+// two title hits.
 func TestQueryRefCarriedLiteral(t *testing.T) {
 	a := newApp()
 	mustAdd(t, a, "bystander", AddOpts{})
@@ -679,15 +681,12 @@ func TestQueryRefCarriedLiteral(t *testing.T) {
 		t.Errorf("an uncarried ghost is a miss: %+v", ce)
 	}
 
-	// A live epic whose title mentions the ghost id: two targets, ambiguous —
-	// and the quoted spelling is the exact one that selects the carriers.
+	// A live epic whose title mentions the ghost id is not named by it.
 	mention := mustEpic(t, a, "follow-up to e-ghost1", EpicAddOpts{})
-	ce = qErr(t, a, "epic:e-ghost1")
-	if ce.Kind != core.KindEpicAmbiguous || !slices.Contains(ce.Candidates, "e-ghost1") || !slices.Contains(ce.Candidates, mention) || !strings.Contains(ce.Msg, "epic:'e-ghost1'") {
-		t.Errorf("epic:<pointer that a title also matches> = %q %v %q, want epic-ambiguous naming both and the quoted spelling", ce.Kind, ce.Candidates, ce.Msg)
-	}
-	if got := qTitles(t, a, "epic:'e-ghost1'"); !slices.Equal(got, []string{"carrier"}) {
-		t.Errorf("epic:'<pointer>' (quoted = exact) = %v, want [carrier]", got)
+	for _, q := range []string{"epic:e-ghost1", "epic:'e-ghost1'", "follows:e-ghost1"} {
+		if got := qTitles(t, a, q); !slices.Equal(got, []string{"carrier"}) {
+			t.Errorf("-q %s beside a title that mentions it = %v, want [carrier]", q, got)
+		}
 	}
 	// Two epics the title matches AND the pointer: the pointer joins the
 	// resolver's ambiguity (this branch was measured dead once: the pointer
@@ -703,8 +702,8 @@ func TestQueryRefCarriedLiteral(t *testing.T) {
 	}
 	// "ghost1" is a substring of the mention epic's title too: three epics.
 	ce = qErr(t, a, "epic:ghost1")
-	if ce.Kind != core.KindEpicAmbiguous || len(ce.Candidates) != 4 || ce.Candidates[0] != "ghost1" || !slices.Contains(ce.Candidates, two) || !slices.Contains(ce.Candidates, three) || !slices.Contains(ce.Candidates, mention) {
-		t.Errorf("epic:<pointer beside three title hits> = %q %v, want epic-ambiguous [pointer, epic, epic, epic]", ce.Kind, ce.Candidates)
+	if ce.Kind != core.KindEpicAmbiguous || len(ce.Candidates) != 4 || ce.Candidates[0] != "ghost1" || !slices.Contains(ce.Candidates, two) || !slices.Contains(ce.Candidates, three) || !slices.Contains(ce.Candidates, mention) || !strings.Contains(ce.Msg, "epic:'ghost1'") {
+		t.Errorf("epic:<pointer beside three title hits> = %q %v %q, want epic-ambiguous [pointer, epic, epic, epic] and the quoted spelling", ce.Kind, ce.Candidates, ce.Msg)
 	}
 	if got := qTitles(t, a, "epic:'ghost1'"); !slices.Equal(got, []string{"points at a title fragment"}) {
 		t.Errorf("epic:'ghost1' (quoted = exact) = %v, want the carrier", got)

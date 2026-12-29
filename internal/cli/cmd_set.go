@@ -348,7 +348,15 @@ func setSelect(cmd *cobra.Command, a *app.App, sel *writeSelector, o app.SetOpts
 	if !sel.yes {
 		// The preview is the write itself, run where nothing lands: every
 		// refusal --yes would raise is the preview's, in the apply's words.
-		return nil, true, emitSelectionPreview(a, "set", tasks, app.SetWrite(o))
+		pv, err := a.PreviewWrite(app.SetWrite(o), taskIDs(tasks))
+		if err != nil {
+			return nil, true, err
+		}
+		emitWritePreview(a, "set", tasks, pv)
+		if o.Epic != nil && pv.Result != nil {
+			noteOnce(a.ClosedEpicNotes(*pv.Result))
+		}
+		return nil, true, nil
 	}
 	return taskIDs(tasks), false, nil
 }
@@ -376,10 +384,11 @@ func setApply(a *app.App, ids []string, o app.SetOpts) error {
 		}
 	}
 	var renumbered []core.PriorityChange
+	var res app.WriteResult
 	rs, closed := newWriteReports(), []*core.Task(nil)
 	mutate := func() ([]*core.Task, error) {
-		res, err := a.Do(app.SetWrite(o), ids)
-		if err != nil {
+		var err error
+		if res, err = a.Do(app.SetWrite(o), ids); err != nil {
 			return nil, err
 		}
 		ts := res.Tasks
@@ -405,6 +414,9 @@ func setApply(a *app.App, ids []string, o app.SetOpts) error {
 	// without it the occurrence it just minted is invisible until a later
 	// read, and a machine could not tell it from a task that never repeated.
 	rs.noteWarned(closed)
+	if o.Epic != nil {
+		noteOnce(a.ClosedEpicNotes(res))
+	}
 	rs.print(a, closed)
 	return nil
 }
