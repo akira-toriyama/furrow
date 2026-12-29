@@ -82,7 +82,7 @@ same `--json`/`--ndjson` contract an agent does.
 | `internal/query` | Pure parser (stdlib only) for the `-q` typed-query DSL, producing an AST. It knows the GRAMMAR, not furrow's fields; `internal/app`'s `compileQuery` binds it to the one task predicate every filtering read uses. |
 | `internal/gittest` | Test-only: isolates real-git tests from ambient git config at the process-env level, from `TestMain`. Imported only by `_test.go` files. |
 | `internal/testutil` | Test-only, like `gittest`: the user-level config fixture under an isolated config home. Imports nothing of furrow's own, so any package's `_test.go` files may use it. |
-| `internal/version` | Build version, default `"dev"`, overridden via `-ldflags`. |
+| `internal/version` | Build identity: `-ldflags`, else what Go embedded. |
 
 ---
 
