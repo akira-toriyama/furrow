@@ -18,6 +18,7 @@ func TestParkedDepProblems(t *testing.T) {
 			{ID: "t-done", Lane: "done"},
 			{ID: "t-open", Lane: "backlog"},
 			{ID: "t-bin", Lane: "bin"},
+			{ID: "t-bin2", Lane: "bin"},
 			{ID: "t-ice", Lane: "icebox"},
 			{ID: "t-wait", Lane: "waiting"},
 			{ID: "t-later", Lane: "later"},
@@ -33,6 +34,8 @@ func TestParkedDepProblems(t *testing.T) {
 		{name: "a dropped dep: only the edge can go", lane: "backlog", deps: []string{"t-bin"},
 			want: "waits on t-bin (parked in bin)" + never +
 				"drop the dep on t-bin, which will not be done (`furrow set t-a --rm-dep t-bin`)"},
+		{name: "two dropped deps", lane: "backlog", deps: []string{"t-bin", "t-bin2"},
+			want: "waits on t-bin (parked in bin), t-bin2 (parked in bin)" + never + "drop the deps on t-bin, t-bin2, which will not be done (`furrow set t-a --rm-dep t-bin,t-bin2`)"},
 		{name: "a shelved dep: move it back, or drop the edge", lane: "backlog", deps: []string{"t-ice"},
 			want: "waits on t-ice (parked in icebox)" + never +
 				"move t-ice back to an open lane once it can go on (`furrow move t-ice <lane>`), or drop the dep if the work no longer needs it (`furrow set t-a --rm-dep t-ice`)"},

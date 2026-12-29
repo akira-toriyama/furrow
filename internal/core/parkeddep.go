@@ -49,7 +49,11 @@ func ParkedDepProblems(idx *Index, nextLanes, terminal, dropped, doneIDs map[str
 		}
 		var ways []string
 		if len(gone) > 0 {
-			ways = append(ways, fmt.Sprintf("drop the dep on %s, which will not be done (%s)",
+			dep := "dep"
+			if len(gone) > 1 {
+				dep = "deps"
+			}
+			ways = append(ways, fmt.Sprintf("drop the %s on %s, which will not be done (%s)", dep,
 				strings.Join(gone, ", "), rmDep(gone)))
 		}
 		if len(shelved) > 0 {
