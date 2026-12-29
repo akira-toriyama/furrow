@@ -37,6 +37,7 @@ func newBoardCmd() *cobra.Command {
 			"  layout       central (outside the repos it serves) or repo-local (inside one).\n" +
 			"               It follows from `source`, so no key sets it\n" +
 			"  scope_repo   the repo that reads keep to (\"\" = the whole board)\n" +
+			"  autocommit   whether this machine commits after each write (its user config)\n" +
 			"\n" +
 			"The lanes of tasks: `lanes` is all of them, and next_lanes those that `furrow\n" +
 			"next` reads; it never takes a task from `terminal`. A start date says nothing\n" +
@@ -51,6 +52,10 @@ func newBoardCmd() *cobra.Command {
 			"A mistake in [epic.lanes] puts furrow's defaults here, and `furrow lint` names\n" +
 			"the key. epic_max_active_per_repo is how many epics of the active lane may use\n" +
 			"one repo (0 = no limit).\n" +
+			"\n" +
+			"A new task's id is id_prefix and id_width random characters, 0-9 and a-z. An\n" +
+			"epic's is epic_id_prefix and as many. Ids drawn before a change of these keep\n" +
+			"their old shape.\n" +
 			"\n" +
 			"meta_keys is what --meta takes: {\"<key>\": {\"type\", \"description\"}}.\n" +
 			"\n" +
@@ -115,7 +120,9 @@ func printBoardHuman(b app.BoardInfo) {
 	fmt.Fprintf(out, "terminal: %s\n", strings.Join(b.Terminal, ", "))
 	fmt.Fprintf(out, "start ignored in: %s\n", strings.Join(b.StartIgnoreLanes, ", "))
 	fmt.Fprintf(out, "due ignored in:   %s\n", strings.Join(b.DueIgnoreLanes, ", "))
+	fmt.Fprintf(out, "task id:  %s\n", b.IDPrefix)
 	fmt.Fprintf(out, "epic id:  %s\n", b.EpicIDPrefix)
+	fmt.Fprintf(out, "id width: %d\n", b.IDWidth)
 	standing := b.EpicStandingLane
 	if standing == "" {
 		standing = "(none)"

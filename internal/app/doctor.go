@@ -99,10 +99,15 @@ type DoctorBoard struct {
 // "standalone"` means git-with-no-remote, not git-less), "unavailable" (the probe itself failed — no git binary, or rev-list
 // errored), and "unprobed" (the board is not on disk, or not a furrow store, so
 // there was nothing to ask).
+//
+// UncommittedBodies is how many bodies/<id>.md are not as the last commit has
+// them: new, edited or removed. It is a fact and no finding: whether a body may
+// stay uncommitted is the reader's to say, by the board's mode and autocommit.
 type DoctorGit struct {
-	State  string `json:"state"`
-	Ahead  int    `json:"ahead"`
-	Behind int    `json:"behind"`
+	State             string `json:"state"`
+	Ahead             int    `json:"ahead"`
+	Behind            int    `json:"behind"`
+	UncommittedBodies int    `json:"uncommitted_bodies"`
 }
 
 // Git-probe states (DoctorGit.State).
@@ -556,7 +561,33 @@ func doctorGitProblems(ctx context.Context, db *DoctorBoard) []core.Problem {
 				Msg: fmt.Sprintf("board is %d commit(s) ahead of its upstream — unpushed writes; run `furrow sync`", ahead)})
 		}
 	}
+	// Last, so that what the comparison found stands when git cannot answer this
+	// one. The state must say so then: a 0 beside `ok` reads as "all committed".
+	if n, err := uncommittedBodies(ctx, repo); err != nil {
+		db.Git = DoctorGit{State: GitUnavailable}
+	} else {
+		db.Git.UncommittedBodies = n
+	}
 	return ps
+}
+
+// uncommittedBodies counts the board's bodies that differ from the last commit.
+// partitionSync says which files are bodies, as it does for a sync.
+//
+// The ignored files are asked for too, which git status does not list: a
+// standalone board in a directory that the code repo ignores, with no `git init`
+// of its own, is in no commit at all.
+func uncommittedBodies(ctx context.Context, repo *gitrepo.Repo) (int, error) {
+	changes, err := repo.DirtyChanges(ctx, repo.DirSpec())
+	if err != nil {
+		return 0, err
+	}
+	ignored, err := repo.Ignored(ctx, repo.DirSpec())
+	if err != nil {
+		return 0, err
+	}
+	_, committed, pending, _ := partitionSync(repo.DirSpec(), append(changes, ignored...), SyncOpts{})
+	return len(committed) + len(pending), nil
 }
 
 // unionAttrProblems warns when a GIT-BACKED board lacks the union merge rule

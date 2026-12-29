@@ -26,6 +26,12 @@ type BoardEntry struct {
 	// the human line told "unreadable" from "missing" by it while the JSON
 	// reader saw exists:false for both.
 	OnDisk bool `json:"on_disk"`
+	// Mode is the board's own config.toml, and "" when that was not read.
+	Mode string `json:"mode"` // shared|standalone
+	// AutoCommit is the user config's, so it is known of a missing board too:
+	// the [[board]] entry's key, and false for a board no entry names
+	// (applyStoreAutoCommit gives the commands the same answer).
+	AutoCommit bool `json:"autocommit"`
 	BoardVocab
 	SchemaTriple
 	app *App // the board as the probe opened it, for doctor to load; nil when it did not open
@@ -69,6 +75,7 @@ func probeBoardEntry(store string, scopes []string, b config.GlobalBoard, presen
 		Scopes:       scopes,
 		Repo:         b.Repo,
 		OnDisk:       isDir(store),
+		AutoCommit:   b.AutoCommit,
 		BoardVocab:   emptyVocab(),
 		SchemaTriple: schemaTriple(0, SchemaUnreadable, nil),
 	}
@@ -82,6 +89,7 @@ func probeBoardEntry(store string, scopes []string, b config.GlobalBoard, presen
 		return e
 	}
 	e.app = a
+	e.Mode = a.Cfg.Mode
 	e.BoardVocab = a.boardVocab()
 	e.SchemaTriple = a.schemaState()
 	return e

@@ -243,6 +243,23 @@ func (r *Repo) DirtyChanges(ctx context.Context, pathspec string) ([]Change, err
 	return changes, nil
 }
 
+// Ignored enumerates the files under pathspec that an ignore rule keeps out of
+// git, which DirtyChanges leaves out: nothing commits them, and git status does
+// not say so. A file git tracks is not among them, whatever the rules say.
+func (r *Repo) Ignored(ctx context.Context, pathspec string) ([]Change, error) {
+	out, stderr, err := runGit(ctx, r.git, r.top, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", pathspec)
+	if err != nil {
+		return nil, gitFailed("git ls-files: %s", whyFailed(stderr, err))
+	}
+	ignored := []Change{}
+	for path := range strings.SplitSeq(out, "\x00") {
+		if path != "" {
+			ignored = append(ignored, Change{Path: path, Untracked: true})
+		}
+	}
+	return ignored, nil
+}
+
 // Head returns HEAD's full sha, or "" when it cannot be resolved (no commits
 // yet, or a cancelled ctx). Best-effort by the same contract as ChangedFiles: its
 // only callers are display reads that must never fail a sync.
