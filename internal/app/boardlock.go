@@ -21,16 +21,17 @@ import (
 	"github.com/akira-toriyama/furrow/v12/internal/dirlock"
 )
 
-// BoardLockWait is how long a writer waits for the board lock before giving
+// boardLockWait is how long a writer waits for the board lock before giving
 // up with the retryable board-busy. A write holds the lock for milliseconds
 // (measured with the board's autocommit on: 20 writers queued behind each
 // other all finish within three seconds) and a sync for as long as its commit
 // and rebase take, so half a minute is reached only behind a process that is
 // stuck. The fetch lock (lockFetch) has the same wait, and is held for as long
-// as a fetch takes. A var so tests can shorten it.
-var BoardLockWait = 30 * time.Second
+// as a fetch takes. A var, so that a test whose holders run real git on a loaded
+// machine can lengthen it.
+var boardLockWait = 30 * time.Second
 
-// LockBoard takes the board lock, waiting up to BoardLockWait for another
+// LockBoard takes the board lock, waiting up to boardLockWait for another
 // furrow process to finish, and returns the function that gives it up. The
 // lock is dirlock's: advisory, on the store directory itself, and dropped by
 // the operating system when this process exits, so a killed writer leaves
@@ -130,8 +131,8 @@ func (a *App) lockBoard(ctx context.Context, outcome func() string) (unlock func
 	if a.boardLock != nil {
 		return func() {}, nil
 	}
-	waited := a.waitNote(fmt.Sprintf("the board's write lock, which another furrow process holds; the wait ends at %s", core.SpokenDuration(BoardLockWait)))
-	l, err := dirlock.Acquire(ctx, a.Dir, BoardLockWait)
+	waited := a.waitNote(fmt.Sprintf("the board's write lock, which another furrow process holds; the wait ends at %s", core.SpokenDuration(boardLockWait)))
+	l, err := dirlock.Acquire(ctx, a.Dir, boardLockWait)
 	waited()
 	switch {
 	case err == nil:
@@ -143,7 +144,7 @@ func (a *App) lockBoard(ctx context.Context, outcome func() string) (unlock func
 			Msg: fmt.Sprintf("another furrow process held the write lock on %s for more than %s, so %s. "+
 				"Writes to one board take turns and each takes milliseconds; "+
 				"if this persists a furrow process is stuck (`pgrep -fl furrow`), and the lock goes with that process",
-				a.Dir, BoardLockWait, outcome()),
+				a.Dir, boardLockWait, outcome()),
 		}
 	case ctx.Err() != nil:
 		return nil, &core.Error{
@@ -210,8 +211,8 @@ func (a *App) lockFetch(ctx context.Context, busy func() string) (unlock func(),
 		return func() {}, nil
 	}
 	dir := filepath.Join(a.Dir, localDir)
-	waited := a.waitNote(fmt.Sprintf("another furrow sync in this checkout to finish its fetch; the wait ends at %s", core.SpokenDuration(BoardLockWait)))
-	l, err := dirlock.Acquire(ctx, dir, BoardLockWait)
+	waited := a.waitNote(fmt.Sprintf("another furrow sync in this checkout to finish its fetch; the wait ends at %s", core.SpokenDuration(boardLockWait)))
+	l, err := dirlock.Acquire(ctx, dir, boardLockWait)
 	waited()
 	switch {
 	case err == nil:
@@ -222,7 +223,7 @@ func (a *App) lockFetch(ctx context.Context, busy func() string) (unlock func(),
 			Kind:      core.KindBoardBusy,
 			Retryable: true,
 			Msg: fmt.Sprintf("another furrow sync in this checkout has been fetching for more than %s, so %s. "+
-				"If this persists that sync is stuck in its fetch (`pgrep -fl furrow`)", BoardLockWait, busy()),
+				"If this persists that sync is stuck in its fetch (`pgrep -fl furrow`)", boardLockWait, busy()),
 		}
 	case ctx.Err() != nil:
 		return nil, &core.Error{

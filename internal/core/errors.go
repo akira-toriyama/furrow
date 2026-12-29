@@ -67,8 +67,8 @@ func (e *Error) Error() string { return e.Msg }
 // WithPrefixf returns a COPY of e whose message is prefixed with the formatted
 // context, keeping the code, kind, subject, details, and — the point of it —
 // Candidates.
-// A bulk path (AddMany) must say WHICH input failed without degrading the error
-// shape the single-item path returns: rebuilding the message with Validationf
+// A bulk path (`add --batch`) must say WHICH input failed without degrading the
+// error shape the single-item path returns: rebuilding the message with Validationf
 // silently drops the did-you-mean vocabulary an agent branches on. e is not
 // mutated, so a shared error value stays safe to prefix per item.
 func (e *Error) WithPrefixf(format string, a ...any) *Error {

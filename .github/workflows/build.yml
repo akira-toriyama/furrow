@@ -43,6 +43,10 @@ jobs:
       # release can outrun the default again. Repos pinned via go.mod don't
       # hit this; the price of `stable` is keeping this input current.
       golangci-lint-version: v2.14.0
+      # A function that only tests call fails the job: it belongs in a _test.go
+      # file (internal/app/api_test.go has App's). The gate does not see a method
+      # of App, which it counts as reachable.
+      deadcode: true
       # The job's limit; go-ci cuts one test package 5 minutes before it, here at
       # 35. Of the 10 finished macOS jobs measured on 2026-12-29, 9 passed in 13 to
       # 21 minutes, and a cut at 20 ended the other with no test failing (t-j4by).

@@ -79,8 +79,8 @@ func machineZoneName(loc *time.Location, now time.Time) string {
 }
 
 // MachineZone is this machine's zone as a board can declare it in
-// [due].timezone, or "" where it has no name config.Load would keep (a TZ that
-// is a file's path is one). It never falls back to UTC or to an offset: a
+// [due].timezone, or "" where it has no name config.LoadBytes would keep (a TZ
+// that is a file's path is one). It never falls back to UTC or to an offset: a
 // calendar nobody chose would also silence repeat-no-timezone, the lint that
 // asks for one.
 func MachineZone() string {
@@ -693,8 +693,12 @@ func (d DueSummary) Total() int { return len(d.Overdue) + len(d.Today) }
 // Ordering is by the band's own instant ascending, so the longest-overdue task
 // leads; a same-instant tie (every bare-day due lands on 23:59:59) breaks by the
 // index's canonical lane -> priority -> id order. See sortByDate.
-func (a *App) Due(o QueryOpts) (DueSummary, error) {
-	return a.NewReadRun().Due(o)
+func (r *ReadRun) Due(o QueryOpts) (DueSummary, error) {
+	idx, err := r.board()
+	if err != nil {
+		return DueSummary{}, err
+	}
+	return r.a.dueIn(idx, o), nil
 }
 
 // dueIn is Due over a snapshot the caller already holds.

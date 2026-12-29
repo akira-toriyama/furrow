@@ -291,13 +291,14 @@ func openAt(dir string) (*App, error) {
 // boardConfigFile is the board's config.toml, by its name in the board.
 const boardConfigFile = "config.toml"
 
-// loadBoardConfig is config.Load of the config.toml of the board at dir, read
-// through a root on dir like every other file of the board. config.toml is in
-// the board's repo, so a pull brings in whatever a commit holds there, a link
-// included, and one that leads out of the board is refused (symlink-escape)
-// and not read, as a body or a shard behind such a link is (t-nn87). The
-// user-level config is not a board's, and config.LoadGlobal reads it through a
-// link (dotfiles manage it as one).
+// loadBoardConfig is config.LoadBytes of the config.toml of the board at dir, and
+// config.Default() on a board that has none. It is read through a root on dir
+// like every other file of the board: config.toml is in the board's repo, so a
+// pull brings in whatever a commit holds there, a link included, and one that
+// leads out of the board is refused (symlink-escape) and not read, as a body or
+// a shard behind such a link is (t-nn87). The user-level config is not a
+// board's, and config.LoadGlobal reads it through a link (dotfiles manage it as
+// one).
 func loadBoardConfig(dir string) (*config.Config, []string, error) {
 	data, err := fsstore.ReadFileIn(dir, boardConfigFile)
 	if os.IsNotExist(err) {

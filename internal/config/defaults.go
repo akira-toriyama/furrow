@@ -116,8 +116,8 @@ type Config struct {
 	EpicLanes       EpicLanes
 	EpicLanesBroken []string
 
-	// Errors are the warnings of Load that lint reports as errors, each exactly
-	// as it is among them: a lane that has no done lane behind it
+	// Errors are the warnings of LoadBytes that lint reports as errors, each
+	// exactly as it is among them: a lane that has no done lane behind it
 	// (DoneLaneMissing), or a lane name that a lane argument cannot spell.
 	Errors []string
 

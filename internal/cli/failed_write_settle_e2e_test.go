@@ -190,7 +190,7 @@ func sharedBoard(t *testing.T) (boardRoot string, gitAt func(args ...string) str
 	for _, kv := range [][2]string{{"user.name", "t"}, {"user.email", "t@e"}} {
 		at(boardRoot, "config", kv[0], kv[1])
 	}
-	if _, err := app.Init(boardRoot); err != nil {
+	if _, err := initBoard(boardRoot); err != nil {
 		t.Fatal(err)
 	}
 	at(boardRoot, "add", "-A")

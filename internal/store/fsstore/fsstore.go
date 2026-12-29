@@ -864,7 +864,7 @@ func (s *Store) write(name string, data []byte) error {
 
 // WriteFileAtomic is the tmp+fsync+rename write of the user-level config. It
 // was os.WriteFile, which truncates first: a crash between truncate and write
-// left a half TOML that config.Load refuses outright, so `furrow board` could
+// left a half TOML that config.LoadBytes refuses outright, so `furrow board` could
 // not even open the board that had just been edited (t-ge22).
 //
 // It takes a path and follows it, a symbolic link included (below), so it is

@@ -56,12 +56,12 @@ func TestWriterNotesTheHiddenBoard(t *testing.T) {
 	t.Setenv(app.EnvBoard, "")
 	root := t.TempDir()
 	scope := filepath.Join(root, "org")
-	if _, err := app.Init(filepath.Join(scope, "projects")); err != nil {
+	if _, err := initBoard(filepath.Join(scope, "projects")); err != nil {
 		t.Fatal(err)
 	}
 	central := filepath.Join(scope, "projects", app.DirName)
 	left := filepath.Join(scope, "left")
-	if _, err := app.Init(left); err != nil {
+	if _, err := initBoard(left); err != nil {
 		t.Fatal(err)
 	}
 	testutil.UserConfig(t, testutil.BoardEntry(central, "me/left", scope))

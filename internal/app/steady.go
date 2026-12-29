@@ -180,7 +180,7 @@ func (a *App) BeginRead(ctx context.Context) error {
 	if _, ok := a.Store.(*fsstore.Store); !ok {
 		return nil
 	}
-	deadline := time.Now().Add(BoardLockWait)
+	deadline := time.Now().Add(boardLockWait)
 	for delay := time.Millisecond; ; delay = min(delay*2, 20*time.Millisecond) {
 		mark := readPullMark(a.Dir)
 		// A mark left running with nobody at the lock is a sync that died, if
@@ -191,7 +191,7 @@ func (a *App) BeginRead(ctx context.Context) error {
 			break
 		}
 		if !time.Now().Before(deadline) {
-			return pullOutlastsRead(a.Dir, fmt.Sprintf("has had git rewriting the board's files for more than %s", BoardLockWait))
+			return pullOutlastsRead(a.Dir, fmt.Sprintf("has had git rewriting the board's files for more than %s", boardLockWait))
 		}
 		if err := a.ctxSleep(ctx, delay); err != nil {
 			return pullOutlastsRead(a.Dir, "was still rewriting the board's files when this command was interrupted")

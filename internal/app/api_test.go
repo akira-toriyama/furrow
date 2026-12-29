@@ -1,6 +1,7 @@
 package app
 
 import (
+	"path/filepath"
 	"time"
 
 	"github.com/akira-toriyama/furrow/v12/internal/core"
@@ -107,6 +108,51 @@ func (a *App) Backlinks(id string) ([]core.Task, error) {
 		return nil, core.NotFound(id)
 	}
 	return links, nil
+}
+
+// Init is InitAt for dir/.furrow with no timezone declared: the board most tests
+// start from, the same on every machine. The CLI's tests have it as initBoard.
+func Init(dir string) (*App, error) { return InitAt(filepath.Join(dir, DirName), "") }
+
+// AddMany is addMany, whose production callers are Add and AddBatch.
+func (a *App) AddMany(specs []AddSpec, source string) ([]core.Task, error) {
+	return a.addMany(specs, source)
+}
+
+// Each of these is one read of a run of its own. A command keeps the run, for
+// the reads its notes make (NewReadRun, NewSearchRun).
+func (a *App) Next(o QueryOpts) ([]core.Task, error) { return a.NewReadRun().Next(o) }
+
+func (a *App) NextAndHeld(o QueryOpts) ([]core.Task, int, error) {
+	return a.NewReadRun().NextAndHeld(o)
+}
+
+func (a *App) NextWorkedElsewhere(o QueryOpts) (int, error) {
+	return a.NewReadRun().NextWorkedElsewhere(o)
+}
+
+func (a *App) NextOutsideLanes(o QueryOpts) ([]LaneCount, int, error) {
+	return a.NewReadRun().NextOutsideLanes(o)
+}
+
+func (a *App) NextFocus(o QueryOpts) (NextFocus, error) { return a.NewReadRun().NextFocus(o) }
+func (a *App) Tree(o QueryOpts) ([]TreeGroup, error)    { return a.NewReadRun().Tree(o) }
+func (a *App) Due(o QueryOpts) (DueSummary, error)      { return a.NewReadRun().Due(o) }
+
+func (a *App) Search(o QueryOpts, term string, regex bool) ([]SearchHit, error) {
+	r, err := a.NewSearchRun(term, regex)
+	if err != nil {
+		return nil, err
+	}
+	return r.Tasks(o)
+}
+
+func (a *App) EpicSearch(o EpicSearchOpts, term string, regex bool) ([]EpicSearchHit, error) {
+	r, err := a.NewSearchRun(term, regex)
+	if err != nil {
+		return nil, err
+	}
+	return r.Epics(o)
 }
 
 // NextScope is the scope NextFocus explains, on its own.

@@ -27,13 +27,13 @@ type rawPointer struct {
 // so an error has room for both.
 const pointerHolds = "a pointer holds board = \"<path to the central .furrow>\" and, optionally, default_repo = \"<owner/repo>\""
 
-// LoadPointer parses a .furrow-pointer.toml. Unlike config.Load it does NOT
+// LoadPointer parses a .furrow-pointer.toml. Unlike LoadBytes it does NOT
 // clamp the essentials: a pointer with no board is useless and a malformed
 // pointer must fail loudly rather than silently send writes to the wrong
 // store. Every error names the file, so a caller adds no path of its own. The
 // warnings are stderr-bound notes: any unknown key (strict decode, named with
-// its line, same as Load — a typo'd optional key must not vanish silently even
-// here).
+// its line, same as LoadBytes — a typo'd optional key must not vanish silently
+// even here).
 // Resolving the board path (relative/~/abs) and checking it exists is the
 // caller's job — only the caller knows the pointer file's directory.
 func LoadPointer(path string) (*Pointer, []string, error) {

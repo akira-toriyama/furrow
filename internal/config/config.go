@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"reflect"
 	"regexp"
 	"slices"
@@ -122,36 +121,19 @@ type rawMetaKey struct {
 	Description string  `toml:"description"`
 }
 
-// Load reads config.toml at path and returns the effective config plus any
-// clamp warnings (each a human-readable string). A missing file is not an
-// error: it returns Default() with no warnings. A malformed file IS an error
-// (the user wrote broken TOML — that is worth stopping for). An UNKNOWN key is
-// neither: it is ignored with a warning naming the file, line, and key.
-func Load(path string) (*Config, []string, error) {
-	// #nosec G304 -- path is furrow's own config location, resolved by the
-	// app layer from the store dir / XDG (never attacker-supplied).
-	data, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return Default(), nil, nil
-	}
-	if err != nil {
-		return nil, nil, err
-	}
-	return LoadBytes(data, path)
-}
-
-// LoadBytes is Load over in-memory content — the validation half of `config
-// set`, which must know what a document WOULD mean before writing it.
+// LoadBytes returns the effective config a config.toml with this content means,
+// plus any clamp warnings (each a human-readable string). path is what the
+// warnings and errors call the file; nothing is read from it, so `config set`
+// can ask what a document WOULD mean before writing it. A malformed file IS an
+// error (the user wrote broken TOML — that is worth stopping for). An UNKNOWN
+// key is not: it is ignored with a warning naming the file, line, and key.
 func LoadBytes(data []byte, path string) (*Config, []string, error) {
 	var r raw
 	unknown, mistyped, err := decodeSalvaging(data, &r, path)
 	if err != nil {
 		return nil, nil, err
 	}
-	c, warn, err := fromRaw(r, mistyped)
-	if err != nil {
-		return nil, nil, err
-	}
+	c, warn := fromRaw(r, mistyped)
 	// fromRaw words what a value means, and has no lines: the decode's own
 	// warnings (unknown, mistyped) carry theirs already.
 	lines := keyLines(data)
@@ -526,7 +508,7 @@ func decodeStrict(data []byte, v any, path string) ([]string, error) {
 // fromRaw applies the clamp-don't-reject policy, collecting a warning for every
 // value it had to correct. mistyped are the keys decodeSalvaging blanked, whose
 // warnings it has already worded.
-func fromRaw(r raw, mistyped []string) (*Config, []string, error) {
+func fromRaw(r raw, mistyped []string) (*Config, []string) {
 	c := Default()
 	var warn []string
 	var errs []int // the warnings lint reports as errors (Config.Errors), by index
@@ -830,7 +812,7 @@ func fromRaw(r raw, mistyped []string) (*Config, []string, error) {
 		c.Errors = append(c.Errors, warn[i])
 	}
 	c.compile()
-	return c, warn, nil
+	return c, warn
 }
 
 // MetaKeyDefinable reports whether a [meta.<key>] table can define name: a

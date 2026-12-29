@@ -35,11 +35,6 @@ type HaltedEpic struct {
 }
 
 // NextFocus explains a Next read with o, over one snapshot.
-func (a *App) NextFocus(o QueryOpts) (NextFocus, error) {
-	return a.NewReadRun().NextFocus(o)
-}
-
-// NextFocus is App.NextFocus on the run's snapshot.
 func (r *ReadRun) NextFocus(o QueryOpts) (NextFocus, error) {
 	f := NextFocus{Repo: o.here()}
 	if o.Epic != "" || o.AllEpics {

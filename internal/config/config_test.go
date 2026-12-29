@@ -32,6 +32,19 @@ func TestLintArchiveDoneParsing(t *testing.T) {
 	}
 }
 
+// Load is LoadBytes of the file at path, and Default() where there is none: what
+// the app makes of a board's config.toml (loadBoardConfig).
+func Load(path string) (*Config, []string, error) {
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return Default(), nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	return LoadBytes(data, path)
+}
+
 func writeTOML(t *testing.T, body string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -142,19 +155,6 @@ func TestDefaultRepoParsing(t *testing.T) {
 	}
 	if len(warn2) != 1 || !strings.Contains(warn2[0], "lanes.default_repo") {
 		t.Errorf("the swallowed key should warn as unknown lanes.default_repo, got %v", warn2)
-	}
-}
-
-func TestLoadMissingIsDefault(t *testing.T) {
-	c, warn, err := Load(filepath.Join(t.TempDir(), "nope.toml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(warn) != 0 {
-		t.Errorf("missing file should warn nothing, got %v", warn)
-	}
-	if c.DefaultLane != "inbox" || c.PriorityStep != 10 || c.IDPrefix != "t-" {
-		t.Errorf("missing file did not yield defaults: %+v", c)
 	}
 }
 

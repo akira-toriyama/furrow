@@ -112,8 +112,8 @@ func TestLockBoardIsBoardBusyBehindAnotherHolder(t *testing.T) {
 	held := holdBoard(t, a)
 
 	var err error
-	if waited := inFakeTime(t, func() { _, err = a.LockBoard(context.Background()) }); waited != BoardLockWait {
-		t.Errorf("LockBoard behind a holder came back after %v, want %v", waited, BoardLockWait)
+	if waited := inFakeTime(t, func() { _, err = a.LockBoard(context.Background()) }); waited != boardLockWait {
+		t.Errorf("LockBoard behind a holder came back after %v, want %v", waited, boardLockWait)
 	}
 	fe := core.AsError(err)
 	if fe == nil || fe.Kind != core.KindBoardBusy || !fe.Retryable || fe.Code != core.CodeInternal {

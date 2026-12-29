@@ -239,7 +239,7 @@ func TestARefusedFirstWriteLeavesTheStoreToBe(t *testing.T) {
 	t.Setenv(app.EnvDir, dir)
 	refused := func(kind string, args ...string) {
 		t.Helper()
-		fe, _ := runErrIn(t, "text", args...)
+		fe, _, _ := execBehindLock(t, "text", args...)
 		if fe == nil || fe.Kind != kind || !strings.Contains(fe.Msg, "could not be kept") {
 			t.Errorf("%v = %+v, want %s that says stdin is lost", args, fe, kind)
 		}
@@ -248,7 +248,6 @@ func TestARefusedFirstWriteLeavesTheStoreToBe(t *testing.T) {
 		}
 	}
 	refused(core.KindUnknownLane, "add", "T", "--lane", "nolane", "--body", "-")
-	shortBoardLockWait(t)
 	held := holdBoard(t)
 	refused(core.KindBoardBusy, "add", "T", "--body", "-")
 	held.Release()

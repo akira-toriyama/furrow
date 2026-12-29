@@ -120,11 +120,18 @@ func exitOf(fe *core.Error) int {
 	return int(fe.Code)
 }
 
+// initBoard creates a board at dir/.furrow with no timezone declared, so it is
+// the same on every machine. The app's own tests have the same helper, Init in
+// its api_test.go, which no other package can call.
+func initBoard(dir string) (*app.App, error) {
+	return app.InitAt(filepath.Join(dir, app.DirName), "")
+}
+
 // initStore creates a fresh store and points FURROW_DIR at it.
 func initStore(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()
-	if _, err := app.Init(dir); err != nil {
+	if _, err := initBoard(dir); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(app.EnvDir, filepath.Join(dir, app.DirName))

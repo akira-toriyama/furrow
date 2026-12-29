@@ -51,7 +51,7 @@ type BriefData struct {
 	// this board that expires: everything else brief reports waits for you, a date
 	// passes without you. Deliberately not
 	// epic-scoped (promised work is usually parked outside the active focus),
-	// and blind to the board's automatic repo scope too (App.Due) — only an
+	// and blind to the board's automatic repo scope too (ReadRun.Due) — only an
 	// explicit -r/-l narrows it. `lint`'s due-overdue, due-today and
 	// start-passed are its twin — this is the surface a session cannot
 	// miss, that one is the check a sweep goes looking for.
@@ -59,7 +59,7 @@ type BriefData struct {
 	Next      []ShowItem
 	NextTotal int // actionable count BEFORE the display cap — a cap must never hide the size of the queue
 	// NextHeldByStart counts the tasks Next leaves out for a start date still
-	// ahead and nothing else (App.NextAndHeld's count, on this read's snapshot).
+	// ahead and nothing else (ReadRun.NextAndHeld's count, on this read's snapshot).
 	NextHeldByStart int
 	// NextHiddenByFocus, NextOutside and NextElsewhere are why Next is as short as
 	// it is, where no section says it: the counts behind `next`'s own notes

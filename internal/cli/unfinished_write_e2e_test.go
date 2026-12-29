@@ -111,7 +111,7 @@ func TestSyncAfterAWriteStoppedPartWayPublishesTheBoardItFound_EndToEndViaCLI(t 
 	for _, kv := range [][2]string{{"user.name", "t"}, {"user.email", "t@e"}} {
 		gitAt(boardRoot, "config", kv[0], kv[1])
 	}
-	if _, err := app.Init(boardRoot); err != nil {
+	if _, err := initBoard(boardRoot); err != nil {
 		t.Fatal(err)
 	}
 	gitAt(boardRoot, "add", "-A")

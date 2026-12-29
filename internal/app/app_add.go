@@ -23,7 +23,7 @@ func UncheckedItems(texts []string) []core.ChecklistItem {
 	return out
 }
 
-// seedChecklist copies the seed items into the shard. Add and AddMany BOTH
+// seedChecklist copies the seed items into the shard. Add and AddBatch BOTH
 // call it: the bulk path used to omit Checklist from its task literal
 // entirely, so a bulk add with `--check x` silently created an empty checklist
 // while the identical single add stored the item — the same silent-drop
@@ -146,7 +146,7 @@ func (o AddOpts) requireNonBlankValues(id string) error {
 
 // Add creates a task, writes its body file, and saves the index — a
 // one-element addMany, so the task-creation rule has exactly ONE
-// implementation (t-dk6w: Add and AddMany used to duplicate every step of it,
+// implementation (t-dk6w: Add and the bulk path used to duplicate every step of it,
 // and every recorded divergence — t-adx9, t-ek9y, the dropped --check,
 // the unfolded title — was one path forgetting a step the other had). Errors
 // keep the classic single-task wording (no source prefix: source ""). Returns

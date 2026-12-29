@@ -29,7 +29,7 @@ func autoCommitLayout(t *testing.T, name string, gitInit bool) autoCommitFixture
 	t.Setenv(app.EnvBoard, "")
 	fx := autoCommitFixture{scope: t.TempDir()}
 	fx.boardRoot = filepath.Join(fx.scope, name)
-	if _, err := app.Init(fx.boardRoot); err != nil {
+	if _, err := initBoard(fx.boardRoot); err != nil {
 		t.Fatal(err)
 	}
 	fx.board = filepath.Join(fx.boardRoot, app.DirName)
