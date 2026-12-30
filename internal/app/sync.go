@@ -621,7 +621,7 @@ func (s *syncRun) nothingToPush() bool {
 func (s *syncRun) pushAgain() (landed bool, err error) {
 	intact := func() string {
 		return "this sync could not try its refused push again; the commits it set out " +
-			"to push are intact in this checkout — re-run 'furrow sync' to send them"
+			"to push are intact in this checkout — re-run `furrow sync` to send them"
 	}
 	if err := s.fetch(intact); err != nil {
 		return false, err
@@ -1137,7 +1137,7 @@ func (s *syncRun) refuseHalfUpgraded(st storeVersion, behindErr error, outcome s
 	c := *ce
 	c.Msg = fmt.Sprintf("a `furrow upgrade` of this board stopped part-way: %s still declares schema v%d, and this sync would "+
 		"send %s it had already converted (%s), which a furrow of the older schema misreads, so %s. Run `furrow upgrade "+
-		"--yes` to convert the rest, then re-run furrow sync", specJoin(s.spec, meta), st.Version,
+		"--yes` to convert the rest, then re-run `furrow sync`", specJoin(s.spec, meta), st.Version,
 		plural(len(converted), "a shard", "%d shards"), nameSome(converted), outcome)
 	return &c
 }
@@ -1994,7 +1994,7 @@ func (a *App) guardBodyIDs(spec string, changes []gitrepo.Change, refs []string)
 
 // OrphanBodyWayOn is the way on from a hand-edited body that no task or epic
 // owns, for the refusal of --include-body and for the note of a sync that left
-// one pending. Sync publishes the removal of any body (partitionSync), so both
+// them pending. Sync publishes the removal of any body (partitionSync), so both
 // ends such an edit can come to pass through deleting the file.
 const OrphanBodyWayOn = "Delete the file, after `furrow add \"<title>\" --body-file <path>` has filed its text as a task " +
 	"where that text is still wanted: a plain `furrow sync` then publishes the removal"

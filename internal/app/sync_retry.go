@@ -227,7 +227,7 @@ func pushWithRetry(st pushSteps, sleep func(time.Duration) error, pol retryPolic
 		}
 		if errors.Is(err, gitrepo.ErrStopped) {
 			return afterStop(err, "This sync's commit is intact here, and the remote may have taken it before it stopped answering: "+
-				"re-run 'furrow sync', which pushes it unless its fetch finds it there")
+				"re-run `furrow sync`, which pushes it unless its fetch finds it there")
 		}
 		if errors.Is(err, gitrepo.ErrPushUnresolved) {
 			return pushFinal(err, "git gave up this push before it asked the remote")
@@ -312,7 +312,7 @@ func pushFinal(err error, why string) error {
 // co-writer wins is never that case — the remote's tip moved — and stays
 // retryable: sync-task-lane.yml drops a write on a kind that is not.
 func pushExhausted(err error, pushes int, unexplained bool, split string, behind bool) error {
-	const wayOut = "so this sync's commit is not on the remote yet; it is intact here — re-run 'furrow sync'"
+	const wayOut = "so this sync's commit is not on the remote yet; it is intact here — re-run `furrow sync`"
 	if errors.Is(err, gitrepo.ErrNonFastForward) && unexplained && split != "" {
 		return &core.Error{
 			Code: core.CodeInternal,
@@ -361,7 +361,7 @@ func pushesElsewhere(top string, split gitrepo.PushSplit) string {
 		s = fmt.Sprintf("git push writes %s at %s, and this branch pulls %s from %s", split.PushRef, split.To, split.Ref, split.From)
 	}
 	s += " — the only place sync fetches from — which lacks commits the other has. "
-	const orBring = ", or bring those commits to it first, then re-run furrow sync"
+	const orBring = ", or bring those commits to it first, then re-run `furrow sync`"
 	switch {
 	case split.PushRemote != split.Remote:
 		return s + fmt.Sprintf("Push where the branch pulls from (git config names the remote %s for the push: "+

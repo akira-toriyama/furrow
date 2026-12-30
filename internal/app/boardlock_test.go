@@ -309,7 +309,7 @@ func TestSyncIsBoardBusyAfterARefusedPushAndNamesItsCommit(t *testing.T) {
 			if strings.Contains(fe.Msg, "nothing") {
 				t.Errorf("the message denies the commit this sync made: %s", fe.Msg)
 			}
-			for _, want := range []string{a.Dir, "refused", "intact in this checkout", "re-run 'furrow sync' to send them"} {
+			for _, want := range []string{a.Dir, "refused", "intact in this checkout", "re-run `furrow sync` to send them"} {
 				if !strings.Contains(fe.Msg, want) {
 					t.Errorf("the message does not say %q: %s", want, fe.Msg)
 				}

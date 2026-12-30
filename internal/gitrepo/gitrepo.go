@@ -1627,7 +1627,7 @@ func (r *Repo) Push(ctx context.Context, branch, head string, limit time.Duratio
 	if remote, ref, ok := r.simpleMismatch(ctx, branch); ok {
 		e.Msg = fmt.Sprintf("git push: under push.default=simple, git's default, nothing is pushed from branch %s, because the "+
 			"branch it pulls from, %s on %s, has another name. `git -C %s config push.default upstream` makes the push go "+
-			"there, and so does renaming the branch to %s; then re-run furrow sync",
+			"there, and so does renaming the branch to %s; then re-run `furrow sync`",
 			branch, ref, remote, core.ShellQuote(r.top), ref)
 		return fmt.Errorf("%w: %w", ErrPushUnresolved, e)
 	}
