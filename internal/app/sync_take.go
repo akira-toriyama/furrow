@@ -32,6 +32,9 @@ type taking struct {
 	undone []string
 	// whole are the shards to take as upstream has them.
 	whole []wholeShard
+	// mine and own are what this checkout minted since the two sides diverged
+	// (mintedSince, ownMints), read once for the stop (mints).
+	mine, own map[string][]string
 }
 
 // wholeShard is one shard to take whole.
@@ -77,6 +80,10 @@ func (s *syncRun) takeUpstream(fields map[string][]string) taking {
 			d.base, err = ancestorShard(s.ctx, s.r, fork, s.spec, path)
 			baseRead = baseRead && err == nil
 		}
+		if s.forksOnTake(&t, fork, local, d) {
+			t.whole = append(t.whole, wholeShard{ID: d.id, Path: path, Fields: d.fields})
+			continue
+		}
 		if cmds, data, ok := try.take(d, d.fields); ok {
 			t.commands = append(t.commands, cmds...)
 			if keys := d.undone(data, baseRead); len(keys) > 0 {
@@ -103,6 +110,40 @@ func (s *syncRun) takeUpstream(fields map[string][]string) taking {
 		t.whole = append(t.whole, w)
 	}
 	return t
+}
+
+// forksOnTake reports whether upstream's values of d, set here by command,
+// would leave two open tasks carrying one series: this checkout closed the
+// task, minting the next occurrence, and upstream holds it open with a rule it
+// set since the two diverged. The close cleared the rule here, so the merge
+// takes upstream's, and the occurrence carries the one it was minted with
+// (lint's repeat-fork). A rule the two sides shared stays cleared, with the
+// occurrence its only carrier. Such a shard goes whole, for takeMinted, whose
+// steps remove the occurrence: the commands went through, and the sync after
+// them published the fork with exit 0 (t-rxzd).
+func (s *syncRun) forksOnTake(t *taking, fork, local string, d dispute) bool {
+	if fork == "" || d.path != specJoin(s.spec, core.TaskPath(d.id)) {
+		return false
+	}
+	theirs, err := core.UnmarshalTask(d.upstream)
+	if err != nil || theirs.Repeat == "" || theirs.Closed != nil {
+		return false
+	}
+	if shared, err := core.UnmarshalTask(d.base); err == nil && shared.Repeat == theirs.Repeat {
+		return false
+	}
+	_, own := s.mints(t, fork, local)
+	return len(own[d.id]) > 0
+}
+
+// mints reads what this checkout minted since fork, once for t: every
+// occurrence (mine), and those upstream does not hold (own).
+func (s *syncRun) mints(t *taking, fork, local string) (mine, own map[string][]string) {
+	if t.mine == nil {
+		t.mine = mintedSince(s.ctx, s.r, s.spec, fork, local)
+		t.own = ownMints(s.ctx, s.r, s.spec, s.upstream, t.mine)
+	}
+	return t.mine, t.own
 }
 
 // sides are the two commits a field-wise read starts from: the one this
@@ -161,8 +202,7 @@ func (s *syncRun) takeMinted(t *taking) (ds []closeDispute, read bool) {
 	if len(t.whole) == 0 || fork == "" {
 		return nil, true
 	}
-	mine := mintedSince(s.ctx, s.r, s.spec, fork, local)
-	own := ownMints(s.ctx, s.r, s.spec, s.upstream, mine)
+	mine, own := s.mints(t, fork, local)
 	t.whole = slices.DeleteFunc(t.whole, func(w wholeShard) bool {
 		if len(own[w.ID]) == 0 || w.Path != specJoin(s.spec, core.TaskPath(w.ID)) {
 			return false
