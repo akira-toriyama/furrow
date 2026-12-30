@@ -292,8 +292,7 @@ func parseQualifier(field, rest string, not bool, raw string) (Term, error) {
 		pre string
 		op  Op
 	}{{">=", Ge}, {"<=", Le}, {">", Gt}, {"<", Lt}} {
-		if after, ok := strings.CutPrefix(rest, c.pre); ok {
-			v := after
+		if v, ok := strings.CutPrefix(rest, c.pre); ok {
 			if v == "" {
 				return Term{}, &ParseError{Msg: "comparison " + c.pre + " needs a value", Term: raw}
 			}

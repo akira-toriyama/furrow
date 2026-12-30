@@ -93,7 +93,7 @@ func TestWritesRefuseANumberOutsideItsRange(t *testing.T) {
 func TestWritesTakeTheEndsOfTheRange(t *testing.T) {
 	a := newApp()
 	for _, p := range []int{core.PriorityMin, core.PriorityMax} {
-		tk, err := a.Add("x", AddOpts{Priority: new(p), Value: ptr(core.EstimateMin), Effort: ptr(core.EstimateMax)})
+		tk, err := a.Add("x", AddOpts{Priority: new(p), Value: new(core.EstimateMin), Effort: new(core.EstimateMax)})
 		if err != nil || tk.Priority != p {
 			t.Errorf("add -p %d = %+v, %v", p, tk, err)
 		}

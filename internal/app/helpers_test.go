@@ -165,12 +165,6 @@ func revisitApp() (*App, *fixedClock) {
 	return newAppWith(at(time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)))
 }
 
-// ptr is the pointer literal every optional field takes (SetOpts.Value,
-// EpicSetOpts.Standing, a *time.Time, …).
-//
-//go:fix inline
-func ptr[T any](v T) *T { return new(v) }
-
 // idsOf projects any task-bearing read result to its ids, in order. A tree
 // group with no epic (the unfiled group) reads as "(none)".
 func idsOf[T any](xs []T) []string {

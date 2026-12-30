@@ -10,9 +10,6 @@ import (
 	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
-//go:fix inline
-func strp(s string) *string { return new(s) }
-
 // assigneeOf reads the stored assignee back through a fresh load, so a test
 // judges what was saved and not the pointer the write returned.
 func assigneeOf(t *testing.T, a *App, id string) string {

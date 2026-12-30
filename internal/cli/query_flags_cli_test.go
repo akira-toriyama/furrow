@@ -62,8 +62,7 @@ func qIDs2(t *testing.T, args ...string) []string {
 	}
 	var ids []string
 	for line := range strings.SplitSeq(out, "\n") {
-		if _, after, ok := strings.Cut(line, `"id": "`); ok && strings.HasPrefix(strings.TrimSpace(line), `"id"`) {
-			rest := after
+		if _, rest, ok := strings.Cut(line, `"id": "`); ok && strings.HasPrefix(strings.TrimSpace(line), `"id"`) {
 			ids = append(ids, rest[:strings.IndexByte(rest, '"')])
 		}
 	}

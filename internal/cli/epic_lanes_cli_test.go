@@ -29,9 +29,6 @@ func readBoardEpicLanes(t *testing.T) boardEpicLanes {
 	return b
 }
 
-//go:fix inline
-func strp(s string) *string { return new(s) }
-
 var recommendedEpicLanes = boardEpicLanes{
 	Lanes:   []string{"active", "shortlist", "someday", "standing", "achieved", "dropped"},
 	Default: "someday", Active: "active", Standing: new("standing"), Done: "achieved",

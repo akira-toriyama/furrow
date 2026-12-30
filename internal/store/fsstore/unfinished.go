@@ -153,8 +153,8 @@ func (s *Store) Whole(write func() error) error {
 	undo := func() error {
 		_, undoErr := s.UndoUnfinished(g.record)
 		if undoErr == nil {
-			for _, v := range slices.Backward(rec.unseen) {
-				v()
+			for _, putBack := range slices.Backward(rec.unseen) {
+				putBack()
 			}
 		}
 		return undoErr
@@ -432,7 +432,6 @@ func (s *Store) UndoUnfinished(record string) (*Unfinished, error) {
 		defer t.close()
 	}
 	for _, rel := range slices.Backward(order) {
-
 		e := first[rel]
 		path := t.abs(rel)
 		cur, err := t.readFile(rel)

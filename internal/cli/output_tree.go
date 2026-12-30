@@ -41,7 +41,8 @@ func newUnfiledGroupView(tasks []listItemView) unfiledGroupView {
 	none := core.Epic{Labels: []string{}, Deps: []string{}}
 	return unfiledGroupView{
 		epicView: newEpicView(&none, core.EpicRepos{}, app.Progress{}, false, nil, nil),
-		Tasks:    tasks}
+		Tasks:    tasks,
+	}
 }
 
 func toTreeViews(nodes []app.TreeNode) []listItemView {

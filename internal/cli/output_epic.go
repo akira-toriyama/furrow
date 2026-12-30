@@ -585,13 +585,13 @@ func successorTag(s *app.ResolvedSuccessor) string {
 // start first, in the board's calendar.
 func anchorMoveRow(a *app.App, m app.TaskMove) string {
 	var row strings.Builder
-	row.WriteString(fmt.Sprintf("  %s  [%s] %s", m.ID, m.Lane, m.Title))
+	fmt.Fprintf(&row, "  %s  [%s] %s", m.ID, m.Lane, m.Title)
 	for _, d := range []struct {
 		word string
 		move *app.DateMove
 	}{{"start", m.StartMove}, {"due", m.DueMove}} {
 		if d.move != nil {
-			row.WriteString(fmt.Sprintf("  %s %s → %s", d.word, calendarMinute(a, d.move.From), calendarMinute(a, d.move.To)))
+			fmt.Fprintf(&row, "  %s %s → %s", d.word, calendarMinute(a, d.move.From), calendarMinute(a, d.move.To))
 		}
 	}
 	return row.String()

@@ -559,11 +559,11 @@ func closeRemedy(top string, ds []closeDispute, read, pullOnly bool) string {
 		switch {
 		case !d.Take:
 		case !d.RevertsRead:
-			take.WriteString(fmt.Sprintf(" — the whole shard, so any other field this checkout changed on %s goes back to "+
-				"upstream's value and has to be set again after the sync", d.ID))
+			fmt.Fprintf(&take, " — the whole shard, so any other field this checkout changed on %s goes back to "+
+				"upstream's value and has to be set again after the sync", d.ID)
 		case len(d.Reverts) > 0:
-			take.WriteString(fmt.Sprintf(" — the whole shard, so %s of %s, changed on this checkout, go back to upstream's "+
-				"values and have to be set again after the sync", strings.Join(d.Reverts, ", "), d.ID))
+			fmt.Fprintf(&take, " — the whole shard, so %s of %s, changed on this checkout, go back to upstream's "+
+				"values and have to be set again after the sync", strings.Join(d.Reverts, ", "), d.ID)
 		}
 	}
 	var steps, minted, archived []string
