@@ -268,8 +268,8 @@ func setHasEdit(o app.SetOpts) bool {
 		len(o.SetMeta) > 0 || len(o.RmMeta) > 0
 }
 
-// runSet is `set`'s RunE: vet the flags, turn a selection into ids (or stop
-// at its preview), then apply the one edit to every id in a single write.
+// runSet is `set`'s RunE: vet the flags, resolve a selection (or stop at its
+// preview), then apply the one edit to every task in a single write.
 func runSet(cmd *cobra.Command, args []string, f *setFlags) error {
 	// Before the board opens: a note on stdin is read while no lock is held.
 	notePtr, err := readNoteFlag(cmd, f.note)
@@ -288,85 +288,88 @@ func runSet(cmd *cobra.Command, args []string, f *setFlags) error {
 	if err := f.sel.guard(cmd, args); err != nil {
 		return err
 	}
+	do := func(w app.Write) (app.WriteResult, error) { return a.Do(w, args) }
 	if f.sel.active(cmd) {
-		ids, answered, err := setSelect(cmd, a, &f.sel, o)
-		if err != nil || answered {
+		chosen, err := setSelect(cmd, a, &f.sel, o)
+		if err != nil || chosen == nil {
 			return err
 		}
-		args = ids
+		do = chosen.Do
 	}
-	return setApply(a, args, o)
+	return setApply(a, do, o)
 }
 
-// setSelect turns `set`'s -q selection into the ids to write: the
+// setSelect turns `set`'s -q into the selection to write: the
 // flag-only refusals first (so the preview never shows a write --yes would
-// refuse), then the preview unless --yes. answered is true when the call has
+// refuse), then the preview unless --yes. It returns nil when the call has
 // already said everything there is to say — a preview printed, or an empty
 // selection disclosed — and nothing is to be written.
-func setSelect(cmd *cobra.Command, a *app.App, sel *writeSelector, o app.SetOpts) (ids []string, answered bool, err error) {
+func setSelect(cmd *cobra.Command, a *app.App, sel *writeSelector, o app.SetOpts) (*app.Selection, error) {
+	run := a.NewReadRun()
 	if cmd.Flags().Changed("priority") || cmd.Flags().Changed("before") || cmd.Flags().Changed("after") {
-		return nil, false, core.Validationf("", "the position flags place ONE task; they cannot ride a -q selection")
+		return nil, core.Validationf("", "the position flags place ONE task; they cannot ride a -q selection")
 	}
 	if cmd.Flags().Changed("title") {
-		return nil, false, core.Validationf("", "--title names ONE task; it cannot ride a -q selection")
+		return nil, core.Validationf("", "--title names ONE task; it cannot ride a -q selection")
 	}
 	// Vet what CAN be vetted before resolving, so the preview never
 	// shows a write the apply would refuse: an edit must exist (the
 	// app's own at-least-one-change rule), and a --lane lane must be real.
 	if o.Note != nil && o.Lane == nil {
-		return nil, false, a.VetSet(o) // the app's own "rides with --lane"
+		return nil, run.VetSet(o) // the app's own "rides with --lane"
 	}
 	if !setHasEdit(o) {
-		return nil, false, core.Validationf("", "a selection needs at least one edit flag (--lane, --value, --add-label, -e, --due, …) to apply")
+		return nil, core.Validationf("", "a selection needs at least one edit flag (--lane, --value, --add-label, -e, --due, …) to apply")
 	}
 	// Everything the apply judges apart from any row — the lane, the
 	// epic and anchor refs, the due/shift/repeat spellings, the repo
 	// pair, the flag combinations — is judged here, so the preview
 	// never shows a write that --yes would refuse for its flags alone
 	// (a `-e nosuchbox` used to preview "would set N" at exit 0).
-	if err := a.VetSet(o); err != nil {
-		return nil, false, err
+	if err := run.VetSet(o); err != nil {
+		return nil, err
 	}
-	tasks, err := sel.resolve(cmd, a)
+	chosen, err := sel.selectIn(cmd, a, run)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
+	tasks := chosen.Tasks
 	if len(tasks) == 0 {
 		// A selection of nothing reaches no apply, so the one refusal the
 		// apply judges after every row — the anchor epic's missing day — is
 		// asked here, preview or --yes alike.
 		if err := a.VetAnchorDay(o); err != nil {
-			return nil, false, err
+			return nil, err
 		}
 		if !sel.yes {
 			emitWritePreview(a, "set", tasks, nil)
 		} else {
 			emitEmptySelection()
 		}
-		return nil, true, nil
+		return nil, nil
 	}
 	if !sel.yes {
 		// The preview is the write itself, run where nothing lands: every
 		// refusal --yes would raise is the preview's, in the apply's words.
 		pv, err := a.PreviewWrite(app.SetWrite(o), taskIDs(tasks))
 		if err != nil {
-			return nil, true, err
+			return nil, err
 		}
 		emitWritePreview(a, "set", tasks, pv)
 		if o.Epic != nil && pv.Result != nil {
 			noteOnce(a.ClosedEpicNotes(*pv.Result))
 		}
-		return nil, true, nil
+		return nil, nil
 	}
-	return taskIDs(tasks), false, nil
+	return chosen, nil
 }
 
-// setApply writes o to every id in one all-or-nothing write and renders the
-// envelopes. One path whatever the arity: a single id still emits a
-// one-element ARRAY (the always-array rule — `set <id>...` has array
-// cardinality by signature). Only the respace receipt is arity-specific,
-// because App.Set alone reports one (a several-id set carries no position).
-func setApply(a *app.App, ids []string, o app.SetOpts) error {
+// setApply writes o in one all-or-nothing write, by do, to the ids given or to
+// a selection, and renders the envelopes. One path whatever the arity: a single
+// id still emits a one-element ARRAY (the always-array rule — `set <id>...` has
+// array cardinality by signature). Only the respace receipt is arity-specific:
+// a several-id set carries no position.
+func setApply(a *app.App, do func(app.Write) (app.WriteResult, error), o app.SetOpts) error {
 	// The dates a write bound are echoed on the human line: the one kind of
 	// field whose stored value the caller could not have typed (an offset is
 	// from now, a shift from a stamp they may not have read).
@@ -388,7 +391,7 @@ func setApply(a *app.App, ids []string, o app.SetOpts) error {
 	rs, closed := newWriteReports(), []*core.Task(nil)
 	mutate := func() ([]*core.Task, error) {
 		var err error
-		if res, err = a.Do(app.SetWrite(o), ids); err != nil {
+		if res, err = do(app.SetWrite(o)); err != nil {
 			return nil, err
 		}
 		ts := res.Tasks

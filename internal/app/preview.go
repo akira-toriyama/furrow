@@ -52,7 +52,7 @@ type Refusal struct {
 
 // SetWrite is `set`.
 func SetWrite(o SetOpts) Write {
-	return Write{vet: func(a *App) error { return a.VetSet(o) }, run: func(a *App, board boardRead, ids []string) (WriteResult, error) {
+	return Write{vet: func(a *App) error { return a.NewReadRun().VetSet(o) }, run: func(a *App, board boardRead, ids []string) (WriteResult, error) {
 		return a.setMany(board, ids, o)
 	}}
 }
@@ -82,6 +82,52 @@ func (a *App) do(w Write, board boardRead, ids []string) (WriteResult, error) {
 		res.Unblocked = a.unblocked(res.Tasks)
 	}
 	return res, err
+}
+
+// Selection is the tasks a write's -q selects and the read of the board that
+// found them, which their write starts from: a query names the tasks, so
+// without it the board would be read once to select and again to write.
+type Selection struct {
+	Tasks []core.Task
+
+	a *App
+	// run holds the read, until a write takes it (board).
+	run *ReadRun
+}
+
+// Select is List for a write, which goes on to the tasks it selected (Do).
+func (r *ReadRun) Select(o QueryOpts) (*Selection, error) {
+	tasks, err := r.List(o)
+	if err != nil {
+		return nil, err
+	}
+	return &Selection{Tasks: tasks, a: r.a, run: r}, nil
+}
+
+// IDs is the ids of the selected tasks, in the selection's order.
+func (s *Selection) IDs() []string {
+	ids := make([]string, len(s.Tasks))
+	for i := range s.Tasks {
+		ids[i] = s.Tasks[i].ID
+	}
+	return ids
+}
+
+// Do runs w for real, on the selected tasks. The run they were read in is
+// spent then: the write edits the index the run holds.
+func (s *Selection) Do(w Write) (WriteResult, error) {
+	return s.a.do(w, s.board, s.IDs())
+}
+
+// board is the index the write starts from: the run's, handed out once. A write
+// that is refused may leave its edit in the index it was given, so a later
+// write of the same Selection loads the board again (Route.board's rule).
+func (s *Selection) board() (*core.Index, error) {
+	if run := s.run; run != nil {
+		s.run = nil
+		return run.board()
+	}
+	return s.a.load()
 }
 
 // PreviewWrite runs w on a fork and names every row the apply refuses. The

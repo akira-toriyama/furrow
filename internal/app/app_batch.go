@@ -16,7 +16,8 @@ import (
 )
 
 // boardRead reads the index a write starts from, which is the write's to edit
-// from then on.
+// from then on: App.load, or the read that a selection was found on
+// (Selection.board).
 type boardRead func() (*core.Index, error)
 
 // moveMany puts the tasks ids name into lane, in one write, and returns them
@@ -469,7 +470,7 @@ func (a *App) validateSetOpts(id string, o SetOpts) error {
 // VetSet judges what a SetOpts says apart from any row — the lane, the epic
 // and anchor refs, the start, due and shift spellings, the repeat rule, the flag
 // combinations, and the --add-repo/--rm-repo pair and --assignee-repo, which
-// resolve against the board's repo universe (so it loads the index), not
+// resolve against the board's repo universe (so it reads the index), not
 // against a row — so a selection's preview refuses up front, whatever the selection's size, what
 // --yes would refuse for the flags alone (SetWrite's vet). The row-bound
 // refusals (an undated row under --due-shift, a row whose start the write would
@@ -479,12 +480,15 @@ func (a *App) validateSetOpts(id string, o SetOpts) error {
 // missing day is neither: the apply judges it after every row (setMany, after
 // its loop), so a preview over rows gets it from the
 // write, and an empty selection asks VetAnchorDay.
-func (a *App) VetSet(o SetOpts) error {
+//
+// It reads the board in the run that goes on to find the selection's rows.
+func (r *ReadRun) VetSet(o SetOpts) error {
+	a := r.a
 	if err := a.validateSetOpts("", o); err != nil {
 		return err
 	}
 	if len(o.AddRepos) > 0 || len(o.RmRepos) > 0 || o.AssigneeRepo != nil {
-		idx, err := a.load()
+		idx, err := r.board()
 		if err != nil {
 			return err
 		}

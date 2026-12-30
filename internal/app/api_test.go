@@ -27,6 +27,8 @@ func (a *App) SetMany(ids []string, o SetOpts) ([]*core.Task, []*RepeatReport, e
 	return res.Tasks, res.Reports, err
 }
 
+func (a *App) VetSet(o SetOpts) error { return a.NewReadRun().VetSet(o) }
+
 func (a *App) moveOne(id, lane string) (*core.Task, *RepeatReport, error) {
 	ts, reps, err := a.MoveMany([]string{id}, lane, nil)
 	if err != nil {
