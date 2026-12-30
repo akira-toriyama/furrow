@@ -595,7 +595,7 @@ func TestPreviewStorePortClassified(t *testing.T) {
 			}
 		}
 		outs := m.Call(args)
-		err, _ := outs[len(outs)-1].Interface().(error)
+		err, _ := reflect.TypeAssert[error](outs[len(outs)-1])
 		if ce := core.AsError(err); ce == nil || ce.Code != core.CodeInternal {
 			t.Errorf("%s: want an internal refusal, got %v", name, err)
 		}

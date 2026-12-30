@@ -1175,8 +1175,8 @@ func lockImpossible(lowered string) bool {
 	const named = ".lock': "
 	for line := range strings.SplitSeq(lowered, "\n") {
 		// The last one: the path before it may hold anything.
-		at := strings.LastIndex(line, named)
-		if at >= 0 && strings.Contains(line, "unable to create '") && !strings.HasPrefix(line[at+len(named):], "file exists") {
+		_, reason, ok := strings.CutLast(line, named)
+		if ok && strings.Contains(line, "unable to create '") && !strings.HasPrefix(reason, "file exists") {
 			return true
 		}
 	}

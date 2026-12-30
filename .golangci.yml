@@ -16,6 +16,11 @@ linters:
     - unconvert
     - revive
     - gosec
+    # What `go fix ./...` rewrites, at the version of golangci-lint that is
+    # pinned. `go fix -diff` itself is no check for CI: CI runs the stable Go,
+    # and a new one with more fixers would fail a pull request that changed
+    # nothing.
+    - modernize
   settings:
     gosec:
       # Not the full gosec ruleset — only the two rules that guard the
