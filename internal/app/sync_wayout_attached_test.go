@@ -211,8 +211,8 @@ func TestSyncConflictOutsideTheBoardNamesTheGitRebase(t *testing.T) {
 	}
 	fe = syncStopsAs(t, git, cloneB, false)
 	step := "git -C " + toplevel(t, cloneB) + " pull --rebase --autostash"
-	if steps := printedSteps(fe.Msg); !slices.Equal(steps, []string{step}) || !strings.Contains(fe.Msg, "No furrow command settles NOTES.md: `"+step+"` stops on it") {
-		t.Fatalf("the message prints the commands %q; want %q:\n%s", steps, step, fe.Msg)
+	if steps := printedSteps(fe.Msg); !slices.Equal(steps, []string{step, "furrow sync"}) || !strings.Contains(fe.Msg, "No furrow command settles NOTES.md: `"+step+"` stops on it") {
+		t.Fatalf("the message prints the commands %q; want %q, then the plain sync:\n%s", steps, step, fe.Msg)
 	}
 	if out, err := typeStep(t, git, cloneB, step); err == nil || !strings.Contains(out, "NOTES.md") {
 		t.Fatalf("%s = %v; want it stopped on NOTES.md\n%s", step, err, out)
