@@ -311,6 +311,7 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 	if err := s.turn(opts, readWroteNothing); err != nil {
 		return p, err
 	}
+	s.noteIgnoredBoard()
 	if s.local {
 		// The commit was the whole sync. A pull-only one made none, and counts
 		// what a plain sync would commit, as it counts what one would publish.
@@ -1234,6 +1235,32 @@ func (s *syncRun) autocommit(opts SyncOpts) error {
 	// that was just committed — or was already clean — leaves the journal.
 	a.settleBodyJournal(journal, written, pendingBodies)
 	return nil
+}
+
+// noteIgnoredBoard says that the sync committed nothing because git ignores
+// the board, on any board in such a place and in either mode. The README's
+// standalone recipe without its `git init` is the usual one: the board is in a
+// directory that the code repository around it ignores, so git status names no
+// file of it, and the sync read as one that had nothing to commit, on the board
+// whose commits are its only backup (t-rxzd). The result stays what it was,
+// `complete` true and exit 0: it says that this sync left nothing behind, and
+// there was nothing it could have taken.
+//
+// meta.json answers for the board: every board has one, and while git ignores
+// it no commit holds a board that a furrow could open. A file or two that a
+// rule names (a user's own excludes) are not told of here. A failure to tell
+// says nothing.
+func (s *syncRun) noteIgnoredBoard() {
+	if s.p.Committed {
+		return
+	}
+	ignored, err := s.r.Ignored(s.ctx, specJoin(s.spec, "meta.json"))
+	if err != nil || len(ignored) == 0 {
+		return
+	}
+	s.a.note("nothing of this board was committed: the git repository around it, %s, ignores it, so no commit backs it up. Run `git init` "+
+		"in the board's own directory (`git -C %s init`), or take the board out of the rules that ignore it, then re-run %s",
+		s.r.Toplevel(), core.ShellQuote(s.a.Dir), s.again())
 }
 
 // unpublished counts what a pull-only sync leaves in this checkout that a

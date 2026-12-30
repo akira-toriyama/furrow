@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -139,5 +140,77 @@ func TestAStoppedSyncNamesItselfAsTheSyncToRunAgain(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// The standalone recipe without its `git init`: the code repository around the
+// board ignores it, and a sync committed nothing and said nothing of it, at
+// exit 0 with complete true, on a board whose commits are its only backup
+// (t-rxzd). It says why now, and the step it names, typed as printed, makes the
+// next sync commit the board. The result itself is what it was.
+func TestSyncSaysThatGitIgnoresTheBoard(t *testing.T) {
+	t.Parallel()
+	for _, pullOnly := range []bool{false, true} {
+		t.Run(syncAgain(pullOnly), func(t *testing.T) {
+			t.Parallel()
+			git := gittest.GitOrSkip(t)
+			code := t.TempDir()
+			gittest.RunGit(t, git, code, "init", "-q", "-b", "main")
+			writeFile(t, filepath.Join(code, ".gitignore"), "my board/\n")
+			gittest.RunGit(t, git, code, "add", "-A")
+			gittest.RunGit(t, git, code, "commit", "-q", "-m", "code")
+			board := filepath.Join(code, "my board")
+			mustInitBoard(t, board)
+			setStandalone(t, board)
+			mustAdd(t, openStandalone(t, board), "in no commit", AddOpts{})
+
+			a := openStandalone(t, board)
+			p, err := a.Sync(context.Background(), SyncOpts{PullOnly: pullOnly})
+			if err != nil || p.Committed || !p.LocalOnly || !p.Complete {
+				t.Fatalf("Sync = %+v, %v; want nothing committed, at exit 0", p, err)
+			}
+			notes := strings.Join(a.TakeNotes(), "\n")
+			step := "git -C " + core.ShellQuote(a.Dir) + " init"
+			for _, want := range []string{"nothing of this board was committed", toplevel(t, code) + ", ignores it", "Run `git init` in the board's own directory (`" + step + "`)", "re-run " + syncAgain(pullOnly)} {
+				if strings.Count(notes, want) != 1 {
+					t.Errorf("the notes must say %q once:\n%s", want, notes)
+				}
+			}
+
+			if out, err := typeStep(t, git, code, step); err != nil {
+				t.Fatalf("%s: %v\n%s", step, err, out)
+			}
+			for _, kv := range [][2]string{{"user.name", "t"}, {"user.email", "t@e"}} {
+				gittest.RunGit(t, git, a.Dir, "config", kv[0], kv[1])
+			}
+			a = openStandalone(t, board)
+			p, err = a.Sync(context.Background(), SyncOpts{PullOnly: pullOnly})
+			if err != nil || p.Committed == pullOnly || p.Complete == pullOnly || (p.Unpublished != nil) != pullOnly {
+				t.Fatalf("Sync after the step = %+v, %v; want the board committed, or counted by --pull-only", p, err)
+			}
+			if notes := a.TakeNotes(); len(notes) != 0 {
+				t.Errorf("the sync after the step still notes %q", notes)
+			}
+		})
+	}
+}
+
+// A clean board that git tracks has nothing to commit either, and no note: nor
+// has one beside which a user's own excludes name a file.
+func TestSyncNotesNoIgnoredBoardWhereGitHoldsIt(t *testing.T) {
+	t.Parallel()
+	git, dir := standaloneRepo(t, true)
+	writeFile(t, filepath.Join(dir, ".git", "info", "exclude"), "*.swp\n")
+	writeFile(t, filepath.Join(dir, DirName, "bodies", ".t-aaaa.md.swp"), "x")
+	a := openStandalone(t, dir)
+	p, err := a.Sync(context.Background(), SyncOpts{})
+	if err != nil || p.Committed || !p.Complete {
+		t.Fatalf("Sync = %+v, %v; want nothing to commit", p, err)
+	}
+	if notes := a.TakeNotes(); len(notes) != 0 {
+		t.Errorf("the sync notes %q; want nothing", notes)
+	}
+	if out := porcelain(t, git, dir); out != "" {
+		t.Errorf("git status = %q", out)
 	}
 }

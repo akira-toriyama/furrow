@@ -183,6 +183,7 @@ func newSyncCmd() *cobra.Command {
 			"\n" +
 			"On a standalone board (`mode = \"standalone\"`) whose branch tracks no upstream,\n" +
 			"sync is the commit alone: `local_only` is true, `pulled` and `pushed` false.\n" +
+			"Of a board that git ignores nothing is committed: a stderr note says so.\n" +
 			"\n" +
 			"Two writers. Shards that both sides wrote in different fields are merged field\n" +
 			"by field, and bodies line by line. A field both sides set differently is\n" +
