@@ -62,6 +62,7 @@ func TestInsertBeside(t *testing.T) {
 		{"above a fence", "a\n```\nx\n```\nb\n", "a", true, "new", "a\n\nnew\n\n```\nx\n```\nb\n", "a"},
 		{"below the line that closes a fence", "```\nx\n```  \nb\n", "b", false, "new", "```\nx\n```  \n\nnew\n\nb\n", "b"},
 		{"inside an item, indented as it is", "- a\n\n  more\n- b\n", "- a", true, "  new\n\n  - p", "- a\n\n  new\n\n  - p\n\n  more\n- b\n", "- a"},
+		{"an item, indented as the items below it are", "a\n\n   - b\n", "- b", false, "   - n", "a\n\n   - n\n\n   - b\n", "   - b"},
 		{"a text decomposed, a ref composed", "x\n\ncafe\u0301\n", "caf\u00e9", false, "new", "x\n\nnew\n\ncafe\u0301\n", "cafe\u0301"},
 		{"a fence left open with nothing after it", "a\n", "a", true, "```\nx", "a\n\n```\nx\n", "a"},
 		{"a heading after a rule, a comment or a quote mark's own line", "a\n***\nb\n", "a", true, "new", "a\n\nnew\n\n***\nb\n", "a"},
@@ -112,6 +113,7 @@ func TestInsertBesideRefusals(t *testing.T) {
 		{"above the underline of a heading", "Title\n---\n", "Title", true, "n", "a paragraph or a table", []string{"---"}, nil},
 		{"between an item and what is below it", besideBody, "  goes on", true, "- n", "by 2 spaces", nil, nil},
 		{"between an item and the rest of it", besideBody, "more of b", false, "  n\n\nn", "by 2 spaces", nil, nil},
+		{"an item that would take in the items below it", "14. a\n   - b\n   - c\n", "- b", true, "- n", "by 3 spaces", nil, nil},
 		{"a fence left open", besideBody, "**Notes", false, "```\nn", "leaves a code fence open", nil, nil},
 	}
 	for _, c := range cases {

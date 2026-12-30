@@ -148,6 +148,8 @@ func lettersOf(s string) string {
 // a table it would end the first and make another of the rest, and what follows
 // it in a list item would fall out of the item. The last holds for a note that
 // is not indented as the item's text is; one that is becomes part of the item.
+// A note that ends in a list item of its own would take in what follows it,
+// where that is indented as far as the item's text.
 // after says which side of the named line the place is on, for the message.
 func refuseCut(id, above, below, text string, after bool) error {
 	side := "before"
@@ -181,6 +183,11 @@ func refuseCut(id, above, below, text string, after bool) error {
 		}
 		indent, _ := columns(ln, 0, 0)
 		scan.blocks.close(indent)
+		noted := scanText(above + "\n" + text)
+		if noted.blocks.close(indent); noted.blocks.inner() > scan.blocks.inner() {
+			return Validationf(id, "the note ends in a list item, and what follows the place right %s that line would become part of that item: nothing was written. "+
+				"Indent each line of the note by %d spaces, as what follows is, or end the note with a paragraph outside its list", side, indent)
+		}
 		break
 	}
 	in := scan.blocks.inner()
