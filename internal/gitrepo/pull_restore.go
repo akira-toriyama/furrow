@@ -755,8 +755,8 @@ func (r *Repo) pullWrote(ctx context.Context, path, holds string, blobs []string
 	// under core.autocrlf the index says whether a CRLF is converted (fileBlobs).
 	// The file is git's when it is one of blobs as it is, or with its line ends
 	// converted and no index asked (t-x8t5's second review).
-	for _, id := range []string{r.hashObject(ctx, path), r.hashObject(ctx, path, "--no-filters")} {
-		if id != "" && slices.Contains(blobs, id) {
+	for _, flags := range [][]string{nil, {"--no-filters"}} {
+		if id := r.hashObject(ctx, path, flags...); id != "" && slices.Contains(blobs, id) {
 			return true
 		}
 	}

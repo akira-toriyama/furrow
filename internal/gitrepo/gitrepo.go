@@ -2171,9 +2171,13 @@ func gitConfig() []string {
 // board's toplevel to the hook's repo and Commit wrote the board's shards
 // into the wrong history. furrow always names the directory it means (cmd.Dir
 // is the board's), so git has nothing to learn from these.
+//
+// The settings that change how git reads every pathspec (gitPathspecEnvVars)
+// are stripped for the same reason: furrow says itself how a path is read
+// (literalPathspecs).
 func gitEnv(overrides ...string) []string {
 	drop := map[string]bool{"LC_ALL": true, "LANG": true, "LANGUAGE": true, "LC_MESSAGES": true}
-	for _, k := range gitLocalEnvVars {
+	for _, k := range slices.Concat(gitLocalEnvVars, gitPathspecEnvVars) {
 		drop[k] = true
 	}
 	for _, o := range overrides {
@@ -2203,6 +2207,14 @@ var gitLocalEnvVars = []string{
 	"GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE",
 	"GIT_COMMON_DIR",
 }
+
+// gitPathspecEnvVars are git's settings for how every pathspec is read
+// (git(1)). A git that is run with --literal-pathspecs hands the first to its
+// hooks, set to 1, and a furrow started there had Commit's ":(literal)" read as
+// part of a file's name: the commit matched no file. Under the glob or the
+// icase one git refuses --literal-pathspecs outright, in the `git status` every
+// sync begins with (t-rxzd's review).
+var gitPathspecEnvVars = []string{"GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS"}
 
 // whyFailed is why a git call failed, for an error message: git's own words on
 // stderr, or else err, which is what it said on stdout (saidOnStdout), why it
