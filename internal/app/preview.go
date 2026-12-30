@@ -20,8 +20,8 @@ type Write struct {
 	run func(a *App, board boardRead, ids []string) (WriteResult, error)
 	// vet judges the write's options alone, before any row: PreviewWrite
 	// returns its refusal as the error whatever the selection's size, so an
-	// option the one-id apply would refuse under the row's id (Set's
-	// validateSetOpts) never reads as a refusal of that row. nil = nothing to
+	// option the one-id apply would refuse under the row's id
+	// (validateSetOpts) never reads as a refusal of that row. nil = nothing to
 	// judge apart from the rows.
 	vet func(a *App) error
 }
@@ -104,8 +104,8 @@ func (r *ReadRun) Select(o QueryOpts) (*Selection, error) {
 	return &Selection{Tasks: tasks, a: r.a, run: r}, nil
 }
 
-// IDs is the ids of the selected tasks, in the selection's order.
-func (s *Selection) IDs() []string {
+// ids is the ids of the selected tasks, in the selection's order.
+func (s *Selection) ids() []string {
 	ids := make([]string, len(s.Tasks))
 	for i := range s.Tasks {
 		ids[i] = s.Tasks[i].ID
@@ -116,7 +116,7 @@ func (s *Selection) IDs() []string {
 // Do runs w for real, on the selected tasks. The run they were read in is
 // spent then: the write edits the index the run holds.
 func (s *Selection) Do(w Write) (WriteResult, error) {
-	return s.a.do(w, s.board, s.IDs())
+	return s.a.do(w, s.board, s.ids())
 }
 
 // board is the index the write starts from: the run's, handed out once. A write
