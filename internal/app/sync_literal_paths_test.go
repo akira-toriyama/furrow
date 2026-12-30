@@ -285,3 +285,57 @@ func TestSyncCommitsItsOwnBoardAloneBesideOneItsPathTakesIn(t *testing.T) {
 		t.Errorf("status after the sync = %q; want the board beside it as it was, %q", got, left)
 	}
 }
+
+// A board in a directory whose name git quotes in a listing (a quote, a
+// backslash, a tab), or which begins with a space. The paths in conflict were
+// read from the plain listing, quoted and trimmed, so none was a shard of the
+// board: two clones that wrote two fields of one task stopped as a
+// sync-conflict, where the merge by field takes both (t-rxzd).
+func TestSyncMergesByFieldUnderADirectoryNameGitQuotes(t *testing.T) {
+	names := []string{" lead"}
+	if runtime.GOOS != "windows" { // no file of these names there
+		names = append(names, `we"ird`, `back\slash`, "ta\tb")
+	}
+	for _, name := range names {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			git := gittest.GitOrSkip(t)
+			origin := t.TempDir()
+			gittest.RunGit(t, git, origin, "init", "-q", "--bare", "-b", "main")
+			clone := func(as string) (top, board string) {
+				top = filepath.Join(t.TempDir(), as)
+				gittest.RunGit(t, git, filepath.Dir(top), "clone", "-q", origin, top)
+				for _, kv := range [][2]string{{"user.name", "t"}, {"user.email", "t@e"}} {
+					gittest.RunGit(t, git, top, "config", kv[0], kv[1])
+				}
+				return top, filepath.Join(top, name)
+			}
+			topA, boardA := clone("a")
+			if err := os.MkdirAll(boardA, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Init(boardA); err != nil {
+				t.Fatal(err)
+			}
+			gittest.RunGit(t, git, topA, "add", "-A")
+			gittest.RunGit(t, git, topA, "commit", "-qm", "board")
+			gittest.RunGit(t, git, topA, "push", "-q", "-u", "origin", "main")
+			id := mustAdd(t, openBoard(t, boardA), "one", AddOpts{}).ID
+			syncGoesOn(t, git, boardA)
+			_, boardB := clone("b")
+
+			two, three := 2, 3
+			if _, _, _, err := openBoard(t, boardA).Set(id, SetOpts{Value: &two}); err != nil {
+				t.Fatal(err)
+			}
+			syncGoesOn(t, git, boardA)
+			if _, _, _, err := openBoard(t, boardB).Set(id, SetOpts{Effort: &three}); err != nil {
+				t.Fatal(err)
+			}
+			b := syncGoesOn(t, git, boardB)
+			if got := stored(t, b, id); got.Value == nil || *got.Value != 2 || got.Effort == nil || *got.Effort != 3 {
+				t.Errorf("the task after the sync = value %v, effort %v; want upstream's 2 and this checkout's 3", got.Value, got.Effort)
+			}
+		})
+	}
+}

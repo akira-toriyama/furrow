@@ -1200,15 +1200,21 @@ func isRebaseRefusedToStart(exit int, stderr string) bool {
 
 // ConflictedPaths lists the paths currently in conflict (diff filter U),
 // sorted — the machine-actionable payload of a sync-conflict error.
+//
+// -z: a line of the plain listing is the path as C quotes it where it holds a
+// quote, a backslash or a control character, and a path that begins or ends
+// in a space lost it to the trimming of the line. Under a board directory of
+// such a name no path was a shard of the board any more, so two clones that
+// wrote two fields of one task stopped as a sync-conflict (t-rxzd).
 func (r *Repo) ConflictedPaths(ctx context.Context) []string {
-	out, _, err := runGit(ctx, r.git, r.top, "diff", "--name-only", "--diff-filter=U")
+	out, _, err := runGit(ctx, r.git, r.top, "diff", "--name-only", "-z", "--diff-filter=U")
 	if err != nil {
 		return nil
 	}
 	paths := []string{} // [] not null in the envelope, matching the store's slice style
-	for _, l := range strings.Split(out, "\n") {
-		if l = strings.TrimSpace(l); l != "" {
-			paths = append(paths, l)
+	for p := range strings.SplitSeq(out, "\x00") {
+		if p != "" {
+			paths = append(paths, p)
 		}
 	}
 	sort.Strings(paths)
