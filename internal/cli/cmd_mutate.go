@@ -518,7 +518,7 @@ func newMoveCmd() *cobra.Command {
 
 func newNoteCmd() *cobra.Command {
 	var prepend bool
-	var file string
+	var file, before, after string
 	var section sectionWrite
 	cmd := &cobra.Command{
 		Use:   "note <id> [<text>]",
@@ -527,28 +527,31 @@ func newNoteCmd() *cobra.Command {
 			"  furrow note t-k3m9p \"検証完了。次: アダプタ選定。\"\n" +
 			"  furrow note e-k3m9p \"方針: v7 の standing に寄せる。\"\n" +
 			"  git log -1 --format=%B | furrow note t-k3m9p -\n" +
-			"  furrow note t-k3m9p --file notes.md\n" +
 			"  furrow note t-k3m9p --section Findings --file findings.md\n" +
+			"  furrow note t-k3m9p --before \"未検証:\" --file checked.md\n" +
 			"  furrow note t-k3m9p --prepend \"2026-10-13 判断: B 案で進める\"\n\n" +
-			"Record progress here, not by a hand edit of the body: a hand edit leaves\n" +
-			"`updated` as it was, and lint's reconcile-gap reads it.\n\n" +
-			"The text lands as it was given, with its headings, lists and code fences, as\n" +
-			"one block set off by a blank line. Only the newlines at its end are trimmed,\n" +
-			"and furrow adds no date and no heading. A --note on `done`, `move` or\n" +
-			"`set --lane` lands the same way.\n\n" +
+			"Record progress here, not by a hand edit of the body, which leaves `updated` as\n" +
+			"it was (lint's reconcile-gap reads it).\n\n" +
+			"The text lands as given, as one block set off by a blank line. Only newlines at\n" +
+			"its end are trimmed, and furrow adds no date or heading. A --note on `done`,\n" +
+			"`move` or `set --lane` lands the same way.\n\n" +
 			"--section <heading> puts it at the end of that section, below its subsections.\n" +
-			"Name the heading as `furrow show --section` takes it: its text, or `## text`\n" +
-			"for that level alone. The start of a heading will do, so read which one it\n" +
-			"reached: `noted <id> in ## <heading>`, or `section` in JSON. A heading that the\n" +
-			"body does not have (kind section-not-found) or has twice (section-ambiguous) is\n" +
-			"exit 2, with the headings in candidates. --section never makes a section: start\n" +
-			"the note with the heading for that.\n\n" +
-			"--prepend puts it first, below the body's `# title` line.\n\n" +
-			"A code fence or an HTML comment that nothing closes takes in what follows it. A\n" +
-			"note that leaves one open ahead of later text, or adds a heading after one, is\n" +
-			"exit 2, and the error says how to close it.\n\n" +
-			"--json is {before, after, changed} with the text in `appended`, or in\n" +
-			"`prepended` for --prepend.",
+			"Name the heading as `furrow show --section` takes it. The start of one will do,\n" +
+			"so read which it reached: `noted <id> in ## <heading>`, or `section` in JSON. A\n" +
+			"heading that the body does not have (kind section-not-found) or has twice\n" +
+			"(section-ambiguous) is exit 2, with the headings in candidates. To make a\n" +
+			"section, start a note with its heading.\n\n" +
+			"--before <text> and --after <text> put it beside the one line that holds <text>:\n" +
+			"`noted <id> before \"<line>\"`. No such line, or several, is exit 2, with the near\n" +
+			"ones in candidates. So is a place inside a code fence, an HTML comment, a\n" +
+			"paragraph or a table, and one inside a list item when the note is not indented\n" +
+			"as the item's text is.\n\n" +
+			"A note that leaves a code fence or an HTML comment open ahead of later text, or\n" +
+			"adds a heading after one left open, is exit 2, and the error says how to close\n" +
+			"it.\n\n" +
+			"--json is {before, after, changed} with the text in `appended`, `prepended`\n" +
+			"(--prepend) or `inserted` (--before and --after, with the line in `before_line`\n" +
+			"or `after_line`).",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if !cmd.Flags().Changed("file") {
 				if len(args) == 1 {
@@ -573,10 +576,17 @@ func newNoteCmd() *cobra.Command {
 				return err
 			}
 			in := section.heading
-			if prepend && in != "" {
-				// Where in a section is not a choice yet: "first" there could
-				// be under the heading or above it.
-				return core.Validationf(args[0], "--prepend and --section each say where the paragraph goes — pass one. In a section it goes last")
+			var places []string
+			for _, p := range []struct {
+				flag  string
+				given bool
+			}{{"--prepend", prepend}, {"--section", in != ""}, {"--before", before != ""}, {"--after", after != ""}} {
+				if p.given {
+					places = append(places, p.flag)
+				}
+			}
+			if len(places) > 1 {
+				return core.Validationf(args[0], "%s each say where the paragraph goes — pass one. --section puts it last in a section, and --after with the line of the heading puts it first", strings.Join(places, " and "))
 			}
 			var text string
 			var terr error
@@ -598,40 +608,45 @@ func newNoteCmd() *cobra.Command {
 			if err := lock(); err != nil { // after stdin, before the first store read
 				return err
 			}
-			// `changed` tracks metadata fields only, so a note (body + updated)
-			// would show changed:[] — surface the effect instead. Both entities
-			// carry the same key, so a caller reads one shape either way; the
-			// key names the placement, so a reader of the envelope knows where
-			// the paragraph went, and a note to a section adds which one.
-			key := "appended"
-			if prepend {
-				key = "prepended"
-			}
 			// One read of the board says which entity the ref names, and the
 			// write starts from it (app.Route).
 			route, err := a.Route(args[0])
 			if err != nil {
 				return err
 			}
+			// `changed` tracks metadata fields only, so a note (body + updated)
+			// would show changed:[] — surface the effect instead. Both entities
+			// carry the same key, so a caller reads one shape either way; the
+			// key names the placement, so a reader of the envelope knows where
+			// the paragraph went, and a note to a section or beside a line adds
+			// which one.
+			key := "appended"
 			var w app.BodyWrite
 			switch {
 			case in != "":
 				w, err = route.AddNoteToSection(in, text)
 			case prepend:
+				key = "prepended"
 				w, err = route.PrependNote(text)
+			case before != "" || after != "":
+				key = "inserted"
+				w, err = route.AddNoteBeside(cmp.Or(before, after), after != "", text)
 			default:
 				w, err = route.AddNote(text)
 			}
 			if err != nil {
 				return err
 			}
-			printBodyWrite(a, "noted", w, sectionEffect(map[string]any{key: strings.TrimRight(text, "\n")}, w.Section))
+			extra := sectionEffect(map[string]any{key: strings.TrimRight(text, "\n")}, w.Section)
+			printBodyWrite(a, "noted", w, besideEffect(extra, w.Line, after != ""))
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&prepend, "prepend", false, "put the paragraph first (right after the # title line, else at the top) instead of last")
+	cmd.Flags().BoolVar(&prepend, "prepend", false, "put the paragraph first, below the # title line")
 	cmd.Flags().StringVar(&file, "file", "", "read the note from this file instead of <text> ('-' reads stdin)")
-	section.register(cmd, "put the paragraph at the end of the section under this heading, or the one that begins so (none or several = exit 2 + candidates, nothing written)")
+	cmd.Flags().StringVar(&before, "before", "", "put the paragraph right before the one line that holds this text")
+	cmd.Flags().StringVar(&after, "after", "", "put the paragraph right after the one line that holds this text")
+	section.register(cmd, "put the paragraph at the end of the section under this heading, or the one that begins so")
 	hintDashText(cmd, 1, "a text starting with '-' needs a `--` separator, or stdin: furrow note <id> -- \"<text>\", or pipe the text to furrow note <id> -")
 	return cmd
 }

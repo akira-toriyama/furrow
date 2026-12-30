@@ -202,11 +202,11 @@ func refuseSwallowed(id, before, text, next string, first int) error {
 }
 
 // RefuseLeftOpen refuses text, a note written where more of id's body follows
-// it (`note --prepend`), when text ends in a code fence or an HTML comment of
-// its own that nothing in it closes: everything after the note would be read
-// as part of it, and a heading there would be out of the reach of `--outline`
-// and every `--section`. A note at the end of a body is refuseSwallowed's,
-// since nothing follows it for it to take.
+// it (`note --prepend`, `--before`, `--after`), when text ends in a code fence
+// or an HTML comment of its own that nothing in it closes: everything after
+// the note would be read as part of it, and a heading there would be out of the
+// reach of `--outline` and every `--section`. A note at the end of a body is
+// refuseSwallowed's, since nothing follows it for it to take.
 func RefuseLeftOpen(id, text string) error {
 	end := scanText(strings.TrimRight(text, "\r\n"))
 	if end.opened == 0 {
