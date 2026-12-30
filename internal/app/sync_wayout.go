@@ -262,7 +262,7 @@ func (s *syncRun) wayOut(cs []shardConflict) string {
 				strings.Join(other, ", "), it, it))
 		} else {
 			steps = append(steps, fmt.Sprintf("No furrow command settles %s: `git -C %s pull --rebase --autostash` stops on %s, to be resolved there; "+
-				"with that rebase finished, re-run furrow sync.", strings.Join(other, ", "), top, itOrThem(len(other))))
+				"with that rebase finished, re-run `furrow sync`.", strings.Join(other, ", "), top, itOrThem(len(other))))
 		}
 	}
 	return strings.Join(steps, " ")

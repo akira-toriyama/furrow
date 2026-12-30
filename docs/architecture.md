@@ -78,7 +78,7 @@ same `--json`/`--ndjson` contract an agent does.
 | `internal/gitrepo` | git subprocess adapter behind `sync`, `doctor`'s freshness probe and autocommit (command assembly + error classification). Driven only through `internal/app`. |
 | `internal/core` | Pure domain: the entity structs, the `Marshal*`/`Unmarshal*` single path (incl. the unknown-key passthrough), the `Store`/`Clock` ports, `Validate`, the two-sided version gate, and in-memory index ops. |
 | `internal/schema` | The stored files' JSON Schemas; `Of` derives the commands' from Go types. |
-| `internal/recur` | Recurrence, a leaf beside `query`: the short `--repeat` spelling to one RFC 5545 RRULE line, a stored rule to its next occurrence. The only importer of the RRULE library and only package that knows the grammar; `internal/app` owns WHEN a rule advances (a close). The library traps it contains are the doc comments on `Next`, `Skips`, `ruleParts`, `refuseDtstart`, `refuseOutOfReach`, `OffLattice` and `naked`. |
+| `internal/recur` | Recurrence, a leaf beside `query`: the short `--repeat` spelling to one RFC 5545 RRULE line, a stored rule to its next occurrence. The only importer of the RRULE library and only package that knows the grammar; `internal/app` owns WHEN a rule advances (a close). The library traps it contains are the doc comments on `Next`, `Skips`, `ruleParts`, `dtstartFault`, `refuseValues`, `refuseOutOfReach`, `OffLattice` and `naked`. |
 | `internal/query` | Pure parser (stdlib only) for the `-q` typed-query DSL, producing an AST. It knows the GRAMMAR, not furrow's fields; `internal/app`'s `compileQuery` binds it to the one task predicate every filtering read uses. |
 | `internal/gittest` | Test-only: isolates real-git tests from ambient git config at the process-env level, from `TestMain`. Imported only by `_test.go` files. |
 | `internal/testutil` | Test-only, like `gittest`: the user-level config fixture under an isolated config home. Imports nothing of furrow's own, so any package's `_test.go` files may use it. |
@@ -113,9 +113,10 @@ The seams between the pure core and the outside world are interfaces declared in
 - **`Clock`** — supplies `Now()`; injected so tests are deterministic
   (`core.SystemClock()` in production).
 
-Both adapters carry `var _ core.Store = (*Store)(nil)`; `cli` never imports a store
-adapter; `app` also imports `fsstore` to build its stores and for `WriteFileAtomic` and the `WriteFileIn` family. `internal/app` widens it slightly as
-`app.Store` (`DeleteBody`, `BodyFile` for the `$EDITOR` shell-out).
+Both adapters carry `var _ core.Store = (*Store)(nil)`; `cli` never imports a
+store adapter; `app` also imports `fsstore` to build its stores and for
+`WriteFileAtomic` and the `WriteFileIn` family. `internal/app` widens it slightly
+as `app.Store` (`DeleteBody`, `BodyFile` for the `$EDITOR` shell-out).
 
 ### "Crossing a layer means a missing port"
 
@@ -365,11 +366,10 @@ One place for every edit keeps the invariants from being re-implemented. `App.lo
 every read, so reads see lane→priority→id order despite hand-edits.
 
 **Every verb reads the board once** — writes through `App.mutateIn`/`mutateEpic`
-(a verb that validates first applies against the read it holds: `App.Route`
-for `note`/`edit`, `Selection` for `-q … --yes`; `before` is `App.Before`), and
-the reads through one snapshot (`epicDetailIn`, `epicMemberStats`; `ls` and
-`next` share a `ReadRun` with their notes' counts, a search a `SearchRun`). A second load is a second snapshot: `check` once range-checked
-one and indexed another, a panic when a co-writer shortened the list.
+(a verb that validates first applies against the read it holds), and the reads
+through one snapshot (`ReadRun`, `SearchRun`). A second load is a second
+snapshot: `check` once range-checked one and indexed another, a panic when a
+co-writer shortened the list.
 
 **A write that changes nothing leaves `updated` alone.** Every write path
 re-marshals the shard after the edit and compares bytes

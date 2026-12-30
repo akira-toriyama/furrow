@@ -408,7 +408,7 @@ func TestSyncBodyRefusesAnIDThatNamesNoTaskOrEpic(t *testing.T) {
 		t.Fatalf("--include-body %v = %+v; want a validation refusal naming exactly %v", ids, err, refused)
 	}
 	orphans := core.ShellQuote(filepath.Join(b.Dir, "bodies", "notes.md")) + ", " + core.ShellQuote(filepath.Join(b.Dir, "bodies", "draft.md")) +
-		" are bodies that no task or epic owns (lint's orphan-body): --include-body does not take one. " + OrphanBodyWayOn
+		" are bodies that no task or epic owns (lint's orphan-body): --include-body does not take one. " + OrphanBodyWayOn(2)
 	if !strings.HasSuffix(fe.Msg, orphans) {
 		t.Errorf("the refusal = %q; want it to end by naming the two bodies no record owns, and the way on:\n%s", fe.Msg, orphans)
 	}

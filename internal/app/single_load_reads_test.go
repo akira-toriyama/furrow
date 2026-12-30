@@ -3,10 +3,10 @@ package app
 import "testing"
 
 // The read verbs load the index ONCE. Each of these used to read the board
-// twice or more (Tree via List + listIndex, EpicShow via load + ListItems,
-// ShowBatch via EpicShow per epic ref, RevisitSummary via RevisitEpics) — a
-// second load is a second snapshot, and on a shared board that a co-writer
-// is syncing the two can disagree.
+// twice or more (Tree via List and a load of its own, EpicShow via load +
+// ListItems, ShowBatch via EpicShow per epic ref, RevisitSummary via
+// RevisitEpics) — a second load is a second snapshot, and on a shared board
+// that a co-writer is syncing the two can disagree.
 func TestReadVerbsLoadTheBoardOnce(t *testing.T) {
 	a, spy := spyApp(t)
 	box := mustEpic(t, a, "epic", EpicAddOpts{})

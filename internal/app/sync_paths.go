@@ -217,7 +217,7 @@ func (a *App) guardBodyMarkers(ids []string) (marked []string, err error) {
 		Kind: core.KindBodyConflictMarker,
 		Msg: fmt.Sprintf("refusing to commit %d body file(s) still carrying git conflict markers: %s — "+
 			"a half-merged body is half a progress record, and a commit cannot be un-published. Resolve the "+
-			"markers (the other half is often still in `git stash`), then re-run furrow sync",
+			"markers (the other half is often still in `git stash`), then re-run `furrow sync`",
 			len(bad), strings.Join(named, ", ")),
 		Details: map[string]any{"bodies": bad},
 	}
