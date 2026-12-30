@@ -528,12 +528,7 @@ func closeRemedy(top string, ds []closeDispute, read, pullOnly bool) string {
 	if len(taken) > 0 {
 		intro = "No furrow command sets the closed stamp, so settle " + named + " on upstream's side"
 	}
-	sync := "`furrow sync`"
-	if pullOnly {
-		// The plain one would publish every write this checkout holds
-		// uncommitted, which the operator who passed --pull-only kept back.
-		sync = "`furrow sync --pull-only`"
-	}
+	sync := syncAgain(pullOnly)
 	if len(apart) > 0 {
 		sync += " — which can still stop on " + strings.Join(apart, ", ") + ": a side archived or removed it, and its " +
 			"shard then conflicts as a path no step here settles; that stop's message names the command for it"

@@ -310,7 +310,7 @@ func TestInterruptError(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := interruptError(tc.err, tc.ctxErr)
+			got := interruptError(tc.err, tc.ctxErr, syncAgain(false))
 			if tc.want != nil && got != tc.want {
 				t.Fatalf("got %v, want the exact error value passed through unchanged", got)
 			}

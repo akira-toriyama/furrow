@@ -341,6 +341,46 @@ func TestSyncTakesTheOccurrenceAwayWithTheShardThatMintedIt(t *testing.T) {
 	c.wantSettled([]string{id}, mine)
 }
 
+// This checkout closed a task, minting the next occurrence, and upstream holds
+// the task open with a rule it set since the two diverged. Each disputed field
+// has a command, and the stop printed those: the sync after them took
+// upstream's rule for the task, the occurrence kept the one it was minted
+// with, and one series went out with two open carriers and exit 0 (lint's
+// repeat-fork; t-rxzd). The steps are the ones that take the occurrence away.
+func TestSyncTakesTheOccurrenceAwayWhereUpstreamSetTheRuleSinceTheFork(t *testing.T) {
+	c := newCloseBoards(t)
+	c.on(c.a)
+	id := addTask(t, "water the plants")
+	c.level()
+	mustRun(t, "set", id, "--due", "2027-01-07", "--repeat", "weekly")
+	mustRun(t, "sync")
+	c.on(c.b)
+	mustRun(t, "set", id, "--due", "2027-01-05", "--repeat", "daily")
+	mine := mintedBy(t, "done", id)[0]
+
+	fe := c.conflict(id)
+	wantIn(t, fe.Msg, "redo the work on "+id+", the open task that carries "+id+"'s series upstream")
+	c.follow(fe.Msg, c.checkout(id), "furrow rm "+mine+" --yes", "furrow sync")
+	c.wantSettled([]string{id}, mine)
+}
+
+// A rule the two sides shared is another matter: the close cleared it here and
+// upstream did not write it, so the merge keeps it cleared. The commands
+// settle that stop, and the occurrence is the one carrier of the series.
+func TestSyncKeepsTheOccurrenceWhereUpstreamLeftTheRuleAsItWas(t *testing.T) {
+	c := newCloseBoards(t)
+	id := c.seed("weekly")
+	c.on(c.a)
+	mustRun(t, "set", id, "--value", "3")
+	mustRun(t, "sync")
+	c.on(c.b)
+	mine := mintedBy(t, "done", id)[0]
+
+	fe := c.conflict(id)
+	c.follow(fe.Msg, c.show(closedShard(id)), "furrow set "+id+" --lane inbox", "furrow sync")
+	c.wantSettled([]string{mine})
+}
+
 // The steps end in the sync that stopped: `furrow sync` would commit and
 // publish what --pull-only had left alone.
 func TestSyncPullOnlyEndsItsStepsInAPullOnlySync(t *testing.T) {

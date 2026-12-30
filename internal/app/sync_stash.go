@@ -241,12 +241,12 @@ func (s *syncRun) clearDeadRebase(before gitrepo.RebaseLeftover) error {
 		return nil
 	}
 	if r.IndexLocked(ctx) {
-		return leftoverBusy(r.Toplevel(), "its .git/index.lock says that a git is still at work there",
+		return leftoverBusy(r.Toplevel(), s.again(), "its .git/index.lock says that a git is still at work there",
 			"remove that lock and re-run: sync then clears the rebase itself")
 	}
 	for _, hook := range rebaseStartHooks {
 		if !left.WroteState && r.HasHook(ctx, hook) {
-			return leftoverBusy(r.Toplevel(), fmt.Sprintf("the repository has a %s hook, which may still be running", hook),
+			return leftoverBusy(r.Toplevel(), s.again(), fmt.Sprintf("the repository has a %s hook, which may still be running", hook),
 				fmt.Sprintf("clear it with `git -C %s rebase --quit`, which keeps what the rebase stashed in `git stash list`, then re-run", core.ShellQuote(r.Toplevel())))
 		}
 	}
@@ -263,14 +263,15 @@ func (s *syncRun) clearDeadRebase(before gitrepo.RebaseLeftover) error {
 }
 
 // leftoverBusy is rebaseBusy for a rebase that looks dead and may not be: why
-// is what speaks for a running one, and remedy the way out if none is.
-func leftoverBusy(top, why, remedy string) *core.Error {
+// is what speaks for a running one, and remedy the way out if none is. again
+// is syncRun.again.
+func leftoverBusy(top, again, why, remedy string) *core.Error {
 	return &core.Error{
 		Code:      core.CodeInternal,
 		Kind:      core.KindSyncBusy,
 		Retryable: true,
 		Msg: fmt.Sprintf("a git rebase in %s got no further than its first steps, and sync left it "+
-			"untouched because %s. If so, re-run 'furrow sync' once it is done. If no git is running there, %s",
-			top, why, remedy),
+			"untouched because %s. If so, re-run %s once it is done. If no git is running there, %s",
+			top, why, again, remedy),
 	}
 }

@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -42,19 +44,25 @@ func TestMergedFilesListsWhatNoSideHolds(t *testing.T) {
 		t.Helper()
 		return strings.TrimSpace(gittest.RunGit(t, git, dir, "rev-parse", name))
 	}
-	write(map[string]string{"b/both.md": "base\n", "b/alike.md": "base\n", "b/ours.md": "base\n", "b/theirs.md": "base\n",
+	// A name git quotes in a line of its listing, as the board's directory may
+	// have (t-rxzd). Windows has no file of these characters.
+	quoted := "b/ lead.md"
+	if runtime.GOOS != "windows" {
+		quoted = "b/we\"ird\\\t.md"
+	}
+	write(map[string]string{quoted: "base\n", "b/both.md": "base\n", "b/alike.md": "base\n", "b/ours.md": "base\n", "b/theirs.md": "base\n",
 		"b/moved.md": "base\n", "b/back.md": "base\n", "other/both.md": "base\n", "b/a name.md": "base\n"})
 	fork := rev("HEAD")
 	gittest.RunGit(t, git, dir, "branch", "theirs")
-	write(map[string]string{"b/both.md": "ours\n", "b/alike.md": "same\n", "b/ours.md": "ours\n", "b/moved.md": "",
+	write(map[string]string{quoted: "ours\n", "b/both.md": "ours\n", "b/alike.md": "same\n", "b/ours.md": "ours\n", "b/moved.md": "",
 		"b/added.md": "ours\n", "b/back.md": "ours\n", "other/both.md": "ours\n", "b/a name.md": "ours\n"})
 	gittest.RunGit(t, git, dir, "checkout", "-q", "theirs")
-	write(map[string]string{"b/both.md": "theirs\n", "b/alike.md": "same\n", "b/theirs.md": "theirs\n", "b/moved.md": "",
+	write(map[string]string{quoted: "theirs\n", "b/both.md": "theirs\n", "b/alike.md": "same\n", "b/theirs.md": "theirs\n", "b/moved.md": "",
 		"b/added.md": "theirs\n", "other/both.md": "theirs\n", "b/a name.md": "theirs\n"})
 	// The commit a rebase of theirs onto ours could end with: each file as one
 	// side has it, or as a merge of the two that neither has.
 	gittest.RunGit(t, git, dir, "checkout", "-q", "-b", "now", "main")
-	write(map[string]string{"b/both.md": "ours\ntheirs\n", "b/theirs.md": "theirs\n", "b/added.md": "ours\ntheirs\n",
+	write(map[string]string{quoted: "ours\ntheirs\n", "b/both.md": "ours\ntheirs\n", "b/theirs.md": "theirs\n", "b/added.md": "ours\ntheirs\n",
 		"b/back.md": "ours\nleft on the way\n", "other/both.md": "ours\ntheirs\n", "b/a name.md": "ours\ntheirs\n"})
 
 	r, err := Open(context.Background(), dir)
@@ -70,7 +78,8 @@ func TestMergedFilesListsWhatNoSideHolds(t *testing.T) {
 	}
 	added := MergedFile{Path: "b/added.md", Now: rev("now:b/added.md"), Ours: rev("main:b/added.md"), Theirs: rev("theirs:b/added.md")}
 	// back.md: theirs holds it as fork does, and the file is still no side's.
-	want := []MergedFile{file("b/a name.md"), added, file("b/back.md"), file("b/both.md")}
+	want := []MergedFile{file("b/a name.md"), added, file("b/back.md"), file("b/both.md"), file(quoted)}
+	slices.SortFunc(want, func(x, y MergedFile) int { return strings.Compare(x.Path, y.Path) })
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("MergedFiles = %+v\nwant %+v", got, want)
 	}

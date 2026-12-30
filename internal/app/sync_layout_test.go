@@ -82,7 +82,7 @@ func TestSyncStopsAtAnUpstreamOnANewerLayout(t *testing.T) {
 			if fe == nil || fe.Kind != core.KindSchemaTooNew || fe.Code != core.CodeInternal || fe.Retryable {
 				t.Fatalf("sync = %v (progress %+v), want schema-too-new at exit 3", err, p)
 			}
-			for _, want := range []string{DirName + "/" + tc.rel + " is ahead of this furrow (board is schema v15;", "nothing was pushed", "Update furrow, then re-run `furrow sync`"} {
+			for _, want := range []string{DirName + "/" + tc.rel + " is ahead of this furrow (board is schema v15;", "nothing was pushed", "Update furrow, then re-run " + syncAgain(tc.pullOnly) + ", which "} {
 				if !strings.Contains(fe.Msg, strings.Replace(want, "v15", fmt.Sprintf("v%d", core.SchemaVersion+1), 1)) {
 					t.Errorf("the message must say %q: %s", want, fe.Msg)
 				}

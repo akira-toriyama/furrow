@@ -368,7 +368,7 @@ func TestNoLineMergeRefusesWhereAnotherRuleOutranksIt(t *testing.T) {
 		for _, want := range []string{
 			"`merge` is `" + said + "` for board/tasks/*.json in " + main + ", the commit this sync rebases onto",
 			"A rule in a .gitattributes of that commit, or in " + filepath.Join(r.Toplevel(), ".git", "info", "attributes") + ", outranks",
-			"commit its removal and push that with git itself. Then re-run furrow sync",
+			"commit its removal and push that with git itself. Then re-run `furrow sync`",
 		} {
 			if !strings.Contains(fe.Msg, want) {
 				t.Errorf("the message must carry %q: %s", want, fe.Msg)
@@ -490,7 +490,7 @@ func TestNoLineMergeLeavesNoFileBehind(t *testing.T) {
 		rule.Close()
 		t.Fatalf("NoLineMerge with no temporary directory = %v, %v; want it refused", rule, err)
 	} else if fe := core.AsError(err); fe == nil || fe.Kind != core.KindGitFailed ||
-		!strings.Contains(fe.Msg, "Make "+missing+" writable for this user, then re-run furrow sync") {
+		!strings.Contains(fe.Msg, "Make "+missing+" writable for this user, then re-run `furrow sync`") {
 		t.Errorf("NoLineMerge with no temporary directory = %+v; want git-failed that names the directory and the way on", err)
 	}
 	t.Setenv("TMPDIR", tmp)

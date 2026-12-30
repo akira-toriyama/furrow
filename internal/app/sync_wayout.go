@@ -231,9 +231,11 @@ func (s *syncRun) wayOut(cs []shardConflict) string {
 			"with `git -C %s checkout @{u} -- %s`.", strings.Join(attached, ", "), itIsOrTheyAre(len(attached)), top, shellWords(attached)))
 	}
 	if len(steps) > 0 {
-		again := "Then re-run furrow sync."
+		// The sync that stopped (again): after a --pull-only one, "re-run furrow
+		// sync" read as the plain one, which publishes what that flag kept back.
+		again := "Then re-run " + s.again() + "."
 		if len(archive)+len(unarchive)+len(restore)+len(attached) > 0 {
-			again = "Then re-run furrow sync: it goes on from where upstream is, and what this checkout meant to do can be done again after it."
+			again = "Then re-run " + s.again() + ": it goes on from where upstream is, and what this checkout meant to do can be done again after it."
 		}
 		steps = append(steps, again)
 	}
@@ -243,8 +245,8 @@ func (s *syncRun) wayOut(cs []shardConflict) string {
 		// setting a key to upstream's value leaves the file unlike upstream's,
 		// and the next sync stops on it again (t-jqty).
 		steps = append(steps, fmt.Sprintf("Both sides changed the same lines of %s: `git -C %s diff HEAD @{u} -- %s` prints what differs. "+
-			"Take upstream's file with `git -C %s checkout @{u} -- %s`, re-run furrow sync, then set yours again with furrow config set.",
-			config, top, shellWords([]string{config}), top, shellWords([]string{config})))
+			"Take upstream's file with `git -C %s checkout @{u} -- %s`, re-run %s, then set yours again with furrow config set.",
+			config, top, shellWords([]string{config}), top, shellWords([]string{config}), s.again()))
 	}
 	if len(other) > 0 {
 		// git begins no rebase over an uncommitted change, and a sync leaves some

@@ -223,22 +223,26 @@ func (s *syncRun) endPull(start *gitrepo.PullStart, err error) error {
 	ctx := context.WithoutCancel(s.ctx)
 	put, over, rerr := undoPull(ctx, s.r, *start, gitrepo.UntrackedInTheWay(err)...)
 	if rerr != nil {
-		return pullNotUndone(err, rerr, *start)
+		return pullNotUndone(err, rerr, *start, s.again())
 	}
 	if !over {
 		return err
 	}
 	// In a note, since the error may be one a retry leaves behind: no entry goes
-	// untold.
-	if dropped := s.dropHeld(*start); len(dropped) > 0 {
-		s.a.note("this sync's pull stopped, and what this checkout held uncommitted is in the working tree as it was: %s", droppedClause(dropped))
+	// untold. An entry the stop has named by its number stays: that drop failed
+	// a moment ago, and where this one went through, the command the reader was
+	// given took the entry that had moved to the number, or found none (t-rxzd).
+	if !s.copyNamed {
+		if dropped := s.dropHeld(*start); len(dropped) > 0 {
+			s.a.note("this sync's pull stopped, and what this checkout held uncommitted is in the working tree as it was: %s", droppedClause(dropped))
+		}
 	}
 	s.forgetPull()
 	if len(put.Restored)+len(put.Kept) == 0 {
 		// git's own words say what stopped it and nothing of this checkout. An
 		// error that names its way on needs no second one.
-		if fe := core.AsError(err); fe != nil && fe.Kind == core.KindGitFailed && !strings.Contains(fe.Msg, "re-run furrow sync") {
-			return withSuffix(err, ". That pull brought nothing in, and changed no file here. Put right what stopped git, then re-run furrow sync")
+		if fe := core.AsError(err); fe != nil && fe.Kind == core.KindGitFailed && !strings.Contains(fe.Msg, "re-run `furrow sync") {
+			return withSuffix(err, ". That pull brought nothing in, and changed no file here. Put right what stopped git, then re-run "+s.again())
 		}
 		return err
 	}
@@ -247,7 +251,7 @@ func (s *syncRun) endPull(start *gitrepo.PullStart, err error) error {
 	if len(put.Kept) == 0 {
 		msg += ", and nothing this checkout wrote is changed"
 	}
-	return withSuffix(err, msg+". Put right what stopped git, then re-run furrow sync")
+	return withSuffix(err, msg+". Put right what stopped git, then re-run "+s.again())
 }
 
 // keepUncommitted makes sure, after a pull that went through, that what this
@@ -278,9 +282,9 @@ func (s *syncRun) keepUncommitted(start gitrepo.PullStart, before map[string]boo
 		return &core.Error{Code: core.CodeInternal, Kind: core.KindGitFailed,
 			Msg: fmt.Sprintf("the pull rebased cleanly, but git could neither put this checkout's uncommitted changes back into "+
 				"the working tree nor keep them in the stash (%s). They are in commit %s, which no ref names: once git can write "+
-				"here again, `git -C %s stash apply %s` puts them back (resolve any conflict it reports), then re-run furrow sync. "+
+				"here again, `git -C %s stash apply %s` puts them back (resolve any conflict it reports), then re-run %s. "+
 				"The board's own commit is safe; nothing was pushed",
-				why, start.Snapshot, core.ShellQuote(r.Toplevel()), start.Snapshot)}
+				why, start.Snapshot, core.ShellQuote(r.Toplevel()), start.Snapshot, s.again())}
 	}
 	s.p.PendingStash, s.stranded = strandedStash(ctx, r, before)
 	return nil
@@ -565,17 +569,17 @@ func snapshotClause(start gitrepo.PullStart) string {
 
 // pullNotUndone is the answer of a sync whose rebase failed (stop) and left
 // files that could not be put back (undo). The record stays, and every later
-// write meets it (settlePull).
-func pullNotUndone(stop, undo error, start gitrepo.PullStart) error {
+// write meets it (settlePull). again is syncRun.again.
+func pullNotUndone(stop, undo error, start gitrepo.PullStart, again string) error {
 	why := undo.Error()
 	if fe := core.AsError(undo); fe != nil {
 		why = fe.Msg
 	}
 	return withSuffix(stop, fmt.Sprintf(". git had begun to write upstream's files into the working tree when it stopped, and they "+
 		"could not be put back (%s): the board in this checkout is part upstream's until they are. Nothing is lost: this checkout's "+
-		"commits are intact%s. Put right what stopped git (a full disk, a directory that cannot be written), then re-run furrow sync, "+
+		"commits are intact%s. Put right what stopped git (a full disk, a directory that cannot be written), then re-run %s, "+
 		"which puts the files back before anything else; until then every furrow write to this board does the same, or refuses",
-		why, snapshotClause(start)))
+		why, snapshotClause(start), again))
 }
 
 // withSuffix returns err with more to say, keeping what a furrow error

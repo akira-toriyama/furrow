@@ -107,7 +107,7 @@ func TestSyncPutsBackWhatItsRebaseLeftHalfWritten(t *testing.T) {
 	if fe == nil || fe.Kind != core.KindGitFailed || !p.Committed || p.Pulled || p.Pushed {
 		t.Fatalf("Sync = %+v, %v; want git-failed after the commit", p, err)
 	}
-	for _, want := range []string{"Permission denied", "back as this checkout had", DirName + "/tasks/" + noted + ".json", "re-run furrow sync"} {
+	for _, want := range []string{"Permission denied", "back as this checkout had", DirName + "/tasks/" + noted + ".json", "re-run `furrow sync`"} {
 		if !strings.Contains(fe.Msg, want) {
 			t.Errorf("the message must carry %q: %s", want, fe.Msg)
 		}
@@ -1227,9 +1227,66 @@ func TestSyncPutsBackABodyCommittedWithCRLFInACloneThatConvertsLineEnds(t *testi
 	}
 }
 
-// The same where upstream adds the body: no index entry says that its CRLF is
-// left alone, so the file was nobody's, and stayed. The next plain sync then
-// committed upstream's body as a new one of this checkout's own.
+// This checkout has rewritten a CRLF body with LF, in a clone that converts line
+// ends as it commits, and upstream has the same text with CRLF. Converted,
+// upstream's file is what this checkout held, and only the index says that git
+// does not convert it. Under core.autocrlf=input the body stayed as the pull had
+// written it, and the message said that nothing here was changed. Under
+// core.autocrlf=true git writes the body back with CRLF, the index's answer
+// called it not back, and every command that writes stopped after it (t-rxzd).
+func TestSyncPutsBackABodyRewrittenWithLFThatUpstreamHasWithCRLF(t *testing.T) {
+	t.Parallel()
+	const held = "# one\n\nnew text\n"
+	for _, c := range []struct{ autocrlf, back string }{
+		{"input", held},
+		{"true", strings.ReplaceAll(held, "\n", "\r\n")},
+	} {
+		t.Run(c.autocrlf, func(t *testing.T) {
+			t.Parallel()
+			git, cloneA, cloneB := setupClones(t)
+			gittest.RunGit(t, git, cloneA, "config", "core.autocrlf", "false")
+			gittest.RunGit(t, git, cloneB, "config", "core.autocrlf", c.autocrlf)
+			id := mustAdd(t, openBoard(t, cloneA), "one", AddOpts{}).ID
+			other := mustAdd(t, openBoard(t, cloneA), "two", AddOpts{}).ID
+			path := DirName + "/bodies/" + id + ".md"
+			writeFiles(t, cloneA, map[string]string{path: "# one\r\n\r\nold text\r\n"})
+			syncBodies(t, cloneA, id)
+			syncBodies(t, cloneB)
+
+			// The shard of the other task is what git cannot write after the body.
+			two := 2
+			if _, err := edit(openBoard(t, cloneA), other, SetOpts{Value: &two}); err != nil {
+				t.Fatal(err)
+			}
+			writeFiles(t, cloneA, map[string]string{path: "# one\r\n\r\nnew text\r\n"})
+			syncBodies(t, cloneA, id)
+			writeFiles(t, cloneB, map[string]string{path: held})
+
+			restore := unwritable(t, filepath.Join(cloneB, DirName, "tasks"))
+			p, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{PullOnly: true})
+			restore()
+			fe := core.AsError(err)
+			if fe == nil || fe.Kind != core.KindGitFailed || p.Pulled {
+				t.Fatalf("Sync --pull-only = %+v, %v; want git-failed", p, err)
+			}
+			if !strings.Contains(fe.Msg, "back as this checkout had it ("+path+")") {
+				t.Errorf("the message must name the body as put back: %s", fe.Msg)
+			}
+			if got := bodyOf(t, cloneB, id); got != c.back {
+				t.Errorf("body after the pull that stopped = %q; want %q", got, c.back)
+			}
+			assertNoPullRecord(t, cloneB)
+			if p, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{PullOnly: true}); err != nil || !p.Pulled {
+				t.Errorf("the next sync = %+v, %v; want it to pull", p, err)
+			}
+		})
+	}
+}
+
+// Upstream adds a body with CRLF line ends, and git ends the pull half-way in a
+// clone under core.autocrlf: no index entry says that its CRLF is left alone,
+// so the file was nobody's, and stayed. The next plain sync then committed
+// upstream's body as a new one of this checkout's own.
 func TestSyncTakesAwayABodyWithCRLFUpstreamAddedInACloneThatConvertsLineEnds(t *testing.T) {
 	t.Parallel()
 	git, cloneA, _ := setupClones(t)

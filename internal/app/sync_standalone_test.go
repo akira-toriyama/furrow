@@ -197,7 +197,7 @@ func TestSyncNoUpstreamNamesTheStandaloneMode(t *testing.T) {
 	if fe == nil || fe.Kind != core.KindSyncNoUpstream || fe.Code != core.CodeValidation || p.Committed || p.LocalOnly {
 		t.Fatalf("a shared board with no upstream: want sync-no-upstream with nothing committed, got %v (progress %+v)", err, p)
 	}
-	if !strings.HasSuffix(fe.Msg, "then re-run furrow sync. "+keepStandalone) {
+	if !strings.HasSuffix(fe.Msg, "then re-run `furrow sync`. "+keepStandalone) {
 		t.Errorf("the message does not end on the standalone mode:\n%s", fe.Msg)
 	}
 

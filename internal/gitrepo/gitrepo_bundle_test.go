@@ -56,6 +56,43 @@ func TestGitEnvDropsTheHooksRepositoryVariables(t *testing.T) {
 	}
 }
 
+// A git that is run with --literal-pathspecs hands GIT_LITERAL_PATHSPECS=1 to
+// its hooks, and a furrow started by one had the ":(literal)" of Commit's
+// paths read as part of a file's name: the commit matched no file. Under the
+// glob or the icase setting git refuses --literal-pathspecs itself, which the
+// status of every sync carries. The adapter says how each path is read and
+// must not let the environment say otherwise.
+//
+// bite-exempt: it pins what the base already did in these two calls, where a
+// status had no --literal-pathspecs and a commit no ":(literal)", so that
+// t-rxzd's repair of them keeps doing it.
+func TestGitEnvDropsThePathspecSettings(t *testing.T) {
+	git := gittest.GitOrSkip(t)
+	// Spelled out, so that this file builds against the source before the repair.
+	for _, name := range []string{"GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS"} {
+		t.Run(name, func(t *testing.T) {
+			dir := initRepo(t, git)
+			if err := os.WriteFile(filepath.Join(dir, "f [1]"), []byte("x\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv(name, "1")
+			r, err := Open(context.Background(), dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if changes, err := r.DirtyChanges(context.Background(), "."); err != nil || len(changes) != 1 || changes[0].Path != "f [1]" {
+				t.Fatalf("DirtyChanges under %s=1 = %+v, %v; want the one new file", name, changes, err)
+			}
+			if err := r.Commit(context.Background(), "board write", "f [1]"); err != nil {
+				t.Fatalf("Commit under %s=1: %v", name, err)
+			}
+			if got := gittest.RunGit(t, git, dir, "show", "--name-only", "--format=", "-z", "HEAD"); got != "f [1]\x00" {
+				t.Errorf("the commit under %s=1 holds %q; want the one file", name, got)
+			}
+		})
+	}
+}
+
 // gitLocalEnvVars is frozen twice: here, for furrow's own git subprocesses
 // (gitEnv), and as gittest.GitLocalEnvVars, which the test harness strips from
 // the whole test process. The copies must not drift apart.

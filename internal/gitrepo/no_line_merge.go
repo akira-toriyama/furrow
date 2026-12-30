@@ -117,7 +117,7 @@ func (r *Repo) NoLineMerge(ctx context.Context, onto string, globs ...FileGlob) 
 	rule, err := writeRule(text.String())
 	if err != nil {
 		return nil, gitFailed("cannot write the rule that keeps git's rebase from merging line by line the files sync merges itself "+
-			"(%v): sync pulls nothing without it. Make %s writable for this user, then re-run furrow sync", err, os.TempDir())
+			"(%v): sync pulls nothing without it. Make %s writable for this user, then re-run %s", err, os.TempDir(), r.Again)
 	}
 	if err := r.unsetAt(ctx, rule, onto, globs, probes); err != nil {
 		rule.Close()
@@ -198,7 +198,7 @@ func (r *Repo) unsetAt(ctx context.Context, rule *NoLineMerge, rev string, globs
 				"so git would merge those files line by line there, and sync merges them itself. A rule in a .gitattributes of that "+
 				"commit, or in %s, outranks the one sync gives git. Remove that rule, or narrow it to leave those files out. One "+
 				"in a .gitattributes has to be gone upstream: commit its removal and push that with git itself. Then re-run "+
-				"furrow sync", said, g.Dir, g.Name, abbreviated(rev), info)
+				"%s", said, g.Dir, g.Name, abbreviated(rev), info, r.Again)
 		}
 	}
 	return nil

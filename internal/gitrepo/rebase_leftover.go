@@ -122,7 +122,7 @@ func (r *Repo) ClearRebaseLeftover(ctx context.Context, left RebaseLeftover) (st
 			if strings.Contains(stderr, "is not a stash-like commit") {
 				return false, gitFailed("its autostash names %s, which is no stash, so git cannot keep it as one and sync left "+
 					"everything as it is. `git -C %s rebase --quit` removes what the rebase left (git says there that it cannot "+
-					"store that commit, and stores nothing); then re-run furrow sync", left.Autostash, core.ShellQuote(r.top))
+					"store that commit, and stores nothing); then re-run %s", left.Autostash, core.ShellQuote(r.top), r.Again)
 			}
 			return false, gitFailed("git stash store: %s", whyFailed(stderr, err))
 		}
@@ -196,7 +196,7 @@ func (r *Repo) holdsStash(ctx context.Context, stash string) bool {
 	// `git diff` and not `diff-files`: read-tree leaves no stat data, and only
 	// the former then reads the files.
 	_, _, err = runGitEnv(ctx, r.git, r.top, index,
-		append([]string{"--literal-pathspecs", "diff", "--quiet", "--no-ext-diff", "--"}, there...)...)
+		append([]string{literalPathspecs, "diff", "--quiet", "--no-ext-diff", "--"}, there...)...)
 	return err == nil
 }
 

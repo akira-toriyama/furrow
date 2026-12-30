@@ -632,9 +632,9 @@ func TestSyncPullOnlySaysWhichUntrackedFileToMove(t *testing.T) {
 			if fe == nil || fe.Kind != core.KindGitFailed {
 				t.Fatalf("Sync --pull-only = %v; want git-failed", err)
 			}
-			want := "Move it out of the working tree (or delete it), then re-run furrow sync"
+			want := "Move it out of the working tree (or delete it), then re-run `furrow sync --pull-only`"
 			if attached {
-				want = "Move notes.md out of the working tree (or delete it), then re-run furrow sync without --pull-only: that commits " + asset + " before the pull"
+				want = "Move notes.md out of the working tree (or delete it), then re-run `furrow sync` without --pull-only: that commits " + asset + " before the pull"
 			}
 			if !strings.Contains(fe.Msg, want) {
 				t.Errorf("message = %s\nwant it to say %q", fe.Msg, want)

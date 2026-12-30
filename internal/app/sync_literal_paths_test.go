@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -55,8 +56,12 @@ func TestSyncStepWritesOverTheFileItNamesAlone(t *testing.T) {
 				fe := syncStopsAs(t, git, cloneB, mode == "--pull-only")
 				steps := printedSteps(fe.Msg)
 				want := "git -C " + toplevel(t, cloneB) + " checkout @{u} -- ':(literal)" + named + "'"
-				if len(steps) != 1 || steps[0] != want {
-					t.Fatalf("the message prints the commands %q; want %q alone:\n%s", steps, want, fe.Msg)
+				again := "furrow sync"
+				if mode == "--pull-only" {
+					again += " " + mode
+				}
+				if !slices.Equal(steps, []string{want, again}) {
+					t.Fatalf("the message prints the commands %q; want %q, then %q:\n%s", steps, want, again, fe.Msg)
 				}
 				if out, err := typeStep(t, git, cloneB, steps[0]); err != nil {
 					t.Fatalf("%s: %v\n%s", steps[0], err, out)
@@ -221,5 +226,142 @@ func TestCloseRemedyQuotesAShardsPathOnce(t *testing.T) {
 		if want = "`git -C /r checkout @{u} -- " + want + "`"; !strings.Contains(msg, want) {
 			t.Errorf("the remedy lacks %s:\n%s", want, msg)
 		}
+	}
+}
+
+// Two boards of one repository, `b [1]/.furrow` and `b 1/.furrow`. git reads
+// the path of the first as a pattern, which takes in the second: a sync of the
+// first committed and pushed the config.toml the second had not published,
+// with its own (t-rxzd). A sync commits the files of its own board alone, and
+// leaves the board beside it as it was.
+func TestSyncCommitsItsOwnBoardAloneBesideOneItsPathTakesIn(t *testing.T) {
+	t.Parallel()
+	git := gittest.GitOrSkip(t)
+	origin := t.TempDir()
+	gittest.RunGit(t, git, origin, "init", "-q", "--bare", "-b", "main")
+	clone := filepath.Join(t.TempDir(), "c")
+	gittest.RunGit(t, git, filepath.Dir(clone), "clone", "-q", origin, clone)
+	for _, kv := range [][2]string{{"user.name", "t"}, {"user.email", "t@e"}} {
+		gittest.RunGit(t, git, clone, "config", kv[0], kv[1])
+	}
+	named, beside := filepath.Join(clone, "b [1]"), filepath.Join(clone, "b 1")
+	for _, dir := range []string{named, beside} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Init(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gittest.RunGit(t, git, clone, "add", "-A")
+	gittest.RunGit(t, git, clone, "commit", "-qm", "boards")
+	gittest.RunGit(t, git, clone, "push", "-q", "-u", "origin", "main")
+
+	for dir, repo := range map[string]string{named: "o/one", beside: "o/two"} {
+		if _, err := openBoard(t, dir).ConfigSetBoard("default_repo", repo); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id := mustAdd(t, openBoard(t, beside), "a task of the board beside", AddOpts{}).ID
+	status := func() []string {
+		// -z: the line format quotes a path that holds a space.
+		out := gittest.RunGit(t, git, clone, "status", "--porcelain", "-z", "-uall")
+		return slices.Sorted(strings.SplitSeq(strings.TrimSuffix(out, "\x00"), "\x00"))
+	}
+	left := []string{" M b 1/.furrow/config.toml", "?? b 1/.furrow/bodies/" + id + ".md", "?? b 1/.furrow/tasks/" + id + ".json"}
+	if got, want := status(), slices.Insert(slices.Clone(left), 1, " M b [1]/.furrow/config.toml"); !slices.Equal(got, want) {
+		t.Fatalf("status before the sync = %q; want %q", got, want)
+	}
+
+	p, err := openBoard(t, named).Sync(context.Background(), SyncOpts{})
+	if err != nil || !p.Committed || !p.Pushed {
+		t.Fatalf("Sync of %s = %+v, %v; want it committed and pushed", named, p, err)
+	}
+	committed := strings.Split(strings.TrimSuffix(gittest.RunGit(t, git, clone, "show", "--name-only", "--format=", "-z", "HEAD"), "\x00"), "\x00")
+	if want := []string{"b [1]/.furrow/config.toml"}; !slices.Equal(committed, want) {
+		t.Errorf("the sync committed %q; want its own board's file alone, %q", committed, want)
+	}
+	if got := status(); !slices.Equal(got, left) {
+		t.Errorf("status after the sync = %q; want the board beside it as it was, %q", got, left)
+	}
+}
+
+// A board in a directory whose name git quotes in a listing (a quote, a
+// backslash, a tab), or which begins with a space. The paths in conflict were
+// read from the plain listing, quoted and trimmed, so none was a shard of the
+// board: two clones that wrote two fields of one task stopped as a
+// sync-conflict, where the merge by field takes both. The listings of what a
+// side changed were read the same way, so nothing of a pull was reported, and a
+// fork of a series was published with exit 0 (t-rxzd).
+func TestSyncMergesByFieldUnderADirectoryNameGitQuotes(t *testing.T) {
+	names := []string{" lead"}
+	if runtime.GOOS != "windows" { // no file of these names there
+		names = append(names, `we"ird`, `back\slash`, "ta\tb")
+	}
+	for _, name := range names {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			git := gittest.GitOrSkip(t)
+			origin := t.TempDir()
+			gittest.RunGit(t, git, origin, "init", "-q", "--bare", "-b", "main")
+			clone := func(as string) (top, board string) {
+				top = filepath.Join(t.TempDir(), as)
+				gittest.RunGit(t, git, filepath.Dir(top), "clone", "-q", origin, top)
+				for _, kv := range [][2]string{{"user.name", "t"}, {"user.email", "t@e"}} {
+					gittest.RunGit(t, git, top, "config", kv[0], kv[1])
+				}
+				return top, filepath.Join(top, name)
+			}
+			topA, boardA := clone("a")
+			if err := os.MkdirAll(boardA, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Init(boardA); err != nil {
+				t.Fatal(err)
+			}
+			gittest.RunGit(t, git, topA, "add", "-A")
+			gittest.RunGit(t, git, topA, "commit", "-qm", "board")
+			gittest.RunGit(t, git, topA, "push", "-q", "-u", "origin", "main")
+			id := mustAdd(t, openBoard(t, boardA), "one", AddOpts{}).ID
+			syncGoesOn(t, git, boardA)
+			_, boardB := clone("b")
+
+			two, three := 2, 3
+			if _, _, _, err := openBoard(t, boardA).Set(id, SetOpts{Value: &two}); err != nil {
+				t.Fatal(err)
+			}
+			syncGoesOn(t, git, boardA)
+			if _, _, _, err := openBoard(t, boardB).Set(id, SetOpts{Effort: &three}); err != nil {
+				t.Fatal(err)
+			}
+			b := openBoard(t, boardB)
+			p, err := b.Sync(context.Background(), SyncOpts{})
+			if err != nil || !p.Pushed || p.Conflict {
+				t.Fatalf("Sync = %+v, %v; want it to go through", p, err)
+			}
+			if len(p.Incoming) != 1 || p.Incoming[0].ID != id {
+				t.Errorf("incoming = %+v; want the task upstream wrote", p.Incoming)
+			}
+			if got := stored(t, b, id); got.Value == nil || *got.Value != 2 || got.Effort == nil || *got.Effort != 3 {
+				t.Errorf("the task after the sync = value %v, effort %v; want upstream's 2 and this checkout's 3", got.Value, got.Effort)
+			}
+
+			// Each clone closes one repeating task, and each close mints an
+			// occurrence of its own. Neither was seen in the listing of what a
+			// side had added, and both went out as open carriers of the series.
+			rep := mustAddRepeating(t, openBoard(t, boardA), "water", "2027-01-04", "daily", AddOpts{}).ID
+			syncGoesOn(t, git, boardA)
+			syncGoesOn(t, git, boardB)
+			for _, dir := range []string{boardA, boardB} {
+				if _, err := openBoard(t, dir).Done(rep); err != nil {
+					t.Fatal(err)
+				}
+			}
+			syncGoesOn(t, git, boardA)
+			p, err = openBoard(t, boardB).Sync(context.Background(), SyncOpts{})
+			if fe := core.AsError(err); fe == nil || fe.Kind != core.KindSyncConflict || !p.Conflict || !strings.Contains(fe.Msg, "each minted an occurrence from the same task ("+rep) {
+				t.Errorf("Sync after both clones closed %s = %+v, %v; want the stop over the fork of its series", rep, p, err)
+			}
+		})
 	}
 }

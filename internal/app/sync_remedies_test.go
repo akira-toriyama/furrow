@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -191,6 +192,62 @@ func TestSyncSaysOneThingOfAStashItBroughtBackAfterAnAbort(t *testing.T) {
 		}
 	}
 	assertNoPullRecord(t, cloneB)
+}
+
+// The same stop, where git refuses the drop of the entry it left. The message
+// names the entry for the reader to drop, and the sync leaves it there: it
+// tried the drop once more as it ended, and where that one went through, the
+// command in the message took whichever entry had moved to the number, here
+// what an operator had stashed (t-rxzd).
+func TestSyncLeavesTheStashEntryItNamedForTheReaderToDrop(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the git that refuses is a shell script")
+	}
+	git, cloneA, cloneB := setupClones(t)
+	id := sharedTask(t, git, cloneA, cloneB, false)
+	for i, clone := range []string{cloneA, cloneB} {
+		effort := i + 1
+		if _, err := edit(openBoard(t, clone), id, SetOpts{Effort: &effort}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	syncGoesOn(t, git, cloneA)
+	// What an operator stashed, below the entry git is about to leave.
+	writeFiles(t, cloneB, map[string]string{"notes.txt": "an operator's\n"})
+	gittest.RunGit(t, git, cloneB, "stash", "push", "-q", "-u", "-m", "an operator's", "--", "notes.txt")
+	body := filepath.Join(cloneB, DirName, "bodies", id+".md")
+	if err := os.WriteFile(body, []byte("# one\n\nedited by hand\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	failOnce(t, git, cloneB)
+
+	// A git that refuses the first `stash drop` it is asked for.
+	bin, refused := t.TempDir(), filepath.Join(t.TempDir(), "refused")
+	script := "#!/bin/sh\ncase \" $* \" in *' stash drop '*) [ -f '" + refused + "' ] || { : > '" + refused + "'; exit 1; };; esac\nexec '" + git + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil { //nolint:gosec // it has to run
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	_, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{})
+	fe := core.AsError(err)
+	if fe == nil || fe.Kind != core.KindSyncConflict {
+		t.Fatalf("Sync = %v; want it stopped on the effort both sides set", err)
+	}
+	if _, serr := os.Stat(refused); serr != nil {
+		t.Fatalf("no drop was refused, so this test tested nothing: %v", serr)
+	}
+	drop := "`git -C " + core.ShellQuote(toplevel(t, cloneB)) + " stash drop 'stash@{0}'` removes that entry"
+	if !strings.Contains(fe.Msg, "git's own copy is still in the stash (stash@{0}) — "+drop) {
+		t.Fatalf("the message must name the entry and %s:\n%s", drop, fe.Msg)
+	}
+	if got := readFile(t, cloneB, DirName+"/bodies/"+id+".md"); !strings.Contains(got, "edited by hand") {
+		t.Fatalf("the body = %q; want the edit back in the working tree", got)
+	}
+	gittest.RunGit(t, git, cloneB, "stash", "drop", "stash@{0}")
+	if out := strings.TrimSpace(gittest.RunGit(t, git, cloneB, "stash", "list", "--format=%gs")); out != "On main: an operator's" {
+		t.Errorf("git stash list after the command the message names = %q; want what the operator stashed, alone", out)
+	}
 }
 
 // failOnce has git's first write of a *.md file fail, once the rebase in

@@ -16,6 +16,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"os"
 	"os/exec"
 	"path"
@@ -94,6 +95,11 @@ type Repo struct {
 	git  string // resolved git binary
 	top  string // absolute path of the work-tree toplevel
 	spec string // the directory Open was given, relative to top (DirSpec)
+
+	// Again is the sync that a message with a way on names as the command to run
+	// again, in backticks: the plain one, unless the sync that opened this Repo
+	// is another (app's syncRun.again).
+	Again string
 }
 
 // Open locates the git repository enclosing dir (typically the .furrow
@@ -123,7 +129,7 @@ func Open(ctx context.Context, dir string) (*Repo, error) {
 	if spec == "" {
 		spec = "."
 	}
-	return &Repo{git: git, top: strings.TrimSpace(top), spec: spec}, nil
+	return &Repo{git: git, top: strings.TrimSpace(top), spec: spec, Again: "`furrow sync`"}, nil
 }
 
 // Toplevel returns the work-tree root the repo was resolved to.
@@ -227,7 +233,7 @@ func (r *Repo) DirtyChanges(ctx context.Context, pathspec string) ([]Change, err
 	// "new\0orig" pair under -z would otherwise read as a stray second entry —
 	// and the callers want exactly that: a moved body is a deletion to publish
 	// and an addition to classify.
-	out, stderr, err := runGit(ctx, r.git, r.top, "status", "--porcelain", "-z", "--no-renames", "-uall", "--", pathspec)
+	out, stderr, err := runGit(ctx, r.git, r.top, literalPathspecs, "status", "--porcelain", "-z", "--no-renames", "-uall", "--", pathspec)
 	if err != nil {
 		return nil, gitFailed("git status: %s", whyFailed(stderr, err))
 	}
@@ -247,7 +253,7 @@ func (r *Repo) DirtyChanges(ctx context.Context, pathspec string) ([]Change, err
 // git, which DirtyChanges leaves out: nothing commits them, and git status does
 // not say so. A file git tracks is not among them, whatever the rules say.
 func (r *Repo) Ignored(ctx context.Context, pathspec string) ([]Change, error) {
-	out, stderr, err := runGit(ctx, r.git, r.top, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", pathspec)
+	out, stderr, err := runGit(ctx, r.git, r.top, literalPathspecs, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", pathspec)
 	if err != nil {
 		return nil, gitFailed("git ls-files: %s", whyFailed(stderr, err))
 	}
@@ -288,19 +294,34 @@ type FileChange struct {
 // heuristic pairing two unrelated shards. Best-effort display read: any
 // failure returns nil.
 func (r *Repo) ChangedFiles(ctx context.Context, from, to, pathspec string) []FileChange {
-	out, _, err := runGit(ctx, r.git, r.top, "diff", "--name-status", "--no-renames", from+".."+to, "--", pathspec)
+	out, _, err := runGit(ctx, r.git, r.top, literalPathspecs, "diff", "--name-status", "-z", "--no-renames", from+".."+to, "--", pathspec)
 	if err != nil {
 		return nil
 	}
 	var changes []FileChange
-	for _, l := range strings.Split(out, "\n") {
-		status, path, found := strings.Cut(l, "\t")
-		if !found || status == "" {
-			continue
+	for status, path := range diffEntries(out) {
+		if status != "" {
+			changes = append(changes, FileChange{Status: status[0], Path: path})
 		}
-		changes = append(changes, FileChange{Status: status[0], Path: filepath.ToSlash(path)})
 	}
 	return changes
+}
+
+// diffEntries reads a `git diff -z` listing that says something of each path
+// (--name-status, --raw): what it says, NUL, the slash-form path, NUL. In the
+// line format git quotes a path that holds a quote, a backslash or a control
+// character, and under a board directory of such a name no path read from it
+// was one of the board: what a pull brought in went unsaid, and so did the
+// occurrence a close had minted (t-rxzd).
+func diffEntries(out string) iter.Seq2[string, string] {
+	return func(yield func(said, path string) bool) {
+		fields := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
+		for i := 0; i+1 < len(fields); i += 2 {
+			if !yield(fields[i], filepath.ToSlash(fields[i+1])) {
+				return
+			}
+		}
+	}
 }
 
 // FileAt returns the file's bytes as of rev (`git show rev:path`; path is
@@ -330,20 +351,19 @@ type BlobChange struct {
 // tasks still cost. Same tree-diff semantics, --no-renames and best-effort
 // contract as ChangedFiles.
 func (r *Repo) ChangedBlobs(ctx context.Context, from, to string, pathspecs ...string) []BlobChange {
-	args := append([]string{"diff", "--raw", "--no-abbrev", "--no-renames", from + ".." + to, "--"}, pathspecs...)
+	args := append([]string{literalPathspecs, "diff", "--raw", "-z", "--no-abbrev", "--no-renames", from + ".." + to, "--"}, pathspecs...)
 	out, _, err := runGit(ctx, r.git, r.top, args...)
 	if err != nil {
 		return nil
 	}
 	var changes []BlobChange
-	for _, l := range strings.Split(out, "\n") {
-		// ":<mode> <mode> <oid> <oid> <status>", a tab, the path.
-		meta, path, found := strings.Cut(l, "\t")
+	for meta, path := range diffEntries(out) {
+		// ":<mode> <mode> <oid> <oid> <status>"
 		fields := strings.Fields(meta)
-		if !found || len(fields) != 5 || fields[4] == "" {
+		if len(fields) != 5 {
 			continue
 		}
-		c := BlobChange{Status: fields[4][0], Path: filepath.ToSlash(path)}
+		c := BlobChange{Status: fields[4][0], Path: path}
 		if c.Status != 'D' {
 			c.Blob = fields[3]
 		}
@@ -498,7 +518,7 @@ func (r *Repo) indexedBlobs(ctx context.Context, paths []string, store bool) (id
 	if _, _, err := runGitWith(ctx, r.git, r.top, env, nulList(paths)+"\x00", append(args, "-z", "--stdin")...); err != nil {
 		return nil, nil
 	}
-	out, _, err := runGitEnv(ctx, r.git, r.top, env, append([]string{"--literal-pathspecs", "ls-files", "-s", "-z", "--"}, paths...)...)
+	out, _, err := runGitEnv(ctx, r.git, r.top, env, append([]string{literalPathspecs, "ls-files", "-s", "-z", "--"}, paths...)...)
 	if err != nil {
 		return nil, nil
 	}
@@ -561,7 +581,7 @@ func (r *Repo) TreeBlobs(ctx context.Context, rev string, paths ...string) map[s
 	if len(paths) == 0 {
 		return nil
 	}
-	out, _, err := runGit(ctx, r.git, r.top, append([]string{"--literal-pathspecs", "ls-tree", "-z", rev, "--"}, paths...)...)
+	out, _, err := runGit(ctx, r.git, r.top, append([]string{literalPathspecs, "ls-tree", "-z", rev, "--"}, paths...)...)
 	if err != nil {
 		return nil
 	}
@@ -579,7 +599,7 @@ func (r *Repo) TreeBlobs(ctx context.Context, rev string, paths ...string) map[s
 // HadBlob reports whether a commit HEAD reaches put blob at path (`git log
 // --find-object`). A failure to tell is a no.
 func (r *Repo) HadBlob(ctx context.Context, path, blob string) bool {
-	out, _, err := runGit(ctx, r.git, r.top, "--literal-pathspecs", "log", "-1", "--format=%H", "--find-object="+blob, "HEAD", "--", path)
+	out, _, err := runGit(ctx, r.git, r.top, literalPathspecs, "log", "-1", "--format=%H", "--find-object="+blob, "HEAD", "--", path)
 	return err == nil && strings.TrimSpace(out) != ""
 }
 
@@ -600,7 +620,7 @@ func (r *Repo) WorktreeTree(ctx context.Context, pathspec string) string {
 		return ""
 	}
 	defer done()
-	if _, _, err := runGitEnv(ctx, r.git, r.top, env, "add", "-A", "--", pathspec); err != nil {
+	if _, _, err := runGitEnv(ctx, r.git, r.top, env, literalPathspecs, "add", "-A", "--", pathspec); err != nil {
 		return ""
 	}
 	tree, _, err := runGitEnv(ctx, r.git, r.top, env, "write-tree")
@@ -629,7 +649,8 @@ func (r *Repo) MergeBase(ctx context.Context, a, b string) string {
 // into a sync commit. app.Sync passes an explicit, class-filtered path set
 // (machine-written shards always; hand-edited bodies only when new or opted in).
 // An empty pathspec set is a no-op (no empty commit). Both read the paths on
-// stdin (pathspecStdin). A step git or a hook refused carries all that was
+// stdin (pathspecStdin), and both read each as the path itself
+// (literalPathspecs). A step git or a hook refused carries all that was
 // printed in its details (said).
 func (r *Repo) Commit(ctx context.Context, message string, pathspecs ...string) error {
 	if len(pathspecs) == 0 {
@@ -650,14 +671,14 @@ func (r *Repo) Commit(ctx context.Context, message string, pathspecs ...string) 
 	// shared checkout — classified exactly as the pull's fetch is, so the
 	// caller retries instead of surfacing a terminal git-failed.
 	if len(present) > 0 {
-		if _, stderr, err := runGitStdin(ctx, r.git, r.top, nulList(present), append([]string{"add"}, pathspecStdin...)...); err != nil {
+		if _, stderr, err := runGitStdin(ctx, r.git, r.top, nulList(present), append([]string{literalPathspecs, "add"}, pathspecStdin...)...); err != nil {
 			if isTransientRace(stderr) {
 				return fmt.Errorf("%w: git add: %s", ErrTransientRace, whyFailed(stderr, err))
 			}
 			return said(CommandAdd, stderr, gitFailed("git add: %s", whyFailed(stderr, err)))
 		}
 	}
-	if _, stderr, err := runGitStdin(ctx, r.git, r.top, nulList(pathspecs), append([]string{"commit", "-q", "-m", message}, pathspecStdin...)...); err != nil {
+	if _, stderr, err := runGitStdin(ctx, r.git, r.top, nulList(literalEach(pathspecs)), append([]string{"commit", "-q", "-m", message}, pathspecStdin...)...); err != nil {
 		if isTransientRace(stderr) {
 			return fmt.Errorf("%w: git commit: %s", ErrTransientRace, whyFailed(stderr, err))
 		}
@@ -703,6 +724,27 @@ func said(command, output string, e *core.Error) *core.Error {
 // board's first sync of 50,000 files: the system starts no program with more
 // than about 1 MB of arguments on macOS, and 2 MB on Linux (t-pfkj).
 var pathspecStdin = []string{"--pathspec-from-file=-", "--pathspec-file-nul"}
+
+// literalPathspecs, before git's subcommand, makes git read every path it is
+// given as that path and nothing else. git reads a path as a pattern: the board
+// `b [1]/.furrow` takes in a board `b 1/.furrow` beside it, and a sync of the
+// first committed and pushed what the second had not published (t-rxzd). It is
+// given to every command that takes a path of the board, but for `git commit`:
+// git passes the option on to the hooks it runs, as GIT_LITERAL_PATHSPECS=1,
+// where a hook's own `git diff --cached -- '*.go'` then matches no file and
+// passes what it was to judge (measured on git 2.56.1, 2026-12-30). The commit
+// marks each path instead (literalEach), which no hook inherits.
+const literalPathspecs = "--literal-pathspecs"
+
+// literalEach is paths, each marked to be read as the path itself: what
+// literalPathspecs does for a whole command, said path by path.
+func literalEach(paths []string) []string {
+	marked := make([]string, len(paths))
+	for i, p := range paths {
+		marked[i] = ":(literal)" + p
+	}
+	return marked
+}
 
 func nulList(paths []string) string { return strings.Join(paths, "\x00") }
 
@@ -968,19 +1010,19 @@ func (r *Repo) RebaseUpstream(ctx context.Context, upstream string, rule *NoLine
 			return gitFailed("git rebase: the index has no %s, and the working tree does (`git rm --cached` leaves that): "+
 				"the rebase sets this checkout's uncommitted files aside first, and git refuses to reset over a file it "+
 				"does not track. Track again what was removed with `git -C %s add -- %s`, or move it out of the working "+
-				"tree, then re-run furrow sync", strings.Join(files, ", "), core.ShellQuote(r.top), shellWords(files))
+				"tree, then re-run %s", strings.Join(files, ", "), core.ShellQuote(r.top), shellWords(files), r.Again)
 		}
 		files := slices.Concat(untrackedUnder(stderr, "checkout"), untrackedUnder(stderr, "merge"), untrackedDirs(stderr))
 		if len(files) > 0 && !unbegun && r.RebaseInProgress(ctx) {
 			// Past the checkout of upstream's tip: what git could not write is
 			// a commit of this checkout's, and one after it removes the file.
-			return stoppedOver(files, fmt.Sprintf("git rebase: a commit of this checkout that upstream lacks added %s, and "+
+			return r.stoppedOver(files, fmt.Sprintf("git rebase: a commit of this checkout that upstream lacks added %s, and "+
 				"there is an untracked file there now, which git refuses to overwrite as it replays that commit",
 				strings.Join(files, ", ")))
 		}
 		if len(files) > 0 {
 			// git's first line ends at the colon, and the names are on the next.
-			return stoppedOver(files, fmt.Sprintf("git rebase: upstream added %s, and this checkout has an untracked file "+
+			return r.stoppedOver(files, fmt.Sprintf("git rebase: upstream added %s, and this checkout has an untracked file "+
 				"there, which git refuses to overwrite: nothing was rebased", strings.Join(files, ", ")))
 		}
 		if words, _, refused := strings.Cut(stderr, hookRefusedRebase); refused {
@@ -1011,10 +1053,10 @@ type untrackedStop struct {
 func (e *untrackedStop) Error() string { return e.failure.Msg }
 func (e *untrackedStop) Unwrap() error { return e.failure }
 
-func stoppedOver(files []string, found string) *untrackedStop {
+func (r *Repo) stoppedOver(files []string, found string) *untrackedStop {
 	it := itOrThem(len(files))
 	return &untrackedStop{files: files, found: found, failure: gitFailed("%s. Move %s out of the working tree (or delete %s), "+
-		"then re-run furrow sync", found, it, it)}
+		"then re-run %s", found, it, it, r.Again)}
 }
 
 // UntrackedWayOn is err with wayOn, a sentence without its full stop, in place
@@ -1178,15 +1220,21 @@ func isRebaseRefusedToStart(exit int, stderr string) bool {
 
 // ConflictedPaths lists the paths currently in conflict (diff filter U),
 // sorted — the machine-actionable payload of a sync-conflict error.
+//
+// -z: a line of the plain listing is the path as C quotes it where it holds a
+// quote, a backslash or a control character, and a path that begins or ends
+// in a space lost it to the trimming of the line. Under a board directory of
+// such a name no path was a shard of the board any more, so two clones that
+// wrote two fields of one task stopped as a sync-conflict (t-rxzd).
 func (r *Repo) ConflictedPaths(ctx context.Context) []string {
-	out, _, err := runGit(ctx, r.git, r.top, "diff", "--name-only", "--diff-filter=U")
+	out, _, err := runGit(ctx, r.git, r.top, "diff", "--name-only", "-z", "--diff-filter=U")
 	if err != nil {
 		return nil
 	}
 	paths := []string{} // [] not null in the envelope, matching the store's slice style
-	for _, l := range strings.Split(out, "\n") {
-		if l = strings.TrimSpace(l); l != "" {
-			paths = append(paths, l)
+	for p := range strings.SplitSeq(out, "\x00") {
+		if p != "" {
+			paths = append(paths, p)
 		}
 	}
 	sort.Strings(paths)
@@ -2123,9 +2171,13 @@ func gitConfig() []string {
 // board's toplevel to the hook's repo and Commit wrote the board's shards
 // into the wrong history. furrow always names the directory it means (cmd.Dir
 // is the board's), so git has nothing to learn from these.
+//
+// The settings that change how git reads every pathspec (gitPathspecEnvVars)
+// are stripped for the same reason: furrow says itself how a path is read
+// (literalPathspecs).
 func gitEnv(overrides ...string) []string {
 	drop := map[string]bool{"LC_ALL": true, "LANG": true, "LANGUAGE": true, "LC_MESSAGES": true}
-	for _, k := range gitLocalEnvVars {
+	for _, k := range slices.Concat(gitLocalEnvVars, gitPathspecEnvVars) {
 		drop[k] = true
 	}
 	for _, o := range overrides {
@@ -2155,6 +2207,14 @@ var gitLocalEnvVars = []string{
 	"GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE",
 	"GIT_COMMON_DIR",
 }
+
+// gitPathspecEnvVars are git's settings for how every pathspec is read
+// (git(1)). A git that is run with --literal-pathspecs hands the first to its
+// hooks, set to 1, and a furrow started there had Commit's ":(literal)" read as
+// part of a file's name: the commit matched no file. Under the glob or the
+// icase one git refuses --literal-pathspecs outright, in the `git status` every
+// sync begins with (t-rxzd's review).
+var gitPathspecEnvVars = []string{"GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS"}
 
 // whyFailed is why a git call failed, for an error message: git's own words on
 // stderr, or else err, which is what it said on stdout (saidOnStdout), why it

@@ -55,7 +55,9 @@ func TestSyncRefusesToPublishALostMetaJSON(t *testing.T) {
 			if tree := gittest.RunGit(t, git, origin, "ls-tree", "-r", "--name-only", "main"); !strings.Contains(tree, ".furrow/"+rel) {
 				t.Errorf("origin's main lost %s: %q", rel, tree)
 			}
-			fix := strings.Fields(fe.Msg[strings.Index(fe.Msg, "`git -C ")+1 : strings.LastIndex(fe.Msg, "`")])
+			_, step, _ := strings.Cut(fe.Msg, "(`")
+			step, _, _ = strings.Cut(step, "`)")
+			fix := strings.Fields(step)
 			gittest.RunGit(t, git, clone, fix[3:]...)
 			if _, err := a.Sync(context.Background(), SyncOpts{}); err != nil {
 				t.Fatalf("the sync after the restore the message names: %v", err)

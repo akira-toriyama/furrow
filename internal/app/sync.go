@@ -162,7 +162,10 @@ func opRemedy(op string) string {
 // running classified a failed git — a cancelled rev-parse in Open looks like "not
 // a git repository", a killed fetch like "git fetch: signal: killed". With no
 // cancellation (or no error), err passes through unchanged.
-func interruptError(err error, ctxErr error) error {
+//
+// again is the sync that was interrupted, as the command to type
+// (syncRun.again).
+func interruptError(err, ctxErr error, again string) error {
 	if err == nil || ctxErr == nil {
 		return err
 	}
@@ -181,7 +184,7 @@ func interruptError(err error, ctxErr error) error {
 		Kind:      core.KindSyncInterrupted,
 		Retryable: true,
 		Msg: "furrow sync was interrupted; the board may be left mid-operation " +
-			"(re-run furrow sync — its pre-flight waits out or reports any in-progress rebase)",
+			"(re-run " + again + " — its pre-flight waits out or reports any in-progress rebase)",
 	}
 }
 
@@ -256,7 +259,7 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 	// Collapse a cancellation artifact into one honest "sync-interrupted" (see
 	// interruptError). The progress object is left intact, so it still reports how
 	// far the sync got before the interrupt.
-	defer func() { err = interruptError(err, ctx.Err()) }()
+	defer func() { err = interruptError(err, ctx.Err(), syncAgain(opts.PullOnly)) }()
 
 	// A worktree copy has nothing to sync: the ritual would commit the copy to
 	// the worktree's branch, rebase that branch onto its upstream and push it.
@@ -267,6 +270,7 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 	if err != nil {
 		return p, err // non-git board = validation (exit 2), from the adapter
 	}
+	r.Again = syncAgain(opts.PullOnly)
 	s := &syncRun{a: a, ctx: ctx, r: r, p: p, spec: r.DirSpec(), pullOnly: opts.PullOnly,
 		// sleep is the cancellable backoff the retry loops share: it waits out
 		// a transient concurrent-writer condition but returns early if ctx is
@@ -307,6 +311,7 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 	if err := s.turn(opts, readWroteNothing); err != nil {
 		return p, err
 	}
+	s.noteIgnoredBoard()
 	if s.local {
 		// The commit was the whole sync. A pull-only one made none, and counts
 		// what a plain sync would commit, as it counts what one would publish.
@@ -375,6 +380,9 @@ type syncRun struct {
 	// ends share, "" when upstream has nothing new.
 	start *gitrepo.PullStart
 	fork  string
+	// copyNamed says that the stop of this pull named a stash entry for the
+	// reader to drop (resolveRebaseStop): endPull then leaves the stash alone.
+	copyNamed bool
 	// shardRule is the rule the pull's rebase runs under (keepGitOffShards),
 	// nil outside pullOnce.
 	shardRule *gitrepo.NoLineMerge
@@ -675,7 +683,7 @@ func (s *syncRun) fetch(busy func() string) error {
 	waited()
 	if errors.Is(s.fetchErr, gitrepo.ErrStopped) {
 		// A slow fetch starts over on each re-run and is stopped again.
-		s.fetchErr = afterStop(s.fetchErr, "Nothing is lost: re-run 'furrow sync'. A fetch that is only slow is stopped "+
+		s.fetchErr = afterStop(s.fetchErr, "Nothing is lost: re-run "+s.again()+". A fetch that is only slow is stopped "+
 			"again: run `"+strings.TrimSpace("git -C "+core.ShellQuote(s.r.Toplevel())+" fetch "+remote)+"`, with no limit, first")
 	}
 	if s.fetchErr == nil {
@@ -826,16 +834,16 @@ func branchChanged(top, fetched, now, outcome string) *core.Error {
 // pre-flight (its probe before RebaseUpstream, git refusing to start, or one
 // midway afterwards that is not this sync's). One
 // constructor, so the two cannot drift; the wording must stay true at both —
-// neither has touched it.
-func rebaseBusy(top string) *core.Error {
+// neither has touched it. again is syncRun.again.
+func rebaseBusy(top, again string) *core.Error {
 	return &core.Error{
 		Code:      core.CodeInternal,
 		Kind:      core.KindSyncBusy,
 		Retryable: true,
 		Msg: fmt.Sprintf("a git rebase or git am that this sync did not start is in progress in %s, and sync left "+
 			"it untouched — this is usually a concurrent writer that clears within a second, so re-running "+
-			"'furrow sync' typically succeeds. If it persists it may be stuck: check "+
-			"`git -C %s status` and finish or abort it, then re-run", top, core.ShellQuote(top)),
+			"%s typically succeeds. If it persists it may be stuck: check "+
+			"`git -C %s status` and finish or abort it, then re-run", top, again, core.ShellQuote(top)),
 	}
 }
 
@@ -867,12 +875,12 @@ func (s *syncRun) preflight(beforeFetch bool) error {
 				if s.turned {
 					outcome = "this sync stopped before its push, and what it committed is intact in this checkout"
 				}
-				return leftRebasing(r.Toplevel(), "an earlier furrow sync", outcome+" — re-run furrow sync")
+				return leftRebasing(r.Toplevel(), "an earlier furrow sync", outcome+" — re-run "+s.again())
 			}
 			// Still rebasing after the budget: transient in the common case, so
 			// classify as retryable (exit 3, not the do-not-retry exit 2) and say
 			// how to recover if it's actually a stuck rebase.
-			return rebaseBusy(r.Toplevel())
+			return rebaseBusy(r.Toplevel(), s.again())
 		}
 		// Any other in-progress op (a merge/cherry-pick/revert/bisect the
 		// operator started) is theirs to resolve — name the exact way out, so
@@ -880,13 +888,13 @@ func (s *syncRun) preflight(beforeFetch bool) error {
 		return &core.Error{
 			Code: core.CodeValidation,
 			Kind: core.KindSyncOpInProgress,
-			Msg:  fmt.Sprintf("a git %s is in progress in %s — %s, then re-run furrow sync", op, r.Toplevel(), opRemedy(op)),
+			Msg:  fmt.Sprintf("a git %s is in progress in %s — %s, then re-run %s", op, r.Toplevel(), opRemedy(op), s.again()),
 		}
 	}
 	// A pull this checkout began and git ended half-way is undone before the
 	// commit: Sync's lock did it already unless a rebase was still there, which
 	// the wait above has seen end or has cleared.
-	if err := s.a.settlePull(ctx, func() string { return "nothing was committed, pulled or pushed — re-run furrow sync" }); err != nil {
+	if err := s.a.settlePull(ctx, func() string { return "nothing was committed, pulled or pushed — re-run " + s.again() }); err != nil {
 		return err
 	}
 	s.stashAgain()
@@ -909,7 +917,7 @@ func (s *syncRun) preflight(beforeFetch bool) error {
 				"other entry is.", stashSummary(s.p.PendingStash), core.ShellQuote(r.Toplevel()))
 		}
 		msg := fmt.Sprintf("the working tree has unmerged paths (%s) — git will not rebase over them, so sync cannot run. "+
-			"%s%s Then re-run furrow sync", strings.Join(unmerged, ", "), unmergedSteps(ctx, r, unmerged, entry), copied)
+			"%s%s Then re-run %s", strings.Join(unmerged, ", "), unmergedSteps(ctx, r, unmerged, entry), copied, s.again())
 		return &core.Error{
 			Code:    core.CodeValidation,
 			Kind:    core.KindSyncUnmerged,
@@ -939,7 +947,7 @@ func (s *syncRun) preflight(beforeFetch bool) error {
 			Code: core.CodeValidation,
 			Kind: core.KindSyncDetachedHead,
 			Msg: fmt.Sprintf("HEAD is detached in %s — a sync commit made here would be left behind the moment a branch "+
-				"is checked out. Check out the board's branch (`git -C %s switch <branch>`), then re-run furrow sync", r.Toplevel(), core.ShellQuote(r.Toplevel())),
+				"is checked out. Check out the board's branch (`git -C %s switch <branch>`), then re-run %s", r.Toplevel(), core.ShellQuote(r.Toplevel()), s.again()),
 		}
 	}
 	s.branch = branch
@@ -987,16 +995,16 @@ func (s *syncRun) preflight(beforeFetch bool) error {
 				Kind: core.KindSyncNoUpstream,
 				Msg: fmt.Sprintf("branch %s in %s has no commits yet — nothing to pull from or push to, so nothing was committed. "+
 					"To share this board, %smake the first commit and track a remote branch (`git -C %s commit --allow-empty -m 'first commit'`, "+
-					"then `git -C %s push -u %s %s`), then re-run furrow sync. %s", branch, r.Toplevel(), addRemote, core.ShellQuote(r.Toplevel()),
-					core.ShellQuote(r.Toplevel()), core.ShellQuote(remote), core.ShellQuote(branch), keepStandalone),
+					"then `git -C %s push -u %s %s`), then re-run %s. %s", branch, r.Toplevel(), addRemote, core.ShellQuote(r.Toplevel()),
+					core.ShellQuote(r.Toplevel()), core.ShellQuote(remote), core.ShellQuote(branch), s.again(), keepStandalone),
 			}
 		}
 		return &core.Error{
 			Code: core.CodeValidation,
 			Kind: core.KindSyncNoUpstream,
 			Msg: fmt.Sprintf("branch %s in %s tracks no upstream — nothing to pull from or push to, so nothing was committed. "+
-				"To share this board, %strack a remote branch (`git -C %s push -u %s %s`), then re-run furrow sync. %s", branch,
-				r.Toplevel(), addRemote, core.ShellQuote(r.Toplevel()), core.ShellQuote(remote), core.ShellQuote(branch), keepStandalone),
+				"To share this board, %strack a remote branch (`git -C %s push -u %s %s`), then re-run %s. %s", branch,
+				r.Toplevel(), addRemote, core.ShellQuote(r.Toplevel()), core.ShellQuote(remote), core.ShellQuote(branch), s.again(), keepStandalone),
 		}
 	}
 	return nil
@@ -1027,8 +1035,8 @@ func (s *syncRun) refuseLostMeta() error {
 		return &core.Error{Code: core.CodeValidation, Kind: core.KindMetaMissing, Subject: "meta",
 			Msg: fmt.Sprintf("%s is missing in %s, and a sync would publish its removal, after which no clone "+
 				"could read the board, so nothing was committed, pulled or pushed — restore it from git (`git -C %s restore "+
-				"--source=HEAD --staged --worktree -- %s`), then re-run furrow sync",
-				path, top, core.ShellQuote(top), shellWords([]string{path}))}
+				"--source=HEAD --staged --worktree -- %s`), then re-run %s",
+				path, top, core.ShellQuote(top), shellWords([]string{path}), s.again())}
 	}
 	return nil
 }
@@ -1162,7 +1170,7 @@ func (s *syncRun) autocommit(opts SyncOpts) error {
 	// body they meant stayed pending). The candidates are the modified bodies,
 	// the ones the operator could have meant.
 	if len(opts.Bodies) > 0 {
-		if err := a.guardBodyIDs(s.spec, changes, opts.Bodies); err != nil {
+		if opts.Bodies, err = a.guardBodyIDs(s.spec, changes, opts.Bodies); err != nil {
 			return err
 		}
 	}
@@ -1229,6 +1237,32 @@ func (s *syncRun) autocommit(opts SyncOpts) error {
 	return nil
 }
 
+// noteIgnoredBoard says that the sync committed nothing because git ignores
+// the board, on any board in such a place and in either mode. The README's
+// standalone recipe without its `git init` is the usual one: the board is in a
+// directory that the code repository around it ignores, so git status names no
+// file of it, and the sync read as one that had nothing to commit, on the board
+// whose commits are its only backup (t-rxzd). The result stays what it was,
+// `complete` true and exit 0: it says that this sync left nothing behind, and
+// there was nothing it could have taken.
+//
+// meta.json answers for the board: every board has one, and while git ignores
+// it no commit holds a board that a furrow could open. A file or two that a
+// rule names (a user's own excludes) are not told of here. A failure to tell
+// says nothing.
+func (s *syncRun) noteIgnoredBoard() {
+	if s.p.Committed {
+		return
+	}
+	ignored, err := s.r.Ignored(s.ctx, specJoin(s.spec, "meta.json"))
+	if err != nil || len(ignored) == 0 {
+		return
+	}
+	s.a.note("nothing of this board was committed: the git repository around it, %s, ignores it, so no commit backs it up. Run `git init` "+
+		"in the board's own directory (`git -C %s init`), or take the board out of the rules that ignore it, then re-run %s",
+		s.r.Toplevel(), core.ShellQuote(s.a.Dir), s.again())
+}
+
 // unpublished counts what a pull-only sync leaves in this checkout that a
 // plain sync would publish (see Unpublished), nil when there is nothing. The
 // files are split as the auto-commit splits them, by partitionSync with the
@@ -1264,7 +1298,7 @@ func (s *syncRun) unpublished() (*Unpublished, error) {
 // about, and the working tree may hold the failed apply's conflict markers —
 // running more git in it is how the markers get committed.
 func (s *syncRun) pull() error {
-	s.stranded, s.snapshot, s.rebased = false, "", false
+	s.stranded, s.snapshot, s.rebased, s.copyNamed = false, "", false, false
 	// Once for the turn, tries included: see the field.
 	upstream, err := s.r.UpstreamTip(s.ctx, s.branch)
 	if err != nil {
@@ -1287,10 +1321,10 @@ func (s *syncRun) pull() error {
 	if s.stranded {
 		msg := fmt.Sprintf("the pull rebased cleanly, but git could NOT put your stashed working-tree "+
 			"changes back — they are in the stash, NOT in your working tree: %s. Recover them with "+
-			"`git -C %s stash pop %s` (resolve any conflict it reports, then re-run furrow sync)",
-			stashSummary(s.p.PendingStash), core.ShellQuote(s.r.Toplevel()), s.strandedRef())
+			"`git -C %s stash pop %s` (resolve any conflict it reports, then re-run %s)",
+			stashSummary(s.p.PendingStash), core.ShellQuote(s.r.Toplevel()), s.strandedRef(), s.again())
 		if inTree := s.strandedInTree(); inTree != "" {
-			msg = "the pull rebased cleanly, but " + inTree + ", then re-run furrow sync"
+			msg = "the pull rebased cleanly, but " + inTree + ", then re-run " + s.again()
 		}
 		return &core.Error{
 			Code:    core.CodeInternal,
@@ -1324,10 +1358,15 @@ func (s *syncRun) refuseNewerUpstream() error {
 		}
 		c := *ce
 		what, _, _ := strings.Cut(ce.Msg, " — ")
+		// A pull-only sync sends nothing, so neither of its steps may say it does.
+		then, convert := "sends what is here", "`furrow upgrade --yes` and one more `furrow sync` convert it"
+		if s.pullOnly {
+			then, convert = "brings upstream's board in", "`furrow upgrade --yes` converts it"
+		}
 		c.Msg = fmt.Sprintf("upstream's %s is ahead of this furrow (%s), so sync stopped before its rebase: nothing was pushed, "+
-			"%s, and the board here still reads as it did. Update furrow, then re-run `furrow sync`, which sends what is here. "+
-			"If `furrow lint` then calls a shard shard-outdated, `furrow upgrade --yes` and one more `furrow sync` convert it",
-			path, what, s.intactBeforeRebase())
+			"%s, and the board here still reads as it did. Update furrow, then re-run %s, which %s. "+
+			"If `furrow lint` then calls a shard shard-outdated, %s",
+			path, what, s.intactBeforeRebase(), s.again(), then, convert)
 		return &c
 	}
 	return nil
@@ -1447,7 +1486,7 @@ func (s *syncRun) pullOnce() error {
 		return ferr
 	}
 	if r.RebaseInProgress(ctx) {
-		return rebaseBusy(r.Toplevel())
+		return rebaseBusy(r.Toplevel(), s.again())
 	}
 	rule, err := s.keepGitOffShards()
 	if err != nil {
@@ -1535,7 +1574,7 @@ func (s *syncRun) rebaseFrom(before map[string]bool, mine gitrepo.RebaseEnds) er
 	ctx, r := s.ctx, s.r
 	if err := s.plainSyncFirst(r.RebaseUpstream(ctx, s.upstream, s.shardRule)); err != nil {
 		if errors.Is(err, gitrepo.ErrRebaseAlreadyInProgress) {
-			return rebaseBusy(r.Toplevel())
+			return rebaseBusy(r.Toplevel(), s.again())
 		}
 		if _, unbegun := r.RebaseLeftover(ctx); unbegun {
 			// Sync's own rebase, dead before it began, or another git's that is
@@ -1544,13 +1583,13 @@ func (s *syncRun) rebaseFrom(before map[string]bool, mine gitrepo.RebaseEnds) er
 			if _, cleared, werr := s.waitOutRebase(); werr != nil {
 				return werr
 			} else if !cleared {
-				return rebaseBusy(r.Toplevel())
+				return rebaseBusy(r.Toplevel(), s.again())
 			}
 			return err
 		}
 		if r.RebaseInProgress(ctx) {
 			if midway, ok := r.MidwayRebaseEnds(ctx); !ok || midway != mine {
-				return rebaseBusy(r.Toplevel())
+				return rebaseBusy(r.Toplevel(), s.again())
 			}
 			return s.resolveRebaseStop(before, err)
 		}
@@ -1582,14 +1621,14 @@ func (s *syncRun) plainSyncFirst(err error) error {
 	others := slices.DeleteFunc(slices.Clone(files), func(f string) bool { return slices.Contains(own, f) })
 	if len(others) > 0 {
 		it := itOrThem(len(others))
-		return gitrepo.UntrackedWayOn(err, fmt.Sprintf("Move %s out of the working tree (or delete %s), then re-run furrow sync "+
+		return gitrepo.UntrackedWayOn(err, fmt.Sprintf("Move %s out of the working tree (or delete %s), then re-run `furrow sync` "+
 			"without --pull-only: that commits %s before the pull, which then loses neither side's",
 			strings.Join(others, ", "), it, strings.Join(own, ", ")))
 	}
 	it := itOrThem(len(own))
 	return gitrepo.UntrackedWayOn(err, fmt.Sprintf("Run `furrow sync` without --pull-only: that commits %s before the pull, which "+
 		"then loses neither side's. To publish nothing yet, move %s out of the working tree and keep %s, then re-run "+
-		"furrow sync --pull-only", it, it, it))
+		"%s", it, it, it, s.again()))
 }
 
 // refuseSeriesFork stops the pull between its fetch and its rebase when this
@@ -1718,7 +1757,7 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 		// stays false and the kind is git's own failure.
 		paths := r.ConflictedPaths(ctx)
 		if aerr := r.AbortRebase(ctx); aerr != nil {
-			return gitAbortFailed(merr, aerr, paths, r.Toplevel())
+			return gitAbortFailed(merr, aerr, paths, r.Toplevel(), s.again())
 		}
 		p.PendingStash, s.stranded = strandedStash(ctx, r, before)
 		return merr
@@ -1745,7 +1784,7 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 			Code: core.CodeInternal,
 			Kind: core.KindSyncConflict,
 			Msg: fmt.Sprintf("pull --rebase hit conflicts AND the automatic abort failed (%v) — "+
-				"run `git -C %s rebase --abort`, then re-run furrow sync", aerr, core.ShellQuote(r.Toplevel())),
+				"run `git -C %s rebase --abort`, then re-run %s", aerr, core.ShellQuote(r.Toplevel()), s.again()),
 			Details: details,
 		}
 	}
@@ -1766,7 +1805,7 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 	for _, d := range disputes {
 		delete(settable, d.Path)
 	}
-	outdated, arrived := outdatedRemedy(r.Toplevel(), unresolved), s.upgradeArrived()
+	outdated, arrived := outdatedRemedy(r.Toplevel(), unresolved, s.again()), s.upgradeArrived()
 	var take taking
 	if len(settable) > 0 && outdated == "" && !arrived {
 		take = s.takeUpstream(settable)
@@ -1842,7 +1881,7 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 		if inTree := s.strandedInTree(); inTree != "" {
 			msg = fmt.Sprintf("pull --rebase hit conflicts; the rebase was aborted (%s), but %s", s.intact(), inTree)
 		}
-		msg += ", then re-run furrow sync: it stops on the conflicts again and names the steps for them"
+		msg += ", then re-run " + s.again() + ": it stops on the conflicts again and names the steps for them"
 	}
 	const broughtBack = ". git could not put this checkout's uncommitted changes back after the abort, so sync did, from " +
 		"the copy it took before the pull: they are in the working tree again, and "
@@ -1850,6 +1889,7 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 	case len(dropped) > 0:
 		msg += broughtBack + droppedClause(dropped)
 	case copied != "":
+		s.copyNamed = true
 		msg += broughtBack + fmt.Sprintf("git's own copy is still in the stash (%s) — `git -C %s stash drop %s` removes that entry, "+
 			"which is not one to pop", copied, core.ShellQuote(r.Toplevel()), core.ShellQuote(copied))
 	}
@@ -1881,55 +1921,139 @@ func (s *syncRun) upgradeArrived() bool {
 }
 
 // guardBodyIDs refuses a --include-body id that names neither a task on the hot board nor
-// an epic. Both keep their prose in bodies/<id>.md, and refusing an epic's id
-// left --all-bodies, which sweeps a co-located operator's WIP, as the only way
-// to publish a hand-edited epic body (t-8k4t). An id is matched exactly, never
-// resolved by prefix, title or case: partitionSync matches --include-body against
-// bodies/<id>.md by name, so a resolved ref would commit nothing and leave the
-// meant body pending, the silent ignore this guard exists to stop. A record is
-// accepted whatever its body's git state, so the retry of a sync that
-// committed the body and then lost its push runs with the same --include-body. A body no
-// record owns (lint's orphan-body) is refused even when it is dirty: it is to
-// be filed or removed, not published as it stands. Validation (exit 2): the
-// flag is wrong, not the board. Candidates are the ids whose tracked bodies
+// an epic, and returns the ids as their records spell them. Both keep their
+// prose in bodies/<id>.md, and refusing an epic's id left --all-bodies, which
+// sweeps a co-located operator's WIP, as the only way to publish a hand-edited
+// epic body (t-8k4t). An id is taken in any letter case, as every other command
+// takes one (core.Index.ResolveID), and never by prefix or title. The spelling
+// returned is the record's: partitionSync matches --include-body against
+// bodies/<id>.md by name, so the id as typed in another case committed nothing
+// and left the meant body pending, the silent ignore this guard exists to stop.
+// A record is accepted whatever its body's git state, so the retry of a sync
+// that committed the body and then lost its push runs with the same
+// --include-body.
+//
+// A body no record owns (lint's orphan-body) is refused even when it is dirty:
+// it is to be filed or removed, not published as it stands, and the refusal
+// says so (OrphanBodyWayOn). Validation (exit 2): the flag is wrong, not the
+// board. Candidates are the ids --include-body would take whose tracked bodies
 // are modified, the ones furrow wrote included: the ones the operator could
-// have meant.
-func (a *App) guardBodyIDs(spec string, changes []gitrepo.Change, ids []string) error {
-	if err := requireNonBlank("", "--include-body", ids); err != nil {
-		return err
+// have meant. A modified body with no owner is not among them. It was, and the
+// note of the sync before had named it too (cli's pendingBodiesNotes), so the
+// reader was sent from the note to this refusal and back.
+func (a *App) guardBodyIDs(spec string, changes []gitrepo.Change, refs []string) (ids []string, err error) {
+	if err := requireNonBlank("", "--include-body", refs); err != nil {
+		return nil, err
 	}
 	idx, err := a.load()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	var epics map[string]*core.Epic
+	var epics []core.Epic
+	read := false
 	var unknown []string
-	for _, id := range ids {
-		if _, i := idx.Find(id); i >= 0 {
+	for _, ref := range refs {
+		if id := idx.ResolveID(ref); idx.Has(id) {
+			ids = append(ids, id)
 			continue
 		}
-		if epics == nil { // only an id no task answers pays for the epic read
-			loaded, err := a.Store.LoadEpics()
-			if err != nil {
-				return err
+		if !read { // only an id no task answers pays for the epic read
+			if epics, err = a.Store.LoadEpics(); err != nil {
+				return nil, err
 			}
-			epics = core.EpicsByID(loaded)
+			read = true
 		}
-		if epics[id] == nil {
-			unknown = append(unknown, id)
+		if hits := epicsByWholeID(ref, epics); len(hits) == 1 {
+			ids = append(ids, hits[0])
+			continue
 		}
+		unknown = append(unknown, ref)
 	}
 	if len(unknown) == 0 {
-		return nil
+		return ids, nil
+	}
+	have, err := a.Store.ListBodyIDs()
+	if err != nil {
+		return nil, err
+	}
+	// As written: a ref that names a body file in another letter case names
+	// another file, wherever the disk tells the two apart.
+	orphans := slices.DeleteFunc(slices.Clone(unknown), func(ref string) bool { return !slices.Contains(have, ref) })
+	msg := fmt.Sprintf("--include-body names no task or epic on this board: %s — nothing was committed", strings.Join(unknown, ", "))
+	if len(orphans) > 0 {
+		msg += fmt.Sprintf(". %s: --include-body does not take one. %s", orphanBodiesNamed(a.Dir, orphans), OrphanBodyWayOn)
 	}
 	_, _, pending, _ := partitionSync(spec, changes, SyncOpts{})
-	return &core.Error{
+	return nil, &core.Error{
 		Code:       core.CodeValidation,
 		Kind:       core.KindValidation,
 		Subject:    unknown[0],
-		Msg:        fmt.Sprintf("--include-body names no task or epic on this board: %s — nothing was committed", strings.Join(unknown, ", ")),
-		Candidates: pending,
+		Msg:        msg,
+		Candidates: ownedBodies(idx, epics, pending),
 	}
+}
+
+// OrphanBodyWayOn is the way on from a hand-edited body that no task or epic
+// owns, for the refusal of --include-body and for the note of a sync that left
+// one pending. Sync publishes the removal of any body (partitionSync), so both
+// ends such an edit can come to pass through deleting the file.
+const OrphanBodyWayOn = "Delete the file, after `furrow add \"<title>\" --body-file <path>` has filed its text as a task " +
+	"where that text is still wanted: a plain `furrow sync` then publishes the removal"
+
+// orphanBodiesNamed names the body files of ids for a message, each by a path
+// that a command can be given, as one shell word.
+func orphanBodiesNamed(dir string, ids []string) string {
+	paths := make([]string, len(ids))
+	for i, id := range ids {
+		paths[i] = core.ShellQuote(filepath.Join(dir, filepath.FromSlash(core.BodyPath(id))))
+	}
+	if len(paths) == 1 {
+		return paths[0] + " is a body that no task or epic owns (lint's orphan-body)"
+	}
+	return strings.Join(paths, ", ") + " are bodies that no task or epic owns (lint's orphan-body)"
+}
+
+// ownedBodies returns those of ids that a task of idx or one of epics holds as
+// its id, in their order; nil for none.
+func ownedBodies(idx *core.Index, epics []core.Epic, ids []string) []string {
+	var owned []string
+	byID := core.EpicsByID(epics)
+	for _, id := range ids {
+		if idx.Has(id) || byID[id] != nil {
+			owned = append(owned, id)
+		}
+	}
+	return owned
+}
+
+// OrphanBodies splits ids, the ids of body files a sync left pending, into the
+// ones a task or an epic of the board owns and the ones none does (lint's
+// orphan-body), each in the order given. named is the clause that names the
+// files of the second list, "" when it is empty. A read that fails says that
+// every body has its owner: the caller words a note, and then words the one it
+// has for any pending body.
+func (a *App) OrphanBodies(ids []string) (owned, orphans []string, named string) {
+	if len(ids) == 0 {
+		return nil, nil, ""
+	}
+	idx, err := a.Store.Load()
+	if err != nil {
+		return ids, nil, ""
+	}
+	epics, err := a.Store.LoadEpics()
+	if err != nil {
+		return ids, nil, ""
+	}
+	owned = ownedBodies(idx, epics, ids)
+	for _, id := range ids {
+		if !slices.Contains(owned, id) {
+			orphans = append(orphans, id)
+		}
+	}
+	if len(orphans) == 0 {
+		return ids, nil, ""
+	}
+	return owned, orphans, orphanBodiesNamed(a.Dir, orphans)
 }
 
 // SyncSummary renders the progress as one terse human line (stdout, non-JSON
@@ -1994,8 +2118,8 @@ func showUpstream(top string, fields map[string][]string) string {
 // no command here writes `active`, and an epic moved to upstream's lane still
 // differs from it in that key (t-rbvq) — so the steps take upstream and run
 // the upgrade again on top of it, as the flag day's own way back does. ""
-// when no conflict is such a shard.
-func outdatedRemedy(top string, cs []shardConflict) string {
+// when no conflict is such a shard. again is syncRun.again.
+func outdatedRemedy(top string, cs []shardConflict, again string) string {
 	var shards []string
 	for _, c := range cs {
 		if len(c.Outdated) > 0 {
@@ -2011,8 +2135,8 @@ func outdatedRemedy(top string, cs []shardConflict) string {
 		"this checkout pulled for `furrow upgrade`, and no furrow command here writes those keys. Take upstream and "+
 		"upgrade again: `git -C %s reset --hard @{u}` (it drops every commit of this checkout "+
 		"that upstream lacks, the upgrade's among them — `git -C %s log --oneline @{u}..` lists them — and every "+
-		"uncommitted change), then `furrow upgrade --yes` and `furrow sync`; after that sync, make again any write of "+
-		"yours other than the upgrade — no step redoes it", strings.Join(shards, ", "), q, q)
+		"uncommitted change), then `furrow upgrade --yes` and %s; after that sync, make again any write of "+
+		"yours other than the upgrade — no step redoes it", strings.Join(shards, ", "), q, q, again)
 }
 
 // describeConflictValues is describeConflictFields with the two values beside
@@ -2060,12 +2184,13 @@ func describeConflictFields(fields map[string][]string) string {
 // on with AND the automatic abort of which failed — the one state the contract
 // promises never to leave, so it is named with the way out. git-failed, not
 // sync-conflict: the stop was not a conflict (that branch has its own error).
-func gitAbortFailed(stop, abort error, paths []string, top string) error {
+// again is syncRun.again.
+func gitAbortFailed(stop, abort error, paths []string, top, again string) error {
 	return &core.Error{
 		Code: core.CodeInternal,
 		Kind: core.KindGitFailed,
 		Msg: fmt.Sprintf("pull --rebase stopped (%v) AND the automatic abort failed (%v) — "+
-			"run `git -C %s rebase --abort`, then re-run furrow sync", stop, abort, core.ShellQuote(top)),
+			"run `git -C %s rebase --abort`, then re-run %s", stop, abort, core.ShellQuote(top), again),
 		Details: map[string]any{"paths": paths},
 	}
 }

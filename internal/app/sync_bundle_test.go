@@ -144,7 +144,7 @@ func TestSyncOnARepoWithNoCommitsNamesTheFirstCommit(t *testing.T) {
 		want := "branch main in " + top + " has no commits yet — nothing to pull from or push to, so nothing was committed. " +
 			"To share this board, " +
 			addRemote + "make the first commit and track a remote branch (`git -C " + top + " commit --allow-empty -m 'first commit'`, then `git -C " + top + " push -u origin main`), " +
-			"then re-run furrow sync. " + keepStandalone
+			"then re-run `furrow sync`. " + keepStandalone
 		if fe.Msg != want {
 			t.Errorf("%s: message =\n%s\nwant\n%s", c.name, fe.Msg, want)
 		}
@@ -181,7 +181,7 @@ func TestSyncAfterTheFirstCommitAndPushOfAnEmptyClone(t *testing.T) {
 	_, err := a.Sync(context.Background(), SyncOpts{})
 	fe := core.AsError(err)
 	want := "branch main in " + top + " tracks no upstream — nothing to pull from or push to, so nothing was committed. " +
-		"To share this board, track a remote branch (`git -C " + top + " push -u origin main`), then re-run furrow sync. " + keepStandalone
+		"To share this board, track a remote branch (`git -C " + top + " push -u origin main`), then re-run `furrow sync`. " + keepStandalone
 	if fe == nil || fe.Kind != core.KindSyncNoUpstream || fe.Msg != want {
 		t.Fatalf("a commit that was never pushed: want sync-no-upstream with\n%s\ngot %+v", want, err)
 	}
@@ -358,14 +358,15 @@ func TestSyncBodyNamesAnEpic(t *testing.T) {
 	}
 }
 
-// The guard takes a task or epic id exactly, whatever the state of its body
-// file, missing included. An id it accepts must not end the check before a
-// later typo, and a title, an id prefix or another case is refused:
-// partitionSync matches --include-body against bodies/<id>.md by name, so a resolved ref
+// The guard takes a task or epic id whatever the state of its body file,
+// missing included. An id it accepts must not end the check before a later
+// typo, and a title or an id prefix is refused: partitionSync matches
+// --include-body against bodies/<id>.md by name, so a ref resolved that far
 // would commit nothing and leave the meant body pending, the silent ignore the
 // guard exists to stop. A body no record owns is refused too, new or modified,
-// though a modified one is among the candidates: those are the modified
-// bodies, so a new one is not.
+// and the refusal says what it is and the way on. It is no candidate: the
+// candidates are the modified bodies --include-body takes, and the refusal once
+// offered the very id it had just refused.
 func TestSyncBodyRefusesAnIDThatNamesNoTaskOrEpic(t *testing.T) {
 	t.Parallel()
 	_, cloneA, _ := setupClones(t)
@@ -398,18 +399,76 @@ func TestSyncBodyRefusesAnIDThatNamesNoTaskOrEpic(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	refused := []string{"epic", e.ID[:len(e.ID)-1], strings.ToUpper(e.ID), y.ID[:len(y.ID)-1], strings.ToUpper(y.ID), "notes", "draft"}
+	refused := []string{"epic", e.ID[:len(e.ID)-1], y.ID[:len(y.ID)-1], "notes", "draft"}
 	ids := append([]string{y.ID, e.ID}, refused...)
-	p, err := openBoard(t, cloneA).Sync(context.Background(), SyncOpts{Bodies: ids})
+	b := openBoard(t, cloneA)
+	p, err := b.Sync(context.Background(), SyncOpts{Bodies: ids})
 	fe := core.AsError(err)
 	if fe == nil || fe.Kind != core.KindValidation || fe.Subject != "epic" || !strings.Contains(fe.Msg, strings.Join(refused, ", ")+" — ") {
 		t.Fatalf("--include-body %v = %+v; want a validation refusal naming exactly %v", ids, err, refused)
 	}
-	if !slices.Equal(fe.Candidates, []string{"notes", x.ID}) {
-		t.Errorf("candidates = %v; want the modified bodies, notes and %s", fe.Candidates, x.ID)
+	orphans := core.ShellQuote(filepath.Join(b.Dir, "bodies", "notes.md")) + ", " + core.ShellQuote(filepath.Join(b.Dir, "bodies", "draft.md")) +
+		" are bodies that no task or epic owns (lint's orphan-body): --include-body does not take one. " + OrphanBodyWayOn
+	if !strings.HasSuffix(fe.Msg, orphans) {
+		t.Errorf("the refusal = %q; want it to end by naming the two bodies no record owns, and the way on:\n%s", fe.Msg, orphans)
+	}
+	if !slices.Equal(fe.Candidates, []string{x.ID}) {
+		t.Errorf("candidates = %v; want the one modified body --include-body takes, %s", fe.Candidates, x.ID)
 	}
 	if p.Committed || p.Pushed {
 		t.Errorf("progress = %+v; want nothing committed", p)
+	}
+}
+
+// An id names its task or its epic in any letter case, as it does for every
+// other command. --include-body took it as written alone, and refused T-… with
+// t-… as the candidate. The body is matched by the id as the record spells it.
+func TestSyncBodyTakesAnIDInAnotherLetterCase(t *testing.T) {
+	t.Parallel()
+	_, cloneA, cloneB := setupClones(t)
+	a := openBoard(t, cloneA)
+	e, err := a.EpicAdd("epic", EpicAddOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x, err := a.Add("x", AddOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	y, err := a.Add("y", AddOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Sync(context.Background(), SyncOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	const edited = "# edited by hand\n"
+	for _, id := range []string{e.ID, x.ID, y.ID} {
+		if err := os.WriteFile(filepath.Join(cloneA, DirName, "bodies", id+".md"), []byte(edited), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	upper := []string{strings.ToUpper(e.ID), strings.ToUpper(x.ID)}
+	if upper[0] == e.ID || upper[1] == x.ID {
+		t.Fatalf("ids %s and %s have no letter to raise", e.ID, x.ID)
+	}
+
+	p, err := openBoard(t, cloneA).Sync(context.Background(), SyncOpts{Bodies: upper})
+	if err != nil {
+		t.Fatalf("--include-body %v = %v (progress %+v); want both bodies published", upper, err, p)
+	}
+	want := []string{e.ID, x.ID}
+	slices.Sort(want)
+	if !slices.Equal(p.CommittedBodies, want) || !slices.Equal(p.PendingBodies, []string{y.ID}) || !p.Pushed {
+		t.Errorf("progress = %+v; want %v committed and pushed, %s left pending", p, want, y.ID)
+	}
+	if _, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range want {
+		if got, err := os.ReadFile(filepath.Join(cloneB, DirName, "bodies", id+".md")); err != nil || string(got) != edited {
+			t.Errorf("the other clone reads %q (%v) as the body of %s; want the edited one", got, err, id)
+		}
 	}
 }
 
