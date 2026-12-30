@@ -14,7 +14,7 @@ import (
 
 // The epic entity's app layer: the single mutation funnel for epics, shaped like
 // repo.go. Every edit to an existing epic goes through
-// mutateEpicStamping (via mutateEpic / editEpicProse) so the `updated` stamp
+// mutateEpic (a body's write by way of editProse) so the `updated` stamp
 // and the store call live in one place.
 
 // EpicItem is one `epic ls` row: the epic plus its derived member roll-up.

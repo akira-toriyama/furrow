@@ -456,7 +456,7 @@ func (a *App) RemoveEpic(ref string, o RemoveOpts) (*RemoveEpicReport, error) {
 	return rep, nil
 }
 
-// resolveEpicToRemove is resolveEpicRecord for the removal, which takes a title
+// resolveEpicToRemove is epicRecordIn for the removal, which takes a title
 // only when no other epic's title holds it, open or closed. ResolveEpic goes on to
 // the next epic that fits once the first is gone, so `epic rm inbox --yes` run a
 // second time deleted another epic.

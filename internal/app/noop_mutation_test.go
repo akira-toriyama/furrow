@@ -205,7 +205,7 @@ func TestMoveManyStampsOnlyWhatMoved(t *testing.T) {
 }
 
 // Epics obey the same rule through their own funnel (mutateEpic), with the same
-// prose exception (editEpicProse).
+// prose exception (editProse).
 func TestEpicNoOpLeavesUpdatedAloneButProseStamps(t *testing.T) {
 	a := newApp()
 	goal := "ship it"
