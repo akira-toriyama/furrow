@@ -48,7 +48,7 @@ func pendingBodiesNotes(a *app.App, ids []string) []string {
 	}
 	if len(orphans) > 0 {
 		notes = append(notes, fmt.Sprintf("note: %d body edit(s) left uncommitted that --include-body does not take — %s. %s",
-			len(orphans), named, app.OrphanBodyWayOn))
+			len(orphans), named, app.OrphanBodyWayOn(len(orphans))))
 	}
 	return notes
 }

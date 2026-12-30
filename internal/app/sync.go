@@ -1980,7 +1980,7 @@ func (a *App) guardBodyIDs(spec string, changes []gitrepo.Change, refs []string)
 	orphans := slices.DeleteFunc(slices.Clone(unknown), func(ref string) bool { return !slices.Contains(have, ref) })
 	msg := fmt.Sprintf("--include-body names no task or epic on this board: %s — nothing was committed", strings.Join(unknown, ", "))
 	if len(orphans) > 0 {
-		msg += fmt.Sprintf(". %s: --include-body does not take one. %s", orphanBodiesNamed(a.Dir, orphans), OrphanBodyWayOn)
+		msg += fmt.Sprintf(". %s: --include-body does not take one. %s", orphanBodiesNamed(a.Dir, orphans), OrphanBodyWayOn(len(orphans)))
 	}
 	_, _, pending, _ := partitionSync(spec, changes, SyncOpts{})
 	return nil, &core.Error{
@@ -1992,12 +1992,15 @@ func (a *App) guardBodyIDs(spec string, changes []gitrepo.Change, refs []string)
 	}
 }
 
-// OrphanBodyWayOn is the way on from a hand-edited body that no task or epic
+// OrphanBodyWayOn is the way on from n hand-edited bodies that no task or epic
 // owns, for the refusal of --include-body and for the note of a sync that left
 // them pending. Sync publishes the removal of any body (partitionSync), so both
 // ends such an edit can come to pass through deleting the file.
-const OrphanBodyWayOn = "Delete the file, after `furrow add \"<title>\" --body-file <path>` has filed its text as a task " +
-	"where that text is still wanted: a plain `furrow sync` then publishes the removal"
+func OrphanBodyWayOn(n int) string {
+	return fmt.Sprintf("Delete the %s, after `furrow add \"<title>\" --body-file <path>` has filed %s as a task "+
+		"where that text is still wanted: a plain `furrow sync` then publishes the %s",
+		plural(n, "file", "files"), plural(n, "its text", "the text of each"), plural(n, "removal", "removals"))
+}
 
 // orphanBodiesNamed names the body files of ids for a message, each by a path
 // that a command can be given, as one shell word.
