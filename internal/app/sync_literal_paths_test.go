@@ -290,7 +290,9 @@ func TestSyncCommitsItsOwnBoardAloneBesideOneItsPathTakesIn(t *testing.T) {
 // backslash, a tab), or which begins with a space. The paths in conflict were
 // read from the plain listing, quoted and trimmed, so none was a shard of the
 // board: two clones that wrote two fields of one task stopped as a
-// sync-conflict, where the merge by field takes both (t-rxzd).
+// sync-conflict, where the merge by field takes both. The listings of what a
+// side changed were read the same way, so nothing of a pull was reported, and a
+// fork of a series was published with exit 0 (t-rxzd).
 func TestSyncMergesByFieldUnderADirectoryNameGitQuotes(t *testing.T) {
 	names := []string{" lead"}
 	if runtime.GOOS != "windows" { // no file of these names there
@@ -332,9 +334,33 @@ func TestSyncMergesByFieldUnderADirectoryNameGitQuotes(t *testing.T) {
 			if _, _, _, err := openBoard(t, boardB).Set(id, SetOpts{Effort: &three}); err != nil {
 				t.Fatal(err)
 			}
-			b := syncGoesOn(t, git, boardB)
+			b := openBoard(t, boardB)
+			p, err := b.Sync(context.Background(), SyncOpts{})
+			if err != nil || !p.Pushed || p.Conflict {
+				t.Fatalf("Sync = %+v, %v; want it to go through", p, err)
+			}
+			if len(p.Incoming) != 1 || p.Incoming[0].ID != id {
+				t.Errorf("incoming = %+v; want the task upstream wrote", p.Incoming)
+			}
 			if got := stored(t, b, id); got.Value == nil || *got.Value != 2 || got.Effort == nil || *got.Effort != 3 {
 				t.Errorf("the task after the sync = value %v, effort %v; want upstream's 2 and this checkout's 3", got.Value, got.Effort)
+			}
+
+			// Each clone closes one repeating task, and each close mints an
+			// occurrence of its own. Neither was seen in the listing of what a
+			// side had added, and both went out as open carriers of the series.
+			rep := mustAddRepeating(t, openBoard(t, boardA), "water", "2027-01-04", "daily", AddOpts{}).ID
+			syncGoesOn(t, git, boardA)
+			syncGoesOn(t, git, boardB)
+			for _, dir := range []string{boardA, boardB} {
+				if _, err := openBoard(t, dir).Done(rep); err != nil {
+					t.Fatal(err)
+				}
+			}
+			syncGoesOn(t, git, boardA)
+			p, err = openBoard(t, boardB).Sync(context.Background(), SyncOpts{})
+			if fe := core.AsError(err); fe == nil || fe.Kind != core.KindSyncConflict || !p.Conflict || !strings.Contains(fe.Msg, "each minted an occurrence from the same task ("+rep) {
+				t.Errorf("Sync after both clones closed %s = %+v, %v; want the stop over the fork of its series", rep, p, err)
 			}
 		})
 	}

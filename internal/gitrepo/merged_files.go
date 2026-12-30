@@ -6,7 +6,6 @@ package gitrepo
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 )
 
@@ -38,29 +37,28 @@ type MergedFile struct {
 // and cost more processes on every sync that pulls with commits of its own,
 // which is nearly always for nothing.
 func (r *Repo) MergedFiles(ctx context.Context, now, fork, ours, theirs string, pathspecs ...string) ([]MergedFile, error) {
-	args := append([]string{literalPathspecs, "diff", "--raw", "--no-abbrev", "--no-renames", now, ours, theirs, fork, "--"}, pathspecs...)
+	args := append([]string{literalPathspecs, "diff", "--raw", "-z", "--no-abbrev", "--no-renames", now, ours, theirs, fork, "--"}, pathspecs...)
 	out, stderr, err := runGit(ctx, r.git, r.top, args...)
 	if err != nil {
 		return nil, gitFailed("git diff %s %s %s %s: %s", now, ours, theirs, fork, whyFailed(stderr, err))
 	}
 	var files []MergedFile
-	for _, l := range strings.Split(out, "\n") {
-		if f, ok := parseMergedFile(l); ok {
+	for meta, path := range diffEntries(out) {
+		if f, ok := parseMergedFile(meta, path); ok {
 			files = append(files, f)
 		}
 	}
 	return files, nil
 }
 
-// parseMergedFile reads one line of a combined raw diff of four commits:
-// ":::", a mode for each commit, a blob for each, the status, a tab, the
-// path. The blobs are in the order ours, theirs, fork, now: git writes the
+// parseMergedFile reads one entry of a combined raw diff of four commits
+// (diffEntries), for the file at path: ":::", a mode for each commit, a blob
+// for each, the status. The blobs are in the order ours, theirs, fork, now: git writes the
 // commit named first last, as the "result" it compares the others with. A
 // commit that has no file at the path has the zero id there, read as "".
-func parseMergedFile(line string) (MergedFile, bool) {
-	meta, path, found := strings.Cut(line, "\t")
+func parseMergedFile(meta, path string) (MergedFile, bool) {
 	fields := strings.Fields(strings.TrimLeft(meta, ":"))
-	if !found || !strings.HasPrefix(meta, ":::") || len(fields) != 9 {
+	if !strings.HasPrefix(meta, ":::") || len(fields) != 9 {
 		return MergedFile{}, false
 	}
 	blob := func(id string) string {
@@ -69,7 +67,7 @@ func parseMergedFile(line string) (MergedFile, bool) {
 		}
 		return id
 	}
-	return MergedFile{Path: filepath.ToSlash(path), Ours: blob(fields[4]), Theirs: blob(fields[5]), Fork: blob(fields[6]), Now: blob(fields[7])}, true
+	return MergedFile{Path: path, Ours: blob(fields[4]), Theirs: blob(fields[5]), Fork: blob(fields[6]), Now: blob(fields[7])}, true
 }
 
 // CommitsTouching names the commits to has and from lacks that changed a file

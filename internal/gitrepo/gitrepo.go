@@ -16,6 +16,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"os"
 	"os/exec"
 	"path"
@@ -288,19 +289,34 @@ type FileChange struct {
 // heuristic pairing two unrelated shards. Best-effort display read: any
 // failure returns nil.
 func (r *Repo) ChangedFiles(ctx context.Context, from, to, pathspec string) []FileChange {
-	out, _, err := runGit(ctx, r.git, r.top, literalPathspecs, "diff", "--name-status", "--no-renames", from+".."+to, "--", pathspec)
+	out, _, err := runGit(ctx, r.git, r.top, literalPathspecs, "diff", "--name-status", "-z", "--no-renames", from+".."+to, "--", pathspec)
 	if err != nil {
 		return nil
 	}
 	var changes []FileChange
-	for _, l := range strings.Split(out, "\n") {
-		status, path, found := strings.Cut(l, "\t")
-		if !found || status == "" {
-			continue
+	for status, path := range diffEntries(out) {
+		if status != "" {
+			changes = append(changes, FileChange{Status: status[0], Path: path})
 		}
-		changes = append(changes, FileChange{Status: status[0], Path: filepath.ToSlash(path)})
 	}
 	return changes
+}
+
+// diffEntries reads a `git diff -z` listing that says something of each path
+// (--name-status, --raw): what it says, NUL, the slash-form path, NUL. In the
+// line format git quotes a path that holds a quote, a backslash or a control
+// character, and under a board directory of such a name no path read from it
+// was one of the board: what a pull brought in went unsaid, and so did the
+// occurrence a close had minted (t-rxzd).
+func diffEntries(out string) iter.Seq2[string, string] {
+	return func(yield func(said, path string) bool) {
+		fields := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
+		for i := 0; i+1 < len(fields); i += 2 {
+			if !yield(fields[i], filepath.ToSlash(fields[i+1])) {
+				return
+			}
+		}
+	}
 }
 
 // FileAt returns the file's bytes as of rev (`git show rev:path`; path is
@@ -330,20 +346,19 @@ type BlobChange struct {
 // tasks still cost. Same tree-diff semantics, --no-renames and best-effort
 // contract as ChangedFiles.
 func (r *Repo) ChangedBlobs(ctx context.Context, from, to string, pathspecs ...string) []BlobChange {
-	args := append([]string{literalPathspecs, "diff", "--raw", "--no-abbrev", "--no-renames", from + ".." + to, "--"}, pathspecs...)
+	args := append([]string{literalPathspecs, "diff", "--raw", "-z", "--no-abbrev", "--no-renames", from + ".." + to, "--"}, pathspecs...)
 	out, _, err := runGit(ctx, r.git, r.top, args...)
 	if err != nil {
 		return nil
 	}
 	var changes []BlobChange
-	for _, l := range strings.Split(out, "\n") {
-		// ":<mode> <mode> <oid> <oid> <status>", a tab, the path.
-		meta, path, found := strings.Cut(l, "\t")
+	for meta, path := range diffEntries(out) {
+		// ":<mode> <mode> <oid> <oid> <status>"
 		fields := strings.Fields(meta)
-		if !found || len(fields) != 5 || fields[4] == "" {
+		if len(fields) != 5 {
 			continue
 		}
-		c := BlobChange{Status: fields[4][0], Path: filepath.ToSlash(path)}
+		c := BlobChange{Status: fields[4][0], Path: path}
 		if c.Status != 'D' {
 			c.Blob = fields[3]
 		}
