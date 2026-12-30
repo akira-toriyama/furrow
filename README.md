@@ -229,7 +229,7 @@ A footer in a pull request's body moves a task when the pull request opens and w
      pull-requests: write
    jobs:
      sync:
-       uses: akira-toriyama/furrow/.github/workflows/sync-task-lane.yml@v12.0.0
+       uses: akira-toriyama/furrow/.github/workflows/sync-task-lane.yml@v12.1.0
        with:
          tracker-owner: <owner>     # default: akira-toriyama
          tracker-repo: <tracker>    # default: projects
