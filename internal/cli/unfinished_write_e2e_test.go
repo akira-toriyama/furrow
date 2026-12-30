@@ -39,7 +39,7 @@ func killCloseBeforeItsLastFile(t *testing.T, id string) {
 			t.Fatalf("the close was not stopped before its third file (recovered %v)", r)
 		}
 	}()
-	_, _, _ = a.DoneMany([]string{id}, nil)
+	_, _ = a.Do(app.DoneWrite(nil), []string{id})
 }
 
 // The whole-stack view of a write that stopped part-way (t-0b42, item 8): a

@@ -199,27 +199,30 @@ func (s *writeSelector) guard(cmd *cobra.Command, ids []string) error {
 	return nil
 }
 
-// resolve runs the selection through the read path: the board scope resolves
-// exactly as in ls (scopedQuery), -q compiles through the same typed grammar,
+// selectIn runs the selection through the read path: the board scope resolves
+// exactly as in ls (scopedQueryIn), -q compiles through the same typed grammar,
 // and the read-side honesty hooks fire too — a scope that hides drafts, or
 // tasks of other repos the query matches, says so on stderr. Returns the
 // matched tasks in canonical order.
-func (s *writeSelector) resolve(cmd *cobra.Command, a *app.App) ([]core.Task, error) {
-	o, err := scopedQuery(cmd, a, "", "", "")
+//
+// run is the command's one read of the board: the rows, what the notes count
+// and the write itself (app.Selection) all come from it.
+func (s *writeSelector) selectIn(cmd *cobra.Command, a *app.App, run *app.ReadRun) (*app.Selection, error) {
+	o, err := scopedQueryIn(cmd, a, run, "", "", "")
 	if err != nil {
 		return nil, err
 	}
 	if o.Query, err = app.JoinQueries(s.query); err != nil {
 		return nil, err
 	}
-	tasks, err := a.List(o)
+	chosen, err := run.Select(o)
 	if err != nil {
 		return nil, err
 	}
-	hintUnmatchedIDs(a, o)
-	hintHiddenDrafts(o, a.List, "--all-repos lifts the board scope")
-	hintOutsideScope(o, a.List)
-	return tasks, nil
+	hintUnmatchedIDs(run, o)
+	hintHiddenDrafts(o, run.List, "--all-repos lifts the board scope")
+	hintOutsideScope(o, run.List)
+	return chosen, nil
 }
 
 // hintOutsideScope counts on stderr the tasks of OTHER repos a scoped

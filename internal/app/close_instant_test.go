@@ -11,7 +11,8 @@ import (
 // closed, on every close path: `show` finds the occurrence by that equality.
 // `set --lane done` read the clock a second time for the occurrence, so under a
 // clock that advances between reads its created ran ahead of the closed stamp
-// (by one read on a single id, by one more per id in a batch).
+// (by one read on a single id, by one more per id in a batch). `updated` is that
+// instant too; a `set` over several ids read the clock again for each row's.
 func TestACloseMintsTheOccurrenceAtItsClosedInstant(t *testing.T) {
 	for _, c := range []struct {
 		name  string
@@ -25,8 +26,12 @@ func TestACloseMintsTheOccurrenceAtItsClosedInstant(t *testing.T) {
 			return a.MoveMany(ids, a.Cfg.DoneLane, nil)
 		}, 2},
 		{"apply's close", func(a *App, ids []string) ([]*core.Task, []*RepeatReport, error) {
-			tk, rep, err := a.moveOne(ids[0], a.Cfg.DoneLane)
-			return []*core.Task{tk}, []*RepeatReport{rep}, err
+			res, err := a.ApplyDirectives(DirectiveKeyword+": "+ids[0]+" "+a.Cfg.DoneLane, "", OnMerge, "")
+			if err != nil {
+				return nil, nil, err
+			}
+			tk, _, err := a.Get(ids[0])
+			return []*core.Task{tk}, []*RepeatReport{res.Outcomes[0].Repeat}, err
 		}, 1},
 		{"set --lane done", func(a *App, ids []string) ([]*core.Task, []*RepeatReport, error) {
 			tk, _, rep, err := a.Set(ids[0], SetOpts{Lane: &a.Cfg.DoneLane})
@@ -61,6 +66,10 @@ func TestACloseMintsTheOccurrenceAtItsClosedInstant(t *testing.T) {
 				if !next.Created.Equal(*pred.Closed) {
 					t.Errorf("%s closed %s, its occurrence %s created %s; want one instant",
 						pred.ID, pred.Closed.Format(time.RFC3339), next.ID, next.Created.Format(time.RFC3339))
+				}
+				if !pred.Updated.Equal(*pred.Closed) {
+					t.Errorf("%s closed %s and was updated %s; want one instant",
+						pred.ID, pred.Closed.Format(time.RFC3339), pred.Updated.Format(time.RFC3339))
 				}
 			}
 		})

@@ -178,7 +178,11 @@ func (a *App) EpicAdd(title string, o EpicAddOpts) (*core.Epic, error) {
 	if err := a.epicLanesWritable(""); err != nil {
 		return nil, err
 	}
-	if err := a.checkEpicIDs(); err != nil {
+	epics, err := a.Store.LoadEpics()
+	if err != nil {
+		return nil, err
+	}
+	if err := a.checkEpicIDs(epics); err != nil {
 		return nil, err
 	}
 	lane, err := a.newEpicLane(o.Lane)
@@ -205,10 +209,6 @@ func (a *App) EpicAdd(title string, o EpicAddOpts) (*core.Epic, error) {
 		anchor = day.Format(core.AnchorLayout)
 	}
 
-	epics, err := a.Store.LoadEpics()
-	if err != nil {
-		return nil, err
-	}
 	id, err := a.uniqueEpicID(epics)
 	if err != nil {
 		return nil, err
@@ -1262,7 +1262,7 @@ func (a *App) mutateEpic(e *core.Epic, alwaysStamp bool, fn func(*core.Epic) err
 	if err := fn(e); err != nil {
 		return nil, nil, err
 	}
-	// Same rule as tasks (App.stampIfChanged): an epic whose edit changed nothing
+	// Same rule as tasks (stampIfChanged): an epic whose edit changed nothing
 	// keeps its clock, so `epic set` re-run with the values it already has is a
 	// true no-op instead of a fresh shard and a fresh commit.
 	if alwaysStamp {

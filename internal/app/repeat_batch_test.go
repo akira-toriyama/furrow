@@ -440,7 +440,7 @@ func TestAOccurrenceIsAppendedToTheDefaultLane(t *testing.T) {
 	t.Run("a batch appends each occurrence in turn", func(t *testing.T) {
 		x := mustAddRepeating(t, a, "x", "2026-03-01", "daily", AddOpts{Lane: "ready"})
 		y := mustAddRepeating(t, a, "y", "2026-03-01", "daily", AddOpts{Lane: "ready"})
-		_, reps, err := a.moveMany([]string{x.ID, y.ID}, a.Cfg.DoneLane, "")
+		_, reps, err := a.DoneMany([]string{x.ID, y.ID}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

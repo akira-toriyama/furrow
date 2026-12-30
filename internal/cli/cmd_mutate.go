@@ -383,22 +383,23 @@ func newDoneCmd() *cobra.Command {
 			if err := lock(); err != nil { // after stdin, before the first store read
 				return err
 			}
+			do := func(w app.Write) (app.WriteResult, error) { return a.Do(w, args) }
 			if sel.active(cmd) {
-				tasks, err := sel.resolve(cmd, a)
+				chosen, err := sel.selectIn(cmd, a, a.NewReadRun())
 				if err != nil {
 					return err
 				}
 				if !sel.yes {
-					return emitLanePreview(a, "close", a.Cfg.DoneLane, tasks, app.DoneWrite(notePtr), notePtr != nil)
+					return emitLanePreview(a, "close", a.Cfg.DoneLane, chosen.Tasks, app.DoneWrite(notePtr), notePtr != nil)
 				}
-				if len(tasks) == 0 {
+				if len(chosen.Tasks) == 0 {
 					emitEmptySelection()
 					return nil
 				}
-				args = taskIDs(tasks)
+				do = chosen.Do
 			}
 			if err := emitMutationMany(a, laneVerb(a, "done"), func() ([]*core.Task, error) {
-				res, err := a.Do(app.DoneWrite(notePtr), args)
+				res, err := do(app.DoneWrite(notePtr))
 				rs.collect(res)
 				after = res.Tasks
 				return res.Tasks, err
@@ -479,6 +480,7 @@ func newMoveCmd() *cobra.Command {
 			if err := lock(); err != nil { // after stdin, before the first store read
 				return err
 			}
+			do := func(w app.Write) (app.WriteResult, error) { return a.Do(w, ids) }
 			if sel.active(cmd) {
 				// Vet the lane BEFORE resolving: `move -q … typo-lane` must exit 2
 				// with candidates whether or not anything matches, and a preview
@@ -486,21 +488,21 @@ func newMoveCmd() *cobra.Command {
 				if err := a.CheckLane(lane); err != nil {
 					return err
 				}
-				tasks, err := sel.resolve(cmd, a)
+				chosen, err := sel.selectIn(cmd, a, a.NewReadRun())
 				if err != nil {
 					return err
 				}
 				if !sel.yes {
-					return emitLanePreview(a, "move to "+lane, lane, tasks, app.MoveWrite(lane, notePtr), notePtr != nil)
+					return emitLanePreview(a, "move to "+lane, lane, chosen.Tasks, app.MoveWrite(lane, notePtr), notePtr != nil)
 				}
-				if len(tasks) == 0 {
+				if len(chosen.Tasks) == 0 {
 					emitEmptySelection()
 					return nil
 				}
-				ids = taskIDs(tasks)
+				do = chosen.Do
 			}
 			if err := emitMutationMany(a, laneVerb(a, "moved"), func() ([]*core.Task, error) {
-				res, err := a.Do(app.MoveWrite(lane, notePtr), ids)
+				res, err := do(app.MoveWrite(lane, notePtr))
 				rs.collect(res)
 				after = res.Tasks
 				return res.Tasks, err

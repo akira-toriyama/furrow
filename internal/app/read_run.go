@@ -17,9 +17,9 @@ import (
 // read can see a board another read of the same command did not.
 //
 // A run keeps what it read until it is dropped, so it lives for one command,
-// and it never sees a write made after its first read of a store: a command
-// that writes reads through the App, whose List, ListItems and UnmatchedIDs are
-// each one read of a run of its own.
+// and it never sees a write made after its first read of a store. A write whose
+// tasks a query selects takes the run's read over (Select), and the run is
+// spent with it.
 //
 // The -q of a `next` read is compiled for each of the run's reads, and reads
 // what it asks for through the App: next asks for a body of a ready task

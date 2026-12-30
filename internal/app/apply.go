@@ -391,15 +391,15 @@ func (a *App) applyOne(out *ApplyOutcome, t *core.Task, d directive, ref string,
 				res.To = t.Lane
 			}
 		default:
-			moved, rep, err := a.moveOne(d.ID, target)
+			moved, err := a.moveMany(a.load, []string{d.ID}, target, nil)
 			if err != nil {
 				if core.ExitCode(err) < int(core.CodeInternal) {
 					refused = err
 				}
 				return err
 			}
-			res.Action, res.To, res.Repeat = "moved", moved.Lane, rep
-			landed = moved
+			landed = moved.Tasks[0]
+			res.Action, res.To, res.Repeat = "moved", landed.Lane, moved.Reports[0]
 		}
 
 		if ref != "" {

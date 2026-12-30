@@ -156,6 +156,122 @@ func TestAReportedWriteLoadsTheBoardOnce(t *testing.T) {
 	})
 }
 
+// A `-q … --yes` read the board to find its tasks and again to write them, and
+// under a board scope once more for each of the two notes on what the scope
+// left out. The write starts from the read that found the tasks (Selection),
+// which the notes share, and `set` vets its repo flags on.
+func TestASelectionIsWrittenFromTheReadThatFoundIt(t *testing.T) {
+	repo := "o/r"
+	for _, c := range []struct {
+		name string
+		opts SetOpts // what `set` vets before it selects
+		w    Write
+	}{
+		{"set", SetOpts{AddRepos: []string{repo}, Value: ptr(3)}, SetWrite(SetOpts{AddRepos: []string{repo}, Value: ptr(3)})},
+		{"move", SetOpts{Value: ptr(3)}, MoveWrite("ready", nil)},
+		{"done", SetOpts{Value: ptr(3)}, DoneWrite(ptr("why"))},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := newApp()
+			x := mustAdd(t, a, "one", AddOpts{Labels: []string{"pick"}, Repos: []string{repo}})
+			y := mustAdd(t, a, "two", AddOpts{Labels: []string{"pick"}, Repos: []string{repo}})
+			mustAdd(t, a, "left alone", AddOpts{Repos: []string{repo}})
+			cmd, spy := commandOn(a)
+
+			run := cmd.NewReadRun()
+			if err := run.VetSet(c.opts); err != nil {
+				t.Fatal(err)
+			}
+			o := QueryOpts{Query: "label:pick id:" + x.ID + "," + y.ID}
+			chosen, err := run.Select(o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := run.UnmatchedIDs(o); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := run.List(QueryOpts{}); err != nil {
+				t.Fatal(err)
+			}
+			res, err := chosen.Do(c.w)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if spy.loads != 1 {
+				t.Errorf("the board was loaded %d times, want 1", spy.loads)
+			}
+			if len(res.Tasks) != 2 || len(chosen.Tasks) != 2 {
+				t.Fatalf("%d tasks written of %d selected, want 2 of 2", len(res.Tasks), len(chosen.Tasks))
+			}
+			for _, after := range res.Tasks {
+				if before := cmd.Before(after.ID); before == nil || before.Value != nil || before.Lane != "inbox" {
+					t.Errorf("Before(%s) = %+v; want the task as it stood", after.ID, before)
+				}
+			}
+		})
+	}
+}
+
+// A write that is refused may leave part of its edit in the index it was given,
+// so the next write of the same selection reads the board again.
+func TestASelectionAfterARefusedWriteReadsTheBoardAgain(t *testing.T) {
+	a := newApp()
+	tk := mustAdd(t, a, "one", AddOpts{Labels: []string{"pick"}})
+	cmd, spy := commandOn(a)
+	chosen, err := cmd.NewReadRun().Select(QueryOpts{Query: "label:pick"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := chosen.Do(SetWrite(SetOpts{AddRefs: []string{"a.go:1"}, AddDeps: []string{"t-none"}})); err == nil {
+		t.Fatal("a dep on no task was taken")
+	}
+	res, err := chosen.Do(SetWrite(SetOpts{Value: ptr(2)}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after := res.Tasks[0]; after.ID != tk.ID || len(after.Refs) != 0 {
+		t.Errorf("the refused write's ref is on the task: %+v", after)
+	}
+	if spy.loads != 2 {
+		t.Errorf("the board was loaded %d times, want 2", spy.loads)
+	}
+}
+
+// The ids of the epics are judged on the epics the verb reads anyway. Each of
+// these read every epic's shard on its own besides, 387 on the board that found
+// it.
+func TestAnEpicVerbReadsNoEpicOnItsOwn(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		do   func(a *App, id string) error
+	}{
+		{"add", func(a *App, _ string) error { _, err := a.EpicAdd("new", EpicAddOpts{}); return err }},
+		{"move", func(a *App, id string) error {
+			_, err := a.EpicMove([]string{id}, "shortlist", EpicMoveOpts{})
+			return err
+		}},
+		{"rm", func(a *App, id string) error {
+			_, err := a.RemoveEpic(id, RemoveOpts{Apply: true, Force: true})
+			return err
+		}},
+		{"the preview of set --anchor", func(a *App, id string) error { _, err := a.PlanAnchor(id, "2026-08-08"); return err }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := newApp()
+			mustEpic(t, a, "another", EpicAddOpts{})
+			id := mustEpic(t, a, "the one", EpicAddOpts{Anchor: "2026-08-01"})
+			mustAdd(t, a, "follower", AddOpts{Due: "2026-07-30", Follows: id})
+			cmd, spy := commandOn(a)
+			if err := c.do(cmd, id); err != nil {
+				t.Fatal(err)
+			}
+			if spy.shardLoads != 0 {
+				t.Errorf("read one epic's shard %d times, want 0", spy.shardLoads)
+			}
+		})
+	}
+}
+
 // Before has an answer only for a task the board held when this process first
 // read it.
 func TestBeforeIsNilForWhatTheBoardDidNotHold(t *testing.T) {

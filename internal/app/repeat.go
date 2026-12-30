@@ -64,7 +64,7 @@ type RepeatReport struct {
 // body written here would outlive a later refusal, leaving a file on disk for a
 // task that never existed, which only a human could find and remove. The
 // occurrence and its prose therefore come back PENDING, for the caller to land
-// with the closed task in one write (stageOccurrences).
+// with the closed task in one write (occurrenceBodies, insertOccurrences).
 func (a *App) planRepeat(idx *core.Index, t *core.Task, was, lane string, now time.Time, reserved map[string]bool) (*RepeatReport, *pendingOccurrence, error) {
 	step, err := a.planSeriesStep(t, was, lane, now)
 	if step == nil || err != nil {
@@ -333,18 +333,6 @@ type SeriesPreview struct {
 type pendingOccurrence struct {
 	task core.Task
 	body string
-}
-
-// stageOccurrences inserts the generated occurrences into the index and returns
-// their bodies for the caller to write WITH the index (saveProseAndIndex): an
-// occurrence's shard and its prose are one write, and so is the closing note a
-// caller composes into the same batch (moveMany's note argument) — a note is
-// not idempotent. It must run after the LAST thing that can refuse and right
-// before that write: every *core.Task pointer the caller held is dead by then
-// (the insert can move the index's backing array).
-func (a *App) stageOccurrences(idx *core.Index, pending []*pendingOccurrence) map[string]string {
-	a.insertOccurrences(idx, pending)
-	return occurrenceBodies(pending)
 }
 
 // occurrenceBodies is the id -> body map of the generated occurrences, the

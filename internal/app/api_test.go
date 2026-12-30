@@ -7,11 +7,35 @@ import (
 	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
-// The single-target conveniences the tests read naturally — one task in, one
-// task out — over the batch entry points production actually has. They live
-// in the test binary only: production callers went through the batch/series
-// forms, and the exported twins were dead weight the linter could not see
+// The forms the tests read naturally — one task in, one task out, or the tasks
+// and their reports — over the two writes production has (moveMany, setMany),
+// each on a read of its own. They live in the test binary only: production goes
+// through Do, and the exported twins were dead weight the linter could not see
 // (t-3gz4).
+
+func (a *App) MoveMany(ids []string, lane string, note *string) ([]*core.Task, []*RepeatReport, error) {
+	res, err := a.moveMany(a.load, ids, lane, note)
+	return res.Tasks, res.Reports, err
+}
+
+func (a *App) DoneMany(ids []string, note *string) ([]*core.Task, []*RepeatReport, error) {
+	return a.MoveMany(ids, a.Cfg.DoneLane, note)
+}
+
+func (a *App) SetMany(ids []string, o SetOpts) ([]*core.Task, []*RepeatReport, error) {
+	res, err := a.setMany(a.load, ids, o)
+	return res.Tasks, res.Reports, err
+}
+
+func (a *App) VetSet(o SetOpts) error { return a.NewReadRun().VetSet(o) }
+
+func (a *App) moveOne(id, lane string) (*core.Task, *RepeatReport, error) {
+	ts, reps, err := a.MoveMany([]string{id}, lane, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	return ts[0], reps[0], nil
+}
 
 func first(ts []*core.Task) *core.Task {
 	if len(ts) == 0 {

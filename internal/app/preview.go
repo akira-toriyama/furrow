@@ -17,11 +17,11 @@ import (
 // Write is one selection write as a value. Only this package builds one (the
 // runner is unexported), so a preview can only run a real apply path.
 type Write struct {
-	run func(a *App, ids []string) (WriteResult, error)
+	run func(a *App, board boardRead, ids []string) (WriteResult, error)
 	// vet judges the write's options alone, before any row: PreviewWrite
 	// returns its refusal as the error whatever the selection's size, so an
-	// option the one-id apply would refuse under the row's id (Set's
-	// validateSetOpts) never reads as a refusal of that row. nil = nothing to
+	// option the one-id apply would refuse under the row's id
+	// (validateSetOpts) never reads as a refusal of that row. nil = nothing to
 	// judge apart from the rows.
 	vet func(a *App) error
 }
@@ -50,54 +50,84 @@ type Refusal struct {
 	Err *core.Error
 }
 
-// SetWrite is `set` over a selection: one id takes Set (which reports the
-// respace), more take SetMany — the CLI's branch, internal/cli/cmd_set.go.
+// SetWrite is `set`.
 func SetWrite(o SetOpts) Write {
-	return Write{vet: func(a *App) error { return a.VetSet(o) }, run: func(a *App, ids []string) (WriteResult, error) {
-		if len(ids) == 1 {
-			t, ch, rep, err := a.Set(ids[0], o)
-			if err != nil {
-				return WriteResult{}, err
-			}
-			return WriteResult{Tasks: []*core.Task{t}, Reports: []*RepeatReport{rep}, Renumbered: ch}, nil
-		}
-		ts, reps, err := a.SetMany(ids, o)
-		if err != nil {
-			return WriteResult{}, err
-		}
-		return WriteResult{Tasks: ts, Reports: reps}, nil
+	return Write{vet: func(a *App) error { return a.NewReadRun().VetSet(o) }, run: func(a *App, board boardRead, ids []string) (WriteResult, error) {
+		return a.setMany(board, ids, o)
 	}}
 }
 
-// MoveWrite is `move <lane>` over a selection.
+// MoveWrite is `move <lane>`.
 func MoveWrite(lane string, note *string) Write {
-	return Write{vet: func(a *App) error { return a.laneWritable("", lane) }, run: func(a *App, ids []string) (WriteResult, error) {
-		ts, reps, err := a.MoveMany(ids, lane, note)
-		if err != nil {
-			return WriteResult{}, err
-		}
-		return WriteResult{Tasks: ts, Reports: reps}, nil
+	return Write{vet: func(a *App) error { return a.laneWritable("", lane) }, run: func(a *App, board boardRead, ids []string) (WriteResult, error) {
+		return a.moveMany(board, ids, lane, note)
 	}}
 }
 
-// DoneWrite is `done` over a selection.
+// DoneWrite is `done`: a move to the board's done lane.
 func DoneWrite(note *string) Write {
-	return Write{vet: func(a *App) error { return a.laneWritable("", a.Cfg.DoneLane) }, run: func(a *App, ids []string) (WriteResult, error) {
-		ts, reps, err := a.DoneMany(ids, note)
-		if err != nil {
-			return WriteResult{}, err
-		}
-		return WriteResult{Tasks: ts, Reports: reps}, nil
+	return Write{vet: func(a *App) error { return a.laneWritable("", a.Cfg.DoneLane) }, run: func(a *App, board boardRead, ids []string) (WriteResult, error) {
+		return a.moveMany(board, ids, a.Cfg.DoneLane, note)
 	}}
 }
 
-// Do runs w for real.
+// Do runs w for real, on the tasks ids name.
 func (a *App) Do(w Write, ids []string) (WriteResult, error) {
-	res, err := w.run(a, ids)
+	return a.do(w, a.load, ids)
+}
+
+func (a *App) do(w Write, board boardRead, ids []string) (WriteResult, error) {
+	res, err := w.run(a, board, ids)
 	if err == nil {
 		res.Unblocked = a.unblocked(res.Tasks)
 	}
 	return res, err
+}
+
+// Selection is the tasks a write's -q selects and the read of the board that
+// found them, which their write starts from: a query names the tasks, so
+// without it the board would be read once to select and again to write.
+type Selection struct {
+	Tasks []core.Task
+
+	a *App
+	// run holds the read, until a write takes it (board).
+	run *ReadRun
+}
+
+// Select is List for a write, which goes on to the tasks it selected (Do).
+func (r *ReadRun) Select(o QueryOpts) (*Selection, error) {
+	tasks, err := r.List(o)
+	if err != nil {
+		return nil, err
+	}
+	return &Selection{Tasks: tasks, a: r.a, run: r}, nil
+}
+
+// ids is the ids of the selected tasks, in the selection's order.
+func (s *Selection) ids() []string {
+	ids := make([]string, len(s.Tasks))
+	for i := range s.Tasks {
+		ids[i] = s.Tasks[i].ID
+	}
+	return ids
+}
+
+// Do runs w for real, on the selected tasks. The run they were read in is
+// spent then: the write edits the index the run holds.
+func (s *Selection) Do(w Write) (WriteResult, error) {
+	return s.a.do(w, s.board, s.ids())
+}
+
+// board is the index the write starts from: the run's, handed out once. A write
+// that is refused may leave its edit in the index it was given, so a later
+// write of the same Selection loads the board again (Route.board's rule).
+func (s *Selection) board() (*core.Index, error) {
+	if run := s.run; run != nil {
+		s.run = nil
+		return run.board()
+	}
+	return s.a.load()
 }
 
 // PreviewWrite runs w on a fork and names every row the apply refuses. The
@@ -126,7 +156,7 @@ func (a *App) PreviewWrite(w Write, ids []string) (*WritePreview, error) {
 		if pass > 0 {
 			fork = fork.previewPass()
 		}
-		res, err := w.run(fork, rest)
+		res, err := w.run(fork, fork.load, rest)
 		if err == nil {
 			if len(refusals) > 0 {
 				return &WritePreview{Refusals: refusals}, nil
