@@ -86,18 +86,15 @@ func lintShardNames(s core.Store, archived bool, taskIDs, epicIDs func(id string
 	return append(ps, core.EpicShards.MisnamedProblems(stems, epicIDs, dir)...), nil
 }
 
-// checkEpicIDs is epicIDs for the board's own store. An epic verb asks it
-// before anything it writes ahead of the epic (a body line, a member's shard),
-// so that its refusal leaves the board as it was.
-func (a *App) checkEpicIDs() error {
-	return epicIDs(a.Store, false)
-}
-
-// checkEpicIDsIn is checkEpicIDs for a verb that holds the board's epics as
-// one read found them. Each shard is one of them (Store.LoadEpics), so their
-// ids alone say whether a write is refused; the shards are read again only
-// to word the refusal, which names the files.
-func (a *App) checkEpicIDsIn(epics []core.Epic) error {
+// checkEpicIDs is epicIDs for the board's own store, whose epics the verb holds
+// as one read found them. An epic verb asks it before anything it writes ahead
+// of the epic (a body line, a member's shard), so that its refusal leaves the
+// board as it was.
+//
+// Each shard is one of epics (Store.LoadEpics), so their ids alone say whether
+// a write is refused; the shards are read again, one by one, only to word the
+// refusal, which names the files.
+func (a *App) checkEpicIDs(epics []core.Epic) error {
 	recs := make([]*core.Epic, len(epics))
 	for i := range epics {
 		recs[i] = &epics[i]
@@ -105,7 +102,7 @@ func (a *App) checkEpicIDsIn(epics []core.Epic) error {
 	if core.EpicShards.CheckSave(recs, func() ([]core.ShardName, error) { return nil, nil }) == nil {
 		return nil
 	}
-	return a.checkEpicIDs()
+	return epicIDs(a.Store, false)
 }
 
 // heldEpicShards is the board's epic shards for lint's empty-id finding,
@@ -135,7 +132,7 @@ func (a *App) epicRecordIn(ref string, epics []core.Epic) (*core.Epic, error) {
 // found them — for the verb that goes on to write it (mutateEpic). u is that
 // write, for the miss on a ref that is a task's id (epicSubjectMiss). The
 // write is refused here, ahead of anything it writes before the epic, on a
-// board every write of an epic is refused on (checkEpicIDsIn), and the read
+// board every write of an epic is refused on (checkEpicIDs), and the read
 // is kept as the epics before it (saveEpic), which is one read of the board
 // fewer for each.
 func (a *App) epicToWrite(ref string, u taskUse, epics []core.Epic) (*core.Epic, error) {
@@ -143,7 +140,7 @@ func (a *App) epicToWrite(ref string, u taskUse, epics []core.Epic) (*core.Epic,
 	if err != nil {
 		return nil, a.epicSubjectMiss(ref, u, err)
 	}
-	if err := a.checkEpicIDsIn(epics); err != nil {
+	if err := a.checkEpicIDs(epics); err != nil {
 		return nil, err
 	}
 	// Copies: the write edits e, which is one of epics, in place.

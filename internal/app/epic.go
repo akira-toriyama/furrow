@@ -178,7 +178,11 @@ func (a *App) EpicAdd(title string, o EpicAddOpts) (*core.Epic, error) {
 	if err := a.epicLanesWritable(""); err != nil {
 		return nil, err
 	}
-	if err := a.checkEpicIDs(); err != nil {
+	epics, err := a.Store.LoadEpics()
+	if err != nil {
+		return nil, err
+	}
+	if err := a.checkEpicIDs(epics); err != nil {
 		return nil, err
 	}
 	lane, err := a.newEpicLane(o.Lane)
@@ -205,10 +209,6 @@ func (a *App) EpicAdd(title string, o EpicAddOpts) (*core.Epic, error) {
 		anchor = day.Format(core.AnchorLayout)
 	}
 
-	epics, err := a.Store.LoadEpics()
-	if err != nil {
-		return nil, err
-	}
 	id, err := a.uniqueEpicID(epics)
 	if err != nil {
 		return nil, err
