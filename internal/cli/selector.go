@@ -225,15 +225,6 @@ func (s *writeSelector) selectIn(cmd *cobra.Command, a *app.App, run *app.ReadRu
 	return chosen, nil
 }
 
-// resolve is selectIn for a command that takes the rows alone.
-func (s *writeSelector) resolve(cmd *cobra.Command, a *app.App) ([]core.Task, error) {
-	chosen, err := s.selectIn(cmd, a, a.NewReadRun())
-	if err != nil {
-		return nil, err
-	}
-	return chosen.Tasks, nil
-}
-
 // hintOutsideScope counts on stderr the tasks of OTHER repos a scoped
 // selection's query matches and the scope left out — `ls`'s own note
 // (hintLsHidden), for the same reason: `done -q repo:<another>` under the
