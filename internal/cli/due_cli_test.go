@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 // yesterday/today/tomorrow as `--due` spellings, in the LOCAL zone the CLI reads
@@ -581,6 +583,23 @@ func TestCLISetDueShiftRefusals(t *testing.T) {
 	}
 	if fe.Subject != "" {
 		t.Errorf("a batch refusal has no single subject, got %q", fe.Subject)
+	}
+
+	// Beside a repo the board does not know, one task is refused for the repo,
+	// and several for the ones with no due to shift, judged before any row's
+	// other flags.
+	for _, tc := range []struct {
+		ids  []string
+		kind string
+	}{
+		{[]string{dated}, core.KindRepoUnknown},
+		{[]string{undated}, core.KindRepoUnknown},
+		{[]string{dated, undated}, core.KindValidation},
+	} {
+		fe, out := runErr(t, append(append([]string{"set"}, tc.ids...), "--due-shift", "+1d", "--add-repo", "nosuchrepo")...)
+		if fe == nil || fe.Code != 2 || fe.Kind != tc.kind {
+			t.Errorf("set %v --due-shift +1d --add-repo nosuchrepo = %+v, want exit 2 with kind %s:\n%s", tc.ids, fe, tc.kind, out)
+		}
 	}
 
 	for _, args := range [][]string{
