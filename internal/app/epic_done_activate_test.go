@@ -289,36 +289,3 @@ func TestEpicDoneActivatePassesOverTheHalfThatIsDone(t *testing.T) {
 		t.Error("the close must still land")
 	}
 }
-
-// Only a failed write can split a command once the rules passed. The error
-// then says what landed and what did not, and the same command finishes it.
-func TestAFailedWriteIsFinishedByTheSameCommand(t *testing.T) {
-	a, st := newProseFailApp()
-	from := mustEpicIn(t, a, "from", "o/r")
-	to := mustEpicIn(t, a, "to", "o/r")
-	mustActivate(t, a, from)
-	st.bodyBudget, st.bodyCalls = 1, 0 // the first line lands, the second fails
-
-	_, err := epicDoneActivate(a, from, to, "")
-	if err == nil {
-		t.Fatal("a failed body line must fail the command")
-	}
-	for _, want := range []string{from + " written, but writing " + to + " failed", "run the same command again", "disk full"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("error %q does not say %q", err, want)
-		}
-	}
-	st.bodyBudget = 0
-	if e := mustLoadEpic(t, a, from); e.IsOpen(a.EpicLanes()) {
-		t.Error("the close landed before the failure")
-	}
-	if e := mustLoadEpic(t, a, to); e.IsActive(a.EpicLanes()) {
-		t.Error("the next epic opened although its line failed")
-	}
-	if _, err := epicDoneActivate(a, from, to, ""); err != nil {
-		t.Fatalf("the same command must finish it: %v", err)
-	}
-	if e := mustLoadEpic(t, a, to); !e.IsActive(a.EpicLanes()) {
-		t.Error("the retry did not open the next epic")
-	}
-}

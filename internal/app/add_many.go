@@ -87,15 +87,6 @@ func (a *App) addMany(specs []AddSpec, source string) ([]core.Task, error) {
 	// index left bodies no task owns, and the re-run made the tasks under new
 	// ids beside them (t-h8wm).
 	if err := a.saveProseAndIndex(idx, bodies); err != nil {
-		if !a.landsWhole() {
-			// Nothing undid the write, and the index refused (a duplicate id on
-			// disk, a marshal failure): the bodies just staged belong to tasks
-			// that do not exist, so take them back out — best effort, the
-			// refusal is the error worth reporting.
-			for id := range bodies {
-				_ = a.deleteBody(id)
-			}
-		}
 		return nil, err
 	}
 	// Return the tasks as a subsequent read emits them: Save normalized each of

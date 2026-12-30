@@ -14,9 +14,10 @@ import (
 // level up).
 type loadSpy struct {
 	Store
-	loads     int
-	epicLoads int
-	onLoad    func(n int, idx *core.Index)
+	loads      int
+	epicLoads  int
+	shardLoads int // LoadEpic: one epic shard
+	onLoad     func(n int, idx *core.Index)
 }
 
 func (s *loadSpy) Load() (*core.Index, error) {
@@ -39,6 +40,11 @@ func (s *loadSpy) Load() (*core.Index, error) {
 func (s *loadSpy) LoadEpics() ([]core.Epic, error) {
 	s.epicLoads++
 	return s.Store.LoadEpics()
+}
+
+func (s *loadSpy) LoadEpic(id string) (*core.Epic, bool, error) {
+	s.shardLoads++
+	return s.Store.LoadEpic(id)
 }
 
 func spyApp(t *testing.T) (*App, *loadSpy) {

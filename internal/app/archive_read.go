@@ -228,7 +228,7 @@ func (a *App) ShowArchived(id string, withBody bool) (ShowItem, error) {
 	}
 	if len(items) == 0 {
 		// Not RefTargetsEpic: a ref several epics match is not "an epic".
-		if _, epic, miss, rerr := a.routeRef(id); rerr == nil && (epic || miss != nil && a.isEpicIDShape(id)) {
+		if r, miss, rerr := a.routeRef(id); rerr == nil && r.Epic && (miss == nil || a.isEpicIDShape(id)) {
 			return ShowItem{}, core.Validationf(id, "%s is an epic — --archived reads the task archive, and epics are never archived (drop the flag to read it)", id)
 		}
 		// The mirror of the plain read's archive hint: a live task is a

@@ -170,13 +170,8 @@ func editReplace(cmd *cobra.Command, a *app.App, lock func() error, ref, src str
 		return err
 	}
 	return emitBodyEdit(cmd, a, lock, ref, bodyEdit{
-		task: func(on *app.Route, expect *time.Time) (t *core.Task, sec core.Section, wrote bool, err error) {
-			t, wrote, err = on.ReplaceInBody(reps, expect)
-			return t, sec, wrote, err
-		},
-		epic: func(expect *time.Time) (before, after *core.Epic, sec core.Section, wrote bool, err error) {
-			before, after, wrote, err = a.EpicReplaceInBody(ref, reps, expect)
-			return before, after, sec, wrote, err
+		write: func(on *app.Route, expect *time.Time) (app.BodyWrite, error) {
+			return on.ReplaceInBody(reps, expect)
 		},
 		wrote: func(core.Section) map[string]any { return map[string]any{"replacements": len(reps)} },
 	})
@@ -195,11 +190,8 @@ func editSetBody(cmd *cobra.Command, a *app.App, lock func() error, ref string, 
 	}
 	if section != "" {
 		return emitBodyEdit(cmd, a, lock, ref, bodyEdit{
-			task: func(on *app.Route, expect *time.Time) (*core.Task, core.Section, bool, error) {
+			write: func(on *app.Route, expect *time.Time) (app.BodyWrite, error) {
 				return on.SetSection(section, text, expect)
-			},
-			epic: func(expect *time.Time) (*core.Epic, *core.Epic, core.Section, bool, error) {
-				return a.EpicSetSection(ref, section, text, expect)
 			},
 			wrote: func(sec core.Section) map[string]any {
 				return map[string]any{"replaced_bytes": sec.End - sec.Start}
@@ -210,26 +202,19 @@ func editSetBody(cmd *cobra.Command, a *app.App, lock func() error, ref string, 
 	// the normalizer guarantees (a test pins this against the disk).
 	written := len(strings.TrimRight(text, "\n")) + 1
 	return emitBodyEdit(cmd, a, lock, ref, bodyEdit{
-		task: func(on *app.Route, expect *time.Time) (t *core.Task, sec core.Section, wrote bool, err error) {
-			t, wrote, err = on.SetBody(text, expect)
-			return t, sec, wrote, err
-		},
-		epic: func(expect *time.Time) (before, after *core.Epic, sec core.Section, wrote bool, err error) {
-			before, after, wrote, err = a.EpicSetBody(ref, text, expect)
-			return before, after, sec, wrote, err
+		write: func(on *app.Route, expect *time.Time) (app.BodyWrite, error) {
+			return on.SetBody(text, expect)
 		},
 		wrote: func(core.Section) map[string]any { return map[string]any{"replaced_bytes": written} },
 	})
 }
 
-// bodyEdit is one write of `edit` to a body: the write itself for a task (asked
-// of the route that read the ref, app.Route) and
-// for an epic, and the envelope key that says what it did. sec is the section
-// the write was for, as the body holds it afterwards, the zero one when it named
-// none; changed is false when the body read so already.
+// bodyEdit is one write of `edit` to a body: the write itself, asked of the
+// route that read the ref (app.Route), and the envelope key that says what it
+// did, given the section the write was for as the body holds it afterwards
+// (the zero one when it named none).
 type bodyEdit struct {
-	task  func(on *app.Route, expect *time.Time) (t *core.Task, sec core.Section, changed bool, err error)
-	epic  func(expect *time.Time) (before, after *core.Epic, sec core.Section, changed bool, err error)
+	write func(on *app.Route, expect *time.Time) (app.BodyWrite, error)
 	wrote func(sec core.Section) map[string]any
 }
 
@@ -247,38 +232,20 @@ func emitBodyEdit(cmd *cobra.Command, a *app.App, lock func() error, ref string,
 	if err := lock(); err != nil { // after stdin, before the first store read
 		return err
 	}
-	var sec core.Section
-	verb := "unchanged"
-	effect := func() map[string]any {
-		if verb == "unchanged" {
-			return sectionEffect(nil, sec)
-		}
-		return sectionEffect(e.wrote(sec), sec)
-	}
 	route, err := a.Route(ref)
 	if err != nil {
 		return err
 	}
-	if route.Epic {
-		before, after, s, changed, err := e.epic(expect)
-		if err != nil {
-			return err
-		}
-		if sec = s; changed {
-			verb = "edited"
-		}
-		printEpicMutation(a, verb, before, after, effect())
+	w, err := e.write(route, expect)
+	if err != nil {
+		return err
+	}
+	if !w.Wrote {
+		printBodyWrite(a, "unchanged", w, sectionEffect(nil, w.Section))
 		return nil
 	}
-	return emitMutationVerb(a, func() string { return verb },
-		func() (*core.Task, error) {
-			t, s, changed, err := e.task(route, expect)
-			if sec = s; changed {
-				verb = "edited"
-			}
-			return t, err
-		},
-		func(*core.Task) map[string]any { return effect() })
+	printBodyWrite(a, "edited", w, sectionEffect(e.wrote(w.Section), w.Section))
+	return nil
 }
 
 func firstNonEmpty(ss ...string) string {

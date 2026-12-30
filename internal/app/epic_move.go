@@ -69,9 +69,7 @@ type EpicMoveResult struct {
 //
 // An epic already in the lane is left alone (exit 0, as a task's move): no
 // write, no stamp. With a Note its body still gets the line, because a note
-// asked for must not vanish. That is also what makes a command that failed
-// half-way finish when it is run again, on a store that is not guarded; on a
-// guarded one the writes are one write (whole) and none of it stays.
+// asked for must not vanish. The writes of one command are one write (whole).
 //
 // It deliberately does NOT pick the next epic. Choosing what to work on is the
 // one judgement here that is genuinely the human's; furrow does the
@@ -175,17 +173,14 @@ func (a *App) EpicMove(refs []string, lane string, o EpicMoveOpts) (*EpicMoveRes
 	}
 
 	res := &EpicMoveResult{}
-	// One write where the store is guarded (whole): each epic is a body line
-	// and then a shard, and a stop between any two of those files left a
-	// re-run to write a line, or a note, a second time.
+	// One write (whole): each epic is a body line and then a shard, and a stop
+	// between any two of those files left a re-run to write a line, or a note,
+	// a second time.
 	err = a.whole(func() error {
-		for i, id := range order {
+		for _, id := range order {
 			m, err := a.moveEpic(findEpic(epics, id), to[id], o.Note, now)
 			if err != nil {
-				if a.landsWhole() {
-					return err // whole puts the epics written so far back
-				}
-				return unfinishedMove(err, id, order[:i])
+				return err
 			}
 			m.OpenDeps, m.MemberRepos = openDeps[id], repos[id].Member
 			if id == next {
@@ -409,15 +404,15 @@ func heldRepos(repos []string, full map[string][]string) map[string][]string {
 }
 
 // moveEpic writes one epic's half of a judged move. The body line is written
-// INSIDE the mutation, before the shard lands — EpicNote's shape: a failed
-// append then refuses the move whole, where written after it the epic had moved
-// with its note lost (t-5n2x).
+// INSIDE the mutation, before the shard lands — a note's shape (editProse): a
+// failed append then refuses the move whole, where written after it the epic
+// had moved with its note lost (t-5n2x).
 func (a *App) moveEpic(e *core.Epic, lane, note string, at time.Time) (EpicMoved, error) {
 	if e.Lane == lane && strings.TrimSpace(note) == "" {
 		b := *e
 		return EpicMoved{Before: &b, After: e}, nil
 	}
-	before, after, err := a.mutateEpicLoaded(e, true, func(e *core.Epic) error {
+	before, after, err := a.mutateEpic(e, true, func(e *core.Epic) error {
 		if err := a.appendBody(e.ID, moveLine(at, e.Lane, lane, note)); err != nil {
 			return err
 		}
@@ -425,21 +420,6 @@ func (a *App) moveEpic(e *core.Epic, lane, note string, at time.Time) (EpicMoved
 		return nil
 	}, nil)
 	return EpicMoved{Before: before, After: after}, err
-}
-
-// unfinishedMove names the state a failed write left on a store that does not
-// undo it (landsWhole). Every refusal was judged before the first write, so
-// this is an I/O failure; written epics stay written, and the same command
-// run again passes over them (a note lands in their bodies a second time).
-func unfinishedMove(err error, id string, written []string) error {
-	if len(written) == 0 {
-		return err
-	}
-	prefix := fmt.Sprintf("%s written, but writing %s failed — run the same command again to finish it: ", strings.Join(written, ", "), id)
-	if ce := core.AsError(err); ce != nil {
-		return ce.WithPrefixf("%s", prefix)
-	}
-	return fmt.Errorf("%s%w", prefix, err)
 }
 
 // lineBreakRun is a run of the characters that end a line in a note.

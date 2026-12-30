@@ -168,8 +168,11 @@ type App struct {
 	preWrite, postWrite *core.Index
 	// preEpics / postEpics are the epic twins (see saveEpic): the epics as they
 	// stood before this process's first epic write, and as it last left them.
+	// epicsFound is the read that write starts from, where its verb kept one
+	// (epicToWrite); nil where saveEpic reads them itself.
 	preEpics, postEpics []core.Epic
 	epicsWritten        bool
+	epicsFound          []core.Epic
 
 	// boardLock is the board lock while this process holds it (LockBoard);
 	// nil otherwise. stdinKept is StdinKept.

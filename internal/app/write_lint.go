@@ -35,7 +35,8 @@ func (a *App) saveIndex(idx *core.Index) error {
 
 // saveEpic is saveIndex's epic twin: the one write of an epic shard this package
 // makes (upgrade's layout rewrite aside, which has no "before"). The first
-// call snapshots the epics as they still stand on disk; every call folds the
+// call snapshots the epics as they still stand on disk — the read its verb
+// kept for it (epicToWrite), else one of its own; every call folds the
 // epic it wrote into the "after" set in memory — never a re-read, so a
 // co-located writer landing in between is not blamed on this command. Without
 // this, a write that changed only an epic was not compared at all: the first
@@ -49,9 +50,13 @@ func (a *App) saveIndex(idx *core.Index) error {
 // (checkEpicIDs).
 func (a *App) saveEpic(e *core.Epic) error {
 	if !a.epicsWritten {
+		before, err := a.epicsFound, error(nil)
+		if before == nil {
+			before, err = a.Store.LoadEpics()
+		}
 		// Non-nil even for a board with no epic yet: nil is "no snapshot", and
 		// the board's FIRST epic is exactly the write that must be compared.
-		if before, err := a.Store.LoadEpics(); err == nil {
+		if err == nil {
 			a.preEpics = append([]core.Epic{}, before...)
 			a.postEpics = append([]core.Epic{}, before...)
 		}
@@ -92,8 +97,9 @@ type boardState struct {
 
 // WriteFindings compares the board as it stood before this App's first write
 // with the board as this App last wrote it — tasks AND epics, each side taken
-// from the write funnels (saveIndex, saveEpic) and read from disk once only for
-// the half this process never wrote. "After" is what this process saved, not a
+// from the write funnels (saveIndex, saveEpic). The half this process never
+// wrote is the same on both sides: the index as it was first read (load), or
+// read from disk once here. "After" is what this process saved, not a
 // re-read, so a co-located writer landing in between is never blamed on this
 // command. The zero value when nothing was written.
 //
@@ -112,9 +118,12 @@ func (a *App) WriteFindings() (WriteFindings, error) {
 	}
 	before, after := boardState{a.preWrite, a.preEpics}, boardState{a.postWrite, a.postEpics}
 	if !wroteIndex {
-		idx, err := a.Store.Load()
-		if err != nil {
-			return WriteFindings{}, err
+		idx := a.preWrite
+		if idx == nil {
+			var err error
+			if idx, err = a.Store.Load(); err != nil {
+				return WriteFindings{}, err
+			}
 		}
 		before.idx, after.idx = idx, idx
 	}

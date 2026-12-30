@@ -123,7 +123,8 @@ func nameSome(names []string) string {
 // itself.
 //
 // On a store that is not guarded (no board lock, the in-memory store of the
-// tests, a preview's fork) it only calls write.
+// tests, a preview's fork) it only calls write, and a write that fails there
+// leaves the files it had changed: nothing else puts a write back.
 //
 // What this process remembers of an undone write goes with it: the bodies it
 // counts as its own (the autocommit and the journal would publish a body that
@@ -133,10 +134,10 @@ func nameSome(names []string) string {
 //
 // A write that can be a board's first calls makeBoard before this.
 func (a *App) whole(write func() error) error {
-	if !a.landsWhole() {
+	st, ok := a.Store.(*fsstore.Store)
+	if !ok || !st.Guarded() {
 		return write()
 	}
-	st := a.Store.(*fsstore.Store)
 	touched := maps.Clone(a.bodiesTouched)
 	postWrite, postEpics, epicsWritten := a.postWrite, slices.Clone(a.postEpics), a.epicsWritten
 	notes := len(a.notes)
@@ -172,12 +173,6 @@ func (a *App) makeBoard() error {
 	// Init's stamp: the store stamps a fresh board at its first write, and
 	// refuses one that holds shards and no meta.json as that write would.
 	return st.Save(&core.Index{Tasks: []core.Task{}})
-}
-
-// landsWhole reports whether whole undoes a write that fails or stops.
-func (a *App) landsWhole() bool {
-	st, ok := a.Store.(*fsstore.Store)
-	return ok && st.Guarded()
 }
 
 // saveProseAndIndex lands the bodies and then the index of one change of the

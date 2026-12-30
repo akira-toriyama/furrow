@@ -485,7 +485,7 @@ func TestRefusedRowsInSelectionOrder(t *testing.T) {
 func TestPreviewForkFieldsClassified(t *testing.T) {
 	replaced := []string{"Store", "Clock"}
 	copied := []string{"Cfg", "Dir", "Warnings", "Loc", "DefaultRepo", "AutoFilter", "ScopeWarnings", "BoardRepos", "Source", "ScopeDeclared", "DraftExits", "CopyOf", "As", "sleep"}
-	zeroed := []string{"AutoCommit", "notes", "writeNotes", "bodiesTouched", "bodyBefore", "preWrite", "postWrite", "preEpics", "postEpics", "epicsWritten", "boardLock", "stdinKept", "syncing", "Waiting", "reading", "readMark", "askingLock"}
+	zeroed := []string{"AutoCommit", "notes", "writeNotes", "bodiesTouched", "bodyBefore", "preWrite", "postWrite", "preEpics", "postEpics", "epicsWritten", "epicsFound", "boardLock", "stdinKept", "syncing", "Waiting", "reading", "readMark", "askingLock"}
 
 	a := newApp()
 	a.Dir, a.Warnings, a.Loc = "/board/.furrow", []string{"clamped"}, jst
@@ -498,6 +498,7 @@ func TestPreviewForkFieldsClassified(t *testing.T) {
 	a.bodiesTouched = map[string]bool{"t-0001": true}
 	a.bodyBefore = map[string]bodyState{"t-0001": {}}
 	a.preEpics, a.postEpics, a.epicsWritten = []core.Epic{{ID: "e-0001"}}, []core.Epic{{ID: "e-0001"}}, true
+	a.epicsFound = []core.Epic{{ID: "e-0001"}}
 	a.boardLock, a.stdinKept, a.syncing = &dirlock.Lock{}, true, true
 	a.reading, a.readMark, a.askingLock = true, pullOver+"1 1\n", func() {}
 	a.As = "thread-7"

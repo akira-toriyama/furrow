@@ -110,6 +110,18 @@ func emitMutationVerb(a *app.App, verb func() string, mutate func() (*core.Task,
 	return nil
 }
 
+// printBodyWrite reports one write of a body as the mutation of the entity the
+// body belongs to: a task's envelope, with the `before` its own read found
+// (emitMutation), or an epic's.
+func printBodyWrite(a *app.App, verb string, w app.BodyWrite, extra map[string]any) {
+	if w.Epic != nil {
+		printEpicMutation(a, verb, w.EpicBefore, w.Epic, extra)
+		return
+	}
+	printNotes(a)
+	printMutation(verb, a.Before(w.Task.ID), w.Task, extra)
+}
+
 // emitMutationManyWith is emitMutation for a batch mutator: one {before,after,
 // changed} envelope per task, in the batch's (deduped) input order — --json
 // ALWAYS an array (a single id is a one-element array: a command whose Use
@@ -595,46 +607,26 @@ func newNoteCmd() *cobra.Command {
 			if prepend {
 				key = "prepended"
 			}
-			var sec core.Section
-			effect := func() map[string]any {
-				return sectionEffect(map[string]any{key: strings.TrimRight(text, "\n")}, sec)
-			}
 			// One read of the board says which entity the ref names, and the
-			// task's write starts from it (app.Route).
-			route, rerr := a.Route(args[0])
-			if rerr != nil {
-				return rerr
+			// write starts from it (app.Route).
+			route, err := a.Route(args[0])
+			if err != nil {
+				return err
 			}
-			if route.Epic {
-				var before, after *core.Epic
-				var nerr error
-				switch {
-				case in != "":
-					before, after, sec, nerr = a.EpicNoteToSection(args[0], in, text)
-				case prepend:
-					before, after, nerr = a.EpicPrependNote(args[0], text)
-				default:
-					before, after, nerr = a.EpicNote(args[0], text)
-				}
-				if nerr != nil {
-					return nerr
-				}
-				printEpicMutation(a, "noted", before, after, effect())
-				return nil
+			var w app.BodyWrite
+			switch {
+			case in != "":
+				w, err = route.AddNoteToSection(in, text)
+			case prepend:
+				w, err = route.PrependNote(text)
+			default:
+				w, err = route.AddNote(text)
 			}
-			return emitMutationWith(a, "noted",
-				func() (after *core.Task, err error) {
-					switch {
-					case in != "":
-						after, sec, err = route.AddNoteToSection(in, text)
-					case prepend:
-						after, err = route.PrependNote(text)
-					default:
-						after, err = route.AddNote(text)
-					}
-					return after, err
-				},
-				func(*core.Task) map[string]any { return effect() })
+			if err != nil {
+				return err
+			}
+			printBodyWrite(a, "noted", w, sectionEffect(map[string]any{key: strings.TrimRight(text, "\n")}, w.Section))
+			return nil
 		},
 	}
 	cmd.Flags().BoolVar(&prepend, "prepend", false, "put the paragraph first (right after the # title line, else at the top) instead of last")

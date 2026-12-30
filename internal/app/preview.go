@@ -243,7 +243,7 @@ func (a *App) forkOnto(st *previewStore, clk core.Clock) *App {
 		sleep:         a.sleep,
 		// Zero: AutoCommit (a fork has nothing to commit) and every piece of
 		// per-process write state — notes, bodiesTouched and bodyBefore, the
-		// pre/post write snapshots and their epic twins — and boardLock: the
+		// pre/post write snapshots, their epic twins and epicsFound — and boardLock: the
 		// lock is the process's, held (or not) by a, and a fork writes nothing
 		// to wait for, nor keeps a stdin (stdinKept). syncing and Waiting
 		// likewise: a fork runs no Sync, and it opens no read of its own

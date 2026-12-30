@@ -93,6 +93,21 @@ func (a *App) checkEpicIDs() error {
 	return epicIDs(a.Store, false)
 }
 
+// checkEpicIDsIn is checkEpicIDs for a verb that holds the board's epics as
+// one read found them. Each shard is one of them (Store.LoadEpics), so their
+// ids alone say whether a write is refused; the shards are read again only
+// to word the refusal, which names the files.
+func (a *App) checkEpicIDsIn(epics []core.Epic) error {
+	recs := make([]*core.Epic, len(epics))
+	for i := range epics {
+		recs[i] = &epics[i]
+	}
+	if core.EpicShards.CheckSave(recs, func() ([]core.ShardName, error) { return nil, nil }) == nil {
+		return nil
+	}
+	return a.checkEpicIDs()
+}
+
 // heldEpicShards is the board's epic shards for lint's empty-id finding,
 // which names the file of an epic with no id. Asked only when there is one,
 // and a store it cannot list names none.
@@ -101,16 +116,11 @@ func (a *App) heldEpicShards() []core.ShardName {
 	return names
 }
 
-// resolveEpicRecord is ResolveEpic that returns the epic itself, from the one
-// read of the epics the reference was resolved against: found by the id its
-// shard holds, as a task is, not by the name of its file — the store files it
-// under its id at the next write (Store.SaveEpic), but until then a hand edit
-// may have put it under another name.
-func (a *App) resolveEpicRecord(ref string) (*core.Epic, error) {
-	epics, err := a.Store.LoadEpics()
-	if err != nil {
-		return nil, err
-	}
+// epicRecordIn is resolveEpicIn that returns the epic itself, one of epics:
+// found by the id its shard holds, as a task is, not by the name of its file —
+// the store files it under its id at the next write (Store.SaveEpic), but
+// until then a hand edit may have put it under another name.
+func (a *App) epicRecordIn(ref string, epics []core.Epic) (*core.Epic, error) {
 	id, err := a.resolveEpicIn(ref, epics)
 	if err != nil {
 		return nil, err
@@ -119,4 +129,27 @@ func (a *App) resolveEpicRecord(ref string) (*core.Epic, error) {
 		return e, nil
 	}
 	return nil, core.NotFound(id)
+}
+
+// epicToWrite is the epic ref names among epics — the board's, as one read
+// found them — for the verb that goes on to write it (mutateEpic). u is that
+// write, for the miss on a ref that is a task's id (epicSubjectMiss). The
+// write is refused here, ahead of anything it writes before the epic, on a
+// board every write of an epic is refused on (checkEpicIDsIn), and the read
+// is kept as the epics before it (saveEpic), which is one read of the board
+// fewer for each.
+func (a *App) epicToWrite(ref string, u taskUse, epics []core.Epic) (*core.Epic, error) {
+	e, err := a.epicRecordIn(ref, epics)
+	if err != nil {
+		return nil, a.epicSubjectMiss(ref, u, err)
+	}
+	if err := a.checkEpicIDsIn(epics); err != nil {
+		return nil, err
+	}
+	// Copies: the write edits e, which is one of epics, in place.
+	a.epicsFound = make([]core.Epic, len(epics))
+	for i := range epics {
+		a.epicsFound[i] = core.CloneEpic(epics[i])
+	}
+	return e, nil
 }

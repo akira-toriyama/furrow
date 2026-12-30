@@ -385,8 +385,8 @@ func (a *App) Set(id string, o SetOpts) (*core.Task, []core.PriorityChange, *Rep
 		return nil, nil, nil, err
 	}
 	if !idx.Has(id) && len(a.otherKind([]string{id}, true)) > 0 {
-		// The miss mutateInPostAt would return, naming `epic set` with the
-		// flags given: an epic's id is no typo.
+		// The miss mutateIn would return, naming `epic set` with the flags
+		// given: an epic's id is no typo.
 		return nil, nil, nil, a.notFoundTaskAs(id, o.asEpicUse())
 	}
 	dates, err := a.resolveDates(o)
@@ -409,14 +409,14 @@ func (a *App) Set(id string, o SetOpts) (*core.Task, []core.PriorityChange, *Rep
 	now := a.Clock.Now()
 	forks := a.forkGuardFor(idx, o, []string{id})
 	prose := map[string]string{}
-	// applySet does the whole edit against the task mutateInPostAt hands it (the
-	// stamp is the skeleton's); the occurrence
-	// a `--lane done` mints goes in through the post hook — inserting moves the
-	// index's backing array, so it must wait until every task pointer is dead.
+	// applySet does the whole edit against the task mutateIn hands it (the
+	// stamp is the skeleton's); the occurrence a `--lane done` mints goes in
+	// through the post hook — inserting moves the index's backing array, so it
+	// must wait until every task pointer is dead.
 	// The anchor epic's missing day is refused there too, first: after
 	// not-found and every refusal of the task's own, the
 	// way SetMany refuses it after its loop (resolveAnchorRef).
-	saved, err := a.mutateInPostAt(idx, id, now, func(*core.Task) error {
+	saved, err := a.mutateIn(idx, id, now, func(*core.Task) error {
 		renumbered, occurrence, report, err = a.applySet(idx, id, o, dates, anchor, epic, now, nil, forks, prose)
 		return err
 	}, func(idx *core.Index) (map[string]string, error) {

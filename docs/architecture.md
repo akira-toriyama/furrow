@@ -364,8 +364,8 @@ authoritative list is the exported method set of [`internal/app`](../internal/ap
 One place for every edit keeps the invariants from being re-implemented. `App.load()` canonicalizes on
 every read, so reads see lane→priority→id order despite hand-edits.
 
-**Every verb reads the board once** — writes through `App.mutate`/`mutateIn`
-(a verb that validates first applies against the index it holds: `App.Route`
+**Every verb reads the board once** — writes through `App.mutateIn`/`mutateEpic`
+(a verb that validates first applies against the read it holds: `App.Route`
 for `note`/`edit`; the reported `before` is `App.Before`), and
 the reads through one snapshot (`epicDetailIn`, `epicMemberStats`; `ls` and
 `next` share a `ReadRun` with their notes' counts, a search a `SearchRun`). A second load is a second snapshot: `check` once range-checked

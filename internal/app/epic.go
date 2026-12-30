@@ -8,14 +8,13 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 // The epic entity's app layer: the single mutation funnel for epics, shaped like
 // repo.go. Every edit to an existing epic goes through
-// mutateEpicStamping (via mutateEpic / editEpicProse) so the `updated` stamp
+// mutateEpic (a body's write by way of editProse) so the `updated` stamp
 // and the store call live in one place.
 
 // EpicItem is one `epic ls` row: the epic plus its derived member roll-up.
@@ -416,9 +415,6 @@ func (a *App) LaneIsStaged(lane string) bool {
 //
 // The third result is the anchor report: nil unless --anchor/--clear-anchor
 // was requested, else what the day change did to the followers (AnchorPlan).
-// A MOVE writes the followers' index and then the epic, and a rename writes the
-// body's heading between the two; the order, and what each failure leaves
-// behind, are reasoned where the writes are made, below.
 func (a *App) EpicSet(ref string, o EpicSetOpts) (*core.Epic, *core.Epic, *AnchorPlan, error) {
 	before, after, plan, _, err := a.EpicSetSpliced(ref, o)
 	return before, after, plan, err
@@ -433,34 +429,10 @@ type EpicSplice struct {
 // EpicSetSpliced is EpicSet plus the epic a --splice wrote: nil unless
 // o.Splice handed the edited epic's old successor to the new one.
 //
-// The new successor is written BEFORE the edited epic. If the second save then
-// fails, A→S and B→S both stand — two epics declaring one successor, a state
-// EpicSet allows — and the same command re-run finishes the splice (B already
-// leading to S is not a refusal). The other order would leave A→B with S
-// declared by nobody, the broken chain --splice exists to avoid.
-//
-// Where the store is guarded, the saves of one set are one write (whole): a
-// failure or a stop between two of them is undone, and what the order leaves
-// behind is what an unguarded store still gets.
+// The saves of one set are one write (whole): the followers an anchor moves,
+// the heading a rename moves and the epic a splice hands over to land with the
+// epic, or none of them does.
 func (a *App) EpicSetSpliced(ref string, o EpicSetOpts) (before, after *core.Epic, plan *AnchorPlan, spliced *EpicSplice, err error) {
-	write := func() error {
-		before, after, plan, spliced, err = a.epicSetSpliced(ref, o)
-		return err
-	}
-	// More than the epic's own shard: the followers an anchor moves, the
-	// heading a rename moves, the epic a splice hands over to.
-	if o.Anchor != nil || o.Title != nil || o.Splice {
-		err = a.whole(write)
-	} else {
-		err = write()
-	}
-	if err != nil {
-		return nil, nil, nil, nil, err
-	}
-	return before, after, plan, spliced, nil
-}
-
-func (a *App) epicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic, *AnchorPlan, *EpicSplice, error) {
 	if o.empty() {
 		return nil, nil, nil, nil, core.Validationf(ref, "epic set needs at least one change (%s)", flagNames(o.requested()))
 	}
@@ -493,18 +465,15 @@ func (a *App) epicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic,
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-	var (
-		idx  *core.Index
-		plan *AnchorPlan
-	)
+	var idx *core.Index
 	if o.Anchor != nil || o.ClearAnchor {
 		if idx, err = a.load(); err != nil {
 			return nil, nil, nil, nil, err
 		}
 	}
 	// A successor and a dep are judged against the whole epic set (resolution,
-	// the chain walk, the dep graph), which the single-shard mutate below
-	// never loads.
+	// the chain walk, the dep graph), in a read of its own: the epic the write
+	// edits is not one of these, so the rules read the board as it stands.
 	var epics []core.Epic
 	var waiting map[string]bool // the contradictions the board already had
 	successor := ""
@@ -520,27 +489,21 @@ func (a *App) epicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic,
 			return nil, nil, nil, nil, a.epicRefMiss(*o.Successor, err)
 		}
 	}
-	// The followers' index is written BEFORE the epic (mutateEpicStamping's
-	// beforeSave): a refused index save then leaves the epic's day where it
-	// was, so the same command re-run moves them. An epic save failing after
-	// the followers landed is the one window left; the reverse moves are
-	// applied best-effort so a re-run does not shift them twice.
-	followersSaved := false
-	// A rename's heading sync is the last write before the epic: after the
-	// followers, so a refused follower save leaves the body's heading where
-	// the title still is. The epic save failing after it is the
-	// one window left, and the old body is put back best-effort — under
-	// renameHeading's rule a heading left ahead of its title would read as
-	// hand-written to every later rename.
-	var boxID, titleWas, titleNow, bodyWas string
-	headingSynced := false
+	found, err := a.Store.LoadEpics()
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	box, err := a.epicToWrite(ref, taskUse{cmd: "set", flags: givenFlags(o.requested())}, found)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	var boxID, titleWas, titleNow string
 	// --splice: the epic that takes over the old successor, and that successor.
 	var (
 		spliceInto *core.Epic
 		spliceTo   string
-		spliced    *EpicSplice
 	)
-	before, after, err := a.mutateEpicStamping(ref, taskUse{cmd: "set", flags: givenFlags(o.requested())}, false, func(e *core.Epic) error {
+	edit := func(e *core.Epic) error {
 		boxID, titleWas = e.ID, e.Title
 		handOver := e.Successor
 		refs := epicFieldRefs{successor: successor, epics: epics, lanes: a.EpicLanes(), meta: meta}
@@ -584,13 +547,16 @@ func (a *App) epicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic,
 		}
 		plan = p
 		return nil
-	}, inOrder(func() error {
+	}
+	// What the edit entails beside the epic's own shard, written before it:
+	// refused, they leave the epic as it was, and the day they are computed
+	// from with it.
+	entailed := inOrder(func() error {
 		if plan != nil && len(plan.Moves) > 0 {
 			applyAnchorMoves(idx, plan, a.Clock.Now())
 			if err := a.saveIndex(idx); err != nil {
 				return err
 			}
-			followersSaved = true
 		}
 		if titleNow == titleWas {
 			return nil
@@ -603,18 +569,12 @@ func (a *App) epicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic,
 		if !changed {
 			return nil
 		}
-		if err := a.saveBody(boxID, next); err != nil {
-			return err
-		}
-		bodyWas, headingSynced = body, true
-		return nil
+		return a.saveBody(boxID, next)
 	}, func() error {
-		// Last before the epic, so a failure here undoes the two writes above
-		// (the error path below) and leaves no epic changed.
 		if spliceInto == nil {
 			return nil
 		}
-		nb, na, err := a.mutateEpicLoaded(spliceInto, false, func(n *core.Epic) error {
+		nb, na, err := a.mutateEpic(spliceInto, false, func(n *core.Epic) error {
 			n.Successor = spliceTo
 			return nil
 		}, nil)
@@ -623,15 +583,19 @@ func (a *App) epicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic,
 		}
 		spliced = &EpicSplice{Before: nb, After: na}
 		return nil
-	}))
+	})
+	write := func() error {
+		before, after, err = a.mutateEpic(box, false, edit, entailed)
+		return err
+	}
+	// More than the epic's own shard: the followers an anchor moves, the
+	// heading a rename moves, the epic a splice hands over to.
+	if o.Anchor != nil || o.Title != nil || o.Splice {
+		err = a.whole(write)
+	} else {
+		err = write()
+	}
 	if err != nil {
-		if headingSynced {
-			_ = a.saveBody(boxID, bodyWas)
-		}
-		if followersSaved {
-			revertAnchorMoves(idx, plan)
-			_ = a.saveIndex(idx)
-		}
 		return nil, nil, nil, nil, err
 	}
 	return before, after, plan, spliced, nil
@@ -914,147 +878,10 @@ func checkSuccessor(e *core.Epic, successor string, epics []core.Epic, lanes cor
 	return nil
 }
 
-// EpicNote appends text as a new paragraph to an EPIC's body AND stamps the
-// epic's Updated — AddNote's epic twin, and deliberately the SAME operation
-// rather than a second one wearing an epic's name: epic bodies live in the
-// task bodies/ directory (see core.BodyPath), the placement is shared
-// (notePlace), and the only thing that differs is which shard's `updated`
-// moves. That is why `furrow note` routes to it (RefTargetsEpic) instead of
-// growing an `epic note` verb — an epic's progress record is not a different
-// kind of writing.
-//
-// The write ORDER matches AddNote's: the body lands inside the mutate closure,
-// i.e. before the shard that stamps Updated is saved, and the two are one
-// write (editEpicProse).
-//
-// ref resolves like every other epic reference (ResolveEpic) — so an unknown
-// epic is exit 2 with candidates, not the task path's exit 1. An
-// empty/whitespace-only note is exit 2, checked BEFORE resolution exactly as
-// AddNote checks it before the index load.
-func (a *App) EpicNote(ref, text string) (*core.Epic, *core.Epic, error) {
-	before, after, _, err := a.noteEpicProse(ref, text, noteLast)
-	return before, after, err
-}
-
-// EpicPrependNote is PrependNote's epic twin, exactly as EpicNote is AddNote's:
-// the same placement rule on the same bodies/ file, and only the shard whose
-// `updated` moves differs. `furrow note --prepend` routes here by membership.
-func (a *App) EpicPrependNote(ref, text string) (*core.Epic, *core.Epic, error) {
-	before, after, _, err := a.noteEpicProse(ref, text, noteFirst)
-	return before, after, err
-}
-
-// EpicNoteToSection is AddNoteToSection's epic twin: the same placement on the
-// same bodies/ file, the section returned for the same reason.
-func (a *App) EpicNoteToSection(ref, section, text string) (*core.Epic, *core.Epic, core.Section, error) {
-	return a.noteEpicProse(ref, text, noteIn(section))
-}
-
-// noteEpicProse is noteProse for an epic.
-func (a *App) noteEpicProse(ref, text string, place notePlace) (before, after *core.Epic, sec core.Section, err error) {
-	if text, err = normalizeNote(ref, text); err != nil {
-		return nil, nil, core.Section{}, err
-	}
-	var repeated []string
-	var wrote bool
-	before, after, sec, wrote, err = a.editEpicProse(ref, nil, func(id, _, body string) (string, core.Section, error) {
-		next, sec, err := place(id, body, text)
-		if err == nil {
-			repeated = core.RepeatedHeadings(body, next)
-		}
-		return next, sec, err
-	})
-	if err == nil && wrote {
-		a.noteRepeated(nil, after.ID, repeated)
-	}
-	return before, after, sec, err
-}
-
-// EpicSetBody replaces an EPIC's entire body AND stamps the epic's Updated —
-// SetBody's epic twin, routed to by `furrow edit --body` exactly as EpicNote is
-// by `furrow note` (membership decides, never the id's prefix), and the same
-// operation rather than a second one wearing an epic's name: the bodies/
-// directory is shared and only the shard whose `updated` moves differs. The
-// empty-replacement check runs BEFORE resolution, matching EpicNote's order.
-//
-// replaced is SetBody's: a body already equal to the normalized text is left
-// alone and the epic keeps its clock. expectUpdated is SetBody's too: the
-// epic's own `updated` is what it is compared with (staleRead).
-func (a *App) EpicSetBody(ref, text string, expectUpdated *time.Time) (*core.Epic, *core.Epic, bool, error) {
-	text, err := normalizeBody(ref, text)
-	if err != nil {
-		return nil, nil, false, err
-	}
-	before, after, _, replaced, err := a.editEpicProse(ref, expectUpdated, wholeBody(text))
-	return before, after, replaced, err
-}
-
-// EpicSetSection is SetSection's epic twin, as EpicSetBody is SetBody's.
-func (a *App) EpicSetSection(ref, section, text string, expectUpdated *time.Time) (*core.Epic, *core.Epic, core.Section, bool, error) {
-	return a.editEpicProse(ref, expectUpdated, sectionBody(section, text))
-}
-
-// EpicReplaceInBody is ReplaceInBody's epic twin. The title line is held only
-// while it reads the title, when `furrow epic set --title` changes both: a
-// heading of the epic's own words is changed in the body and nowhere else
-// (renameHeading).
-func (a *App) EpicReplaceInBody(ref string, reps []core.Replacement, expectUpdated *time.Time) (*core.Epic, *core.Epic, bool, error) {
-	before, after, _, replaced, err := a.editEpicProse(ref, expectUpdated, func(id, title, body string) (string, core.Section, error) {
-		rename := ""
-		if _, ln := core.TitleLine(body); ln == "# "+title {
-			rename = "furrow epic set " + id + " --title"
-		}
-		next, err := core.ReplaceText(id, body, rename, reps)
-		return next, core.Section{}, err
-	})
-	return before, after, replaced, err
-}
-
-// editEpicProse is editProse for an epic: the one write of an epic's body.
-// The body is the epic's content but lives outside the shard, so the shard
-// comparison structurally cannot see it: a body that is written stamps
-// Updated in fn, unconditionally — the task side draws exactly the same line
-// (mutateProse) — and one that edit leaves as it stands stamps nothing.
-//
-// The body and the shard that stamps it are one write (whole), as a task's
-// are: a note is not idempotent, so a stop between the two left it for the
-// re-run to write a second time.
-func (a *App) editEpicProse(ref string, expectUpdated *time.Time, edit bodyEdit) (before, after *core.Epic, sec core.Section, wrote bool, err error) {
-	err = a.whole(func() (err error) {
-		before, after, err = a.mutateEpic(ref, func(e *core.Epic) error {
-			cur, err := a.Store.LoadBody(e.ID)
-			if err != nil {
-				return err
-			}
-			next, s, err := edit(e.ID, e.Title, cur)
-			if sec = s; err == nil && next == cur {
-				return nil
-			}
-			if stale := staleRead(e.ID, e.Updated, expectUpdated); stale != nil {
-				return stale
-			}
-			if err != nil {
-				return err
-			}
-			if err := a.saveBody(e.ID, next); err != nil {
-				return err
-			}
-			wrote = true
-			e.Updated = a.Clock.Now()
-			return nil
-		})
-		return err
-	})
-	if err != nil {
-		return nil, nil, core.Section{}, false, err
-	}
-	return before, after, sec, wrote, nil
-}
-
 // Route is a ref of an id-keyed command read on the board: whether it belongs
 // to the EPIC store rather than the task index — the one routing decision
-// behind `furrow note` / `edit` / `show` taking either entity — and the index
-// that was loaded to say so.
+// behind `furrow note` / `edit` / `show` taking either entity — and what was
+// loaded to say so.
 //
 // MEMBERSHIP in the epic store decides, never the id's prefix, so a custom
 // [ids] prefix cannot fool the routing — and a prefix guess really does
@@ -1072,10 +899,10 @@ func (a *App) editEpicProse(ref string, expectUpdated *time.Time, edit bodyEdit)
 // `e-` id, deserves the epic resolver's exit 2 + candidates, an unknown task id
 // the task path's exit 1), never where a write lands.
 //
-// The writes of a task's body are asked of the Route (AddNote, SetBody, …),
-// and the first one starts from the index the ref was read on: routed by the
-// App and then written by id, a note loaded the board twice (t-r7fw). A write
-// to an epic resolves the ref itself (EpicNote, EpicSetBody, …).
+// The writes of a body are asked of the Route (AddNote, SetBody, …), and the
+// first one starts from what the ref was read on, the index for a task and
+// the epics for an epic: routed by the App and then written by id, a note
+// read the board again for the write (t-r7fw, t-7fdv).
 type Route struct {
 	// Epic says the ref goes to the epic path: it resolves to an epic, or the
 	// epic resolver's error is the one the caller is owed.
@@ -1085,6 +912,10 @@ type Route struct {
 	ref string
 	// idx is the load the ref was read on, until a write takes it (board).
 	idx *core.Index
+	// epics is the epics the ref was read against, when it was no task's
+	// (held), until a write takes them (epicsRead).
+	epics []core.Epic
+	held  bool
 }
 
 // Route reads ref on the board. It returns an error only when the store cannot
@@ -1092,11 +923,8 @@ type Route struct {
 // what keeps the write paths' own validation order intact (an empty note is
 // still exit 2 before any lookup).
 func (a *App) Route(ref string) (*Route, error) {
-	idx, epic, miss, err := a.routeRef(ref)
-	if err != nil {
-		return nil, err
-	}
-	return &Route{Epic: epic || miss != nil, a: a, ref: ref, idx: idx}, nil
+	r, _, err := a.routeRef(ref)
+	return r, err
 }
 
 // board is the index a write of the route's task starts from: the load the ref
@@ -1111,11 +939,25 @@ func (r *Route) board() (*core.Index, error) {
 	return r.a.load()
 }
 
+// epicsRead is board for the route's epic: the epics the ref was read against,
+// handed out once for the same reason.
+func (r *Route) epicsRead() ([]core.Epic, error) {
+	if r.held {
+		epics := r.epics
+		r.epics, r.held = nil, false
+		return epics, nil
+	}
+	return r.a.Store.LoadEpics()
+}
+
 // RefTargetsEpic is Route's answer alone, for a caller that makes no write
 // after it.
 func (a *App) RefTargetsEpic(ref string) (bool, error) {
-	_, epic, miss, err := a.routeRef(ref)
-	return epic || miss != nil, err
+	r, _, err := a.routeRef(ref)
+	if err != nil {
+		return false, err
+	}
+	return r.Epic, nil
 }
 
 // EpicRefMiss is the epic resolution's own verdict on a ref `show` could not
@@ -1126,36 +968,39 @@ func (a *App) RefTargetsEpic(ref string) (bool, error) {
 // reader of the kind). nil for a ref that is a task, resolves to an epic (which
 // the batch read handles itself), or reads as neither.
 func (a *App) EpicRefMiss(ref string) (*core.Error, error) {
-	_, _, miss, err := a.routeRef(ref)
+	_, miss, err := a.routeRef(ref)
 	return miss, err
 }
 
 // routeRef is the one reading of a ref that may name either entity, shared by
 // the read (`show`) and the writes (`note`, `edit`) so they cannot answer the
-// same ref with different kinds. epic is true for a ref that names no task
-// and resolves to one epic. miss is the epic resolver's error for a ref that
-// reads as an epic and names none: several epics match it, or it is shaped
-// like an epic id. A task, and a ref that reads as neither, have both zero.
-// idx is the index it loaded to ask.
-func (a *App) routeRef(ref string) (idx *core.Index, epic bool, miss *core.Error, err error) {
-	idx, err = a.load()
+// same ref with different kinds. The Route's Epic is true for a ref that
+// names no task and resolves to one epic, and for one with a miss: the epic
+// resolver's error for a ref that reads as an epic and names none — several
+// epics match it, or it is shaped like an epic id. A task, and a ref that
+// reads as neither, have neither. The Route holds what was loaded to ask.
+func (a *App) routeRef(ref string) (r *Route, miss *core.Error, err error) {
+	idx, err := a.load()
 	if err != nil {
-		return nil, false, nil, err
+		return nil, nil, err
 	}
+	r = &Route{a: a, ref: ref, idx: idx}
 	if idx.Has(idx.ResolveID(ref)) {
-		return idx, false, nil, nil
+		return r, nil, nil
 	}
-	epics, err := a.Store.LoadEpics()
-	if err != nil {
-		return nil, false, nil, err
+	if r.epics, err = a.Store.LoadEpics(); err != nil {
+		return nil, nil, err
 	}
-	if _, err = a.resolveEpicIn(ref, epics); err == nil {
-		return idx, true, nil, nil
+	r.held = true
+	if _, err = a.resolveEpicIn(ref, r.epics); err == nil {
+		r.Epic = true
+		return r, nil, nil
 	}
 	if ce := core.AsError(err); ce.Kind == core.KindEpicAmbiguous || a.isEpicIDShape(ref) {
-		return idx, false, ce, nil
+		r.Epic = true
+		return r, ce, nil
 	}
-	return idx, false, nil, nil
+	return r, nil, nil
 }
 
 // isIDShape reports whether ref LOOKS like a task's id or an epic's, in any
@@ -1395,41 +1240,21 @@ func (a *App) epicsByTitle(epics []core.Epic, fits func(title string) bool) []st
 	return hits
 }
 
-// mutateEpic is the single write funnel: load, apply, stamp `updated` when the
-// edit changed the epic's shard, save.
-func (a *App) mutateEpic(ref string, fn func(*core.Epic) error) (*core.Epic, *core.Epic, error) {
-	return a.mutateEpicStamping(ref, taskUse{}, false, fn, nil)
-}
-
-// mutateEpicStamping is the one epic write skeleton. u is the write, for the
-// miss on a ref that is a task's id (epicSubjectMiss). beforeSave, when given,
-// runs after fn and the guards and BEFORE the epic is written: the place for a
-// write the epic's edit entails on another store (the followers an anchor move
-// re-dates) — its refusal must leave the epic untouched, or a re-run computes
-// a delta of zero against a day that already landed and the followers never
-// catch up (t-r6vt).
-func (a *App) mutateEpicStamping(ref string, u taskUse, alwaysStamp bool, fn func(*core.Epic) error, beforeSave func() error) (*core.Epic, *core.Epic, error) {
-	e, err := a.resolveEpicRecord(ref)
-	if err != nil {
-		return nil, nil, a.epicSubjectMiss(ref, u, err)
-	}
-	if err := a.checkEpicIDs(); err != nil {
-		return nil, nil, err
-	}
-	return a.mutateEpicLoaded(e, alwaysStamp, fn, beforeSave)
-}
-
-// mutateEpicLoaded is mutateEpicStamping on an epic the caller already holds —
-// the write half, for a verb that resolved and judged the epic on its own
-// snapshot (EpicMove's rules) and must write that same epic.
-func (a *App) mutateEpicLoaded(e *core.Epic, alwaysStamp bool, fn func(*core.Epic) error, beforeSave func() error) (*core.Epic, *core.Epic, error) {
+// mutateEpic is the one write of an epic, on the epic e its caller resolved
+// and judged on its own read of the board (epicToWrite; EpicMove's rules):
+// apply fn, stamp `updated` when the edit changed the epic's shard — or
+// whatever it changed, with alwaysStamp, for an edit whose change is in the
+// body, which the shard cannot show — and save.
+//
+// beforeSave, when given, runs after fn and BEFORE the epic is written: the
+// place for a write the epic's edit entails on another store (the followers
+// an anchor move re-dates) — its refusal must leave the epic untouched, or a
+// re-run computes a delta of zero against a day that already landed and the
+// followers never catch up (t-r6vt).
+func (a *App) mutateEpic(e *core.Epic, alwaysStamp bool, fn func(*core.Epic) error, beforeSave func() error) (*core.Epic, *core.Epic, error) {
 	// A value copy shares the epic's maps and slices with the edit fn is about
-	// to make, so `before` would already show the new meta (t-r6vt): clone
-	// every reference field.
-	before := *e
-	before.Labels = slices.Clone(e.Labels)
-	before.Meta = e.Meta.Clone()
-	before.Deps = slices.Clone(e.Deps)
+	// to make, so `before` would already show the new meta (t-r6vt).
+	before := core.CloneEpic(*e)
 	snap, err := core.MarshalEpic(e)
 	if err != nil {
 		return nil, nil, err

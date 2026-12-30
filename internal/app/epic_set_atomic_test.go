@@ -38,34 +38,6 @@ func TestEpicSetAnchorRefusedFollowerSaveLeavesTheBoxUntouched(t *testing.T) {
 	}
 }
 
-// refusingEpicSave is the epic's own store refusing after the followers landed.
-type refusingEpicSave struct{ Store }
-
-func (refusingEpicSave) SaveEpic(*core.Epic) error { return errors.New("epic refused") }
-
-func TestEpicSetAnchorRefusedBoxSaveRevertsTheFollowers(t *testing.T) {
-	a, _, epic, follower, _, _, _ := anchorFixture(t)
-	wasDue := dueOf(t, a, follower.ID)
-	begins := mustAdd(t, a, "begins", AddOpts{Epic: epic, Start: "2026-11-02T09:00", Follows: epic})
-	both := mustAdd(t, a, "both", AddOpts{Epic: epic, Start: "2026-11-02", Due: "2026-11-09", Follows: epic})
-	inner := a.Store
-	a.Store = refusingEpicSave{inner}
-	day := "2026-11-28"
-	if _, _, _, err := a.EpicSet(epic, EpicSetOpts{Anchor: &day}); err == nil {
-		t.Fatal("the refused epic save must surface")
-	}
-	a.Store = inner
-	if got := dueOf(t, a, follower.ID); !got.Equal(wasDue) {
-		t.Fatalf("follower left at %s after the epic save was refused (want %s back)", got, wasDue)
-	}
-	for _, was := range []*core.Task{begins, both} {
-		if got := stored(t, a, was.ID); !sameInstant(got.Start, was.Start) || !sameInstant(got.Due, was.Due) {
-			t.Errorf("%s left at start %s, due %s after the epic save was refused (want %s, %s back)",
-				was.Title, whenOf(got.Start), whenOf(got.Due), whenOf(was.Start), whenOf(was.Due))
-		}
-	}
-}
-
 // The envelope's `before` is a snapshot, not a view sharing the epic's maps and
 // slices with the edit: --meta showed the new map on both sides and `changed`
 // omitted it.
