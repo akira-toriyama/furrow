@@ -411,7 +411,7 @@ A bad key or value never stops a command: it falls back to the default, and `fur
 | `board` | Print the board in use: its store, mode, scope, lanes and schema | — |
 | `doctor [dir...]` | Check this machine's setup: config, boards, scopes, git freshness | — |
 | `edit <id>` | Edit a task's or an epic's body: all, one section, or some strings | `--body`, `--body-file`, `--expect-updated`, `--replace`, `--section` |
-| `note <id> [<text>]` | Append a paragraph to the body of a task or an epic | `--file`, `--prepend`, `--section` |
+| `note <id> [<text>]` | Append a paragraph to the body of a task or an epic | `--after`, `--before`, `--file`, `--prepend`, `--section` |
 | `reconcile <id>...` | Record that a task was re-read after a dep closed and is unchanged | — |
 | `attach <id> <file>` | Copy a file into the board and link it from a task's body | — |
 | `done [<id>...]` | Move tasks into the done lane (stamps closed) | `--all-repos`, `--note`, `-q/--query`, `--yes` |

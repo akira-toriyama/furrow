@@ -52,7 +52,7 @@ func TestAnUnknownFlagNamesTheCommandsFlags(t *testing.T) {
 		candidates []string
 	}{
 		// The same flag with a word more, or less.
-		{[]string{"note", "t-x", "--body-file", "p.md"}, "`furrow note` takes --file, ", []string{"--file"}},
+		{[]string{"note", "t-x", "--body-file", "p.md"}, "`furrow note` takes --after, --before, --file, ", []string{"--file"}},
 		{[]string{"edit", "t-x", "--file", "p.md"}, "`furrow edit` takes --body, --body-file, ", []string{"--body-file"}},
 		{[]string{"add", "x", "--add-dep", "t-y"}, "`furrow add` takes ", []string{"--dep"}},
 		{[]string{"set", "t-x", "--dep", "t-y"}, "`furrow set` takes ", []string{"--add-dep"}}, // not --rm-dep

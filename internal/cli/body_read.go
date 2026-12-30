@@ -72,11 +72,30 @@ func sectionEffect(extra map[string]any, sec core.Section) map[string]any {
 	return mergeExtra(extra, map[string]any{"section": sec.Heading})
 }
 
-// inSection is what sectionEffect's key adds to a write's text line, after
-// the id: ` in ## heading`.
+// besideEffect is sectionEffect for a note put beside a line: the line as the
+// body has it, under the key that says which side of it the note is on
+// (`before` and `after` are the envelope's own).
+func besideEffect(extra map[string]any, line string, after bool) map[string]any {
+	switch {
+	case line == "":
+		return extra
+	case after:
+		return mergeExtra(extra, map[string]any{"after_line": line})
+	}
+	return mergeExtra(extra, map[string]any{"before_line": line})
+}
+
+// inSection is what the key of the place a write reached adds to its text
+// line, after the id: ` in ## heading` for sectionEffect's, and ` before
+// "line"` or ` after "line"` for besideEffect's, a long line cut short.
 func inSection(extra map[string]any) string {
 	if h, ok := extra["section"].(string); ok {
 		return " in " + h
+	}
+	for _, side := range []string{"before", "after"} {
+		if line, ok := extra[side+"_line"].(string); ok {
+			return fmt.Sprintf(" %s %q", side, clipValue(line))
+		}
 	}
 	return ""
 }
