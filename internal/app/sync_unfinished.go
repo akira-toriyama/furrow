@@ -229,9 +229,13 @@ func (s *syncRun) endPull(start *gitrepo.PullStart, err error) error {
 		return err
 	}
 	// In a note, since the error may be one a retry leaves behind: no entry goes
-	// untold.
-	if dropped := s.dropHeld(*start); len(dropped) > 0 {
-		s.a.note("this sync's pull stopped, and what this checkout held uncommitted is in the working tree as it was: %s", droppedClause(dropped))
+	// untold. An entry the stop has named by its number stays: that drop failed
+	// a moment ago, and where this one went through, the command the reader was
+	// given took the entry that had moved to the number, or found none (t-rxzd).
+	if !s.copyNamed {
+		if dropped := s.dropHeld(*start); len(dropped) > 0 {
+			s.a.note("this sync's pull stopped, and what this checkout held uncommitted is in the working tree as it was: %s", droppedClause(dropped))
+		}
 	}
 	s.forgetPull()
 	if len(put.Restored)+len(put.Kept) == 0 {

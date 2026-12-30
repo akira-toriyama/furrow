@@ -375,6 +375,9 @@ type syncRun struct {
 	// ends share, "" when upstream has nothing new.
 	start *gitrepo.PullStart
 	fork  string
+	// copyNamed says that the stop of this pull named a stash entry for the
+	// reader to drop (resolveRebaseStop): endPull then leaves the stash alone.
+	copyNamed bool
 	// shardRule is the rule the pull's rebase runs under (keepGitOffShards),
 	// nil outside pullOnce.
 	shardRule *gitrepo.NoLineMerge
@@ -1264,7 +1267,7 @@ func (s *syncRun) unpublished() (*Unpublished, error) {
 // about, and the working tree may hold the failed apply's conflict markers —
 // running more git in it is how the markers get committed.
 func (s *syncRun) pull() error {
-	s.stranded, s.snapshot, s.rebased = false, "", false
+	s.stranded, s.snapshot, s.rebased, s.copyNamed = false, "", false, false
 	// Once for the turn, tries included: see the field.
 	upstream, err := s.r.UpstreamTip(s.ctx, s.branch)
 	if err != nil {
@@ -1850,6 +1853,7 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 	case len(dropped) > 0:
 		msg += broughtBack + droppedClause(dropped)
 	case copied != "":
+		s.copyNamed = true
 		msg += broughtBack + fmt.Sprintf("git's own copy is still in the stash (%s) — `git -C %s stash drop %s` removes that entry, "+
 			"which is not one to pop", copied, core.ShellQuote(r.Toplevel()), core.ShellQuote(copied))
 	}
