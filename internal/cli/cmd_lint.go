@@ -112,7 +112,7 @@ func newLintCmd() *cobra.Command {
 func splitCSV(vals []string) []string {
 	var out []string
 	for _, v := range vals {
-		for _, tok := range strings.Split(v, ",") {
+		for tok := range strings.SplitSeq(v, ",") {
 			if tok = strings.TrimSpace(tok); tok != "" {
 				out = append(out, tok)
 			}

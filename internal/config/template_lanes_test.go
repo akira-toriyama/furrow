@@ -39,7 +39,7 @@ func TestTemplateWritesEveryKeyThatNamesALane(t *testing.T) {
 		"epic.lanes.closed":        list("achieved", "dropped"),
 	} {
 		var got any = doc
-		for _, name := range strings.Split(key, ".") {
+		for name := range strings.SplitSeq(key, ".") {
 			table, _ := got.(map[string]any)
 			got = table[name]
 		}

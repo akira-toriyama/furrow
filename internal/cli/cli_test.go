@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -331,7 +332,7 @@ func TestCLINDJSONEverywhere(t *testing.T) {
 		if strings.Contains(trimmed, "\n  ") {
 			t.Errorf("%s --ndjson should be compact (no indent):\n%s", label, out)
 		}
-		first := strings.SplitN(trimmed, "\n", 2)[0]
+		first, _, _ := strings.Cut(trimmed, "\n")
 		var v any
 		if err := json.Unmarshal([]byte(first), &v); err != nil {
 			t.Errorf("%s --ndjson first line is not JSON: %v\n%s", label, err, out)
@@ -431,12 +432,7 @@ func TestCLIMutationJSONDiff(t *testing.T) {
 		t.Errorf("before/after lane wrong: %q -> %q", res.Before.Lane, res.After.Lane)
 	}
 	has := func(f string) bool {
-		for _, c := range res.Changed {
-			if c == f {
-				return true
-			}
-		}
-		return false
+		return slices.Contains(res.Changed, f)
 	}
 	if !has("lane") || !has("closed") {
 		t.Errorf("changed should list lane+closed, got %v", res.Changed)

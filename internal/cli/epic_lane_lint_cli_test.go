@@ -255,7 +255,7 @@ func TestAllDoneOffersTheStandingLaneToAnActiveEpic(t *testing.T) {
 			}
 			signal := func(id string) string {
 				t.Helper()
-				for _, line := range strings.Split(mustRun(t, "revisit", "--epics"), "\n") {
+				for line := range strings.SplitSeq(mustRun(t, "revisit", "--epics"), "\n") {
 					if strings.Contains(line, id) && strings.Contains(line, "epic-all-done") {
 						return line
 					}

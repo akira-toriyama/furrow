@@ -331,11 +331,8 @@ func DepsDone(t *Task, doneIDs map[string]bool) bool {
 func (idx *Index) Dependents(id string) []Task {
 	var out []Task
 	for i := range idx.Tasks {
-		for _, dep := range idx.Tasks[i].Deps {
-			if dep == id {
-				out = append(out, idx.Tasks[i])
-				break
-			}
+		if slices.Contains(idx.Tasks[i].Deps, id) {
+			out = append(out, idx.Tasks[i])
 		}
 	}
 	return out

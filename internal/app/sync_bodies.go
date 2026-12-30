@@ -871,7 +871,7 @@ func (a *App) mergeBodies(ctx context.Context, r *gitrepo.Repo, start gitrepo.Pu
 		names = append(names, m.base, m.upstream, m.local, m.now)
 	}
 	for path, id := range held {
-		m := meeting{rewritten: rewritten{id: id}, path: path, uncommitted: true, now: "HEAD:" + path,
+		m := meeting{id: id, path: path, uncommitted: true, now: "HEAD:" + path,
 			base: fork + ":" + path, upstream: start.Onto + ":" + path, local: start.Snapshot + ":" + path, tip: start.Head + ":" + path}
 		meets = append(meets, m)
 		names = append(names, m.base, m.upstream, m.local, m.tip, m.now)

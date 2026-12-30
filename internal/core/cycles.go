@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -176,22 +177,15 @@ func isCyclicSCC(scc []string, adj map[string][]string) bool {
 		return true
 	}
 	v := scc[0]
-	for _, w := range adj[v] {
-		if w == v {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(adj[v], v)
 }
 
 // representativeCycle returns a shortest cycle through start within the SCC (a
 // concrete id sequence for the message), using a BFS over the region's internal
 // edges. A self-loop yields the one-node cycle [start].
 func representativeCycle(start string, adj map[string][]string, member map[string]bool) []string {
-	for _, w := range adj[start] {
-		if w == start {
-			return []string{start}
-		}
+	if slices.Contains(adj[start], start) {
+		return []string{start}
 	}
 	prev := map[string]string{}
 	visited := map[string]bool{start: true}

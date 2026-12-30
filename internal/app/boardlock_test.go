@@ -174,9 +174,7 @@ func TestBoardLockSerializesWritersOfOneTask(t *testing.T) {
 	start := make(chan struct{})
 	errs := make(chan error, writers)
 	for i := range writers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			<-start
 			// One App per writer, as one process per command has.
 			w, err := Open(a.Dir)
@@ -201,7 +199,7 @@ func TestBoardLockSerializesWritersOfOneTask(t *testing.T) {
 			if err != nil {
 				errs <- err
 			}
-		}()
+		})
 	}
 	close(start)
 	wg.Wait()

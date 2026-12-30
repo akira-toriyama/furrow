@@ -8,9 +8,9 @@ import (
 // park moves a member into the waiting lane, optionally binding a due.
 func park(t *testing.T, a *App, id, due string) {
 	t.Helper()
-	o := SetOpts{Lane: ptr("waiting")}
+	o := SetOpts{Lane: new("waiting")}
 	if due != "" {
-		o.Due = ptr(due)
+		o.Due = new(due)
 	}
 	if _, _, _, err := a.Set(id, o); err != nil {
 		t.Fatalf("park %s: %v", id, err)
@@ -103,7 +103,7 @@ func TestWaitingBoxNeedsAFutureDueOnATrackedLaneAndNoOpenWork(t *testing.T) {
 
 	iced := mustEpic(t, a, "iced", EpicAddOpts{})
 	ice := mustAddReady(t, a, "someday", iced)
-	if _, _, _, err := a.Set(ice, SetOpts{Lane: ptr("icebox"), Due: ptr("2026-10-01")}); err != nil {
+	if _, _, _, err := a.Set(ice, SetOpts{Lane: new("icebox"), Due: new("2026-10-01")}); err != nil {
 		t.Fatal(err)
 	}
 

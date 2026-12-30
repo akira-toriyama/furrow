@@ -176,7 +176,7 @@ func (a *App) ArchiveIDs(ids []string, dryRun bool) (*ArchiveReport, error) {
 		refs := newReferences()
 		for _, t := range moved {
 			for _, by := range holds[t.ID] {
-				refs.Deps = append(refs.Deps, TaskDep{DepEdge: DepEdge{From: by, To: t.ID}})
+				refs.Deps = append(refs.Deps, TaskDep{From: by, To: t.ID})
 			}
 		}
 		return nil, &core.Error{
@@ -201,7 +201,7 @@ func archivedDepsOf(moved []core.Task, arcIdx, hot *core.Index, leaving map[stri
 			if leaving[dep] || hot.Has(dep) || !arcIdx.Has(dep) {
 				continue
 			}
-			refs.Deps = append(refs.Deps, TaskDep{DepEdge: DepEdge{From: t.ID, To: dep}, InArchive: true})
+			refs.Deps = append(refs.Deps, TaskDep{From: t.ID, To: dep, InArchive: true})
 		}
 	}
 	return refs
@@ -503,7 +503,7 @@ func pickFinishedBody(board, archived string) (useBoard, ok bool) {
 // its series.
 func holdsProse(board, archived string) bool {
 	have := map[string]int{}
-	for _, ln := range strings.Split(board, "\n") {
+	for ln := range strings.SplitSeq(board, "\n") {
 		if ln = strings.TrimRight(ln, " \t\r"); strings.TrimSpace(ln) != "" {
 			have[ln]++
 		}

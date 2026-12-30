@@ -65,7 +65,7 @@ func (a *App) NewSearchRun(term string, regex bool) (*SearchRun, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &SearchRun{snapshot: snapshot{a: a}, needle: needle}, nil
+	return &SearchRun{a: a, needle: needle}, nil
 }
 
 // searchNeedle is the term check and needle both searches share: a blank term

@@ -1068,7 +1068,7 @@ func TestSyncCommitCarriesAttributionTrailer(t *testing.T) {
 	}
 	trailerOf := func() string {
 		body := gittest.RunGit(t, git, cloneA, "log", "-1", "--format=%B")
-		for _, l := range strings.Split(body, "\n") {
+		for l := range strings.SplitSeq(body, "\n") {
 			if strings.HasPrefix(l, "Furrow-sync: ") {
 				return l
 			}

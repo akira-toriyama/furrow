@@ -160,7 +160,7 @@ func relinkAsset(merged, upstream, own, old, renamed string) string {
 	}
 	theirs := strings.Split(upstream, "\n")
 	done := map[string]bool{}
-	for _, line := range strings.Split(own, "\n") {
+	for line := range strings.SplitSeq(own, "\n") {
 		if !strings.Contains(line, from) || done[line] {
 			continue
 		}

@@ -148,7 +148,7 @@ func TestACloseSaysWhichDayItSettled(t *testing.T) {
 
 			out := mustRun(t, "done", human)
 			var line string
-			for _, l := range strings.Split(out, "\n") {
+			for l := range strings.SplitSeq(out, "\n") {
 				if strings.HasPrefix(l, human+"  repeat:") {
 					line = l
 				}
@@ -520,7 +520,7 @@ func TestADtstartIsRefusedAtTheDoor(t *testing.T) {
 func assertRepeatTag(t *testing.T, out string, tagged, plain []string) {
 	t.Helper()
 	seen := map[string]bool{}
-	for _, line := range strings.Split(out, "\n") {
+	for line := range strings.SplitSeq(out, "\n") {
 		for _, id := range tagged {
 			if strings.Contains(line, id) {
 				seen[id] = true
@@ -652,7 +652,7 @@ func TestRepeatTagFollowsTheLiveOccurrence(t *testing.T) {
 		t.Fatalf("ls --all must list the closed occurrence:\n%s", out)
 	}
 	tagged := 0
-	for _, line := range strings.Split(out, "\n") {
+	for line := range strings.SplitSeq(out, "\n") {
 		if !strings.Contains(line, "repeats") {
 			continue
 		}
@@ -883,7 +883,7 @@ func TestASelectionPreviewTagsTheRowsThatWillMintTasks(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("%v exit %d: %s", args, code, out)
 		}
-		for _, line := range strings.Split(out, "\n") {
+		for line := range strings.SplitSeq(out, "\n") {
 			switch {
 			case strings.Contains(line, repeating):
 				if !strings.Contains(line, "repeats") {

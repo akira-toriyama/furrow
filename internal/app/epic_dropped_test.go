@@ -104,7 +104,7 @@ func TestADroppedMembersDueIsNotWaitedFor(t *testing.T) {
 	if row := rowOf(t, a, e); row.Waiting == nil {
 		t.Fatal("fixture: the epic does not wait for a parked member's due")
 	}
-	if _, _, _, err := a.Set(dropped, SetOpts{Lane: ptr("bin")}); err != nil {
+	if _, _, _, err := a.Set(dropped, SetOpts{Lane: new("bin")}); err != nil {
 		t.Fatal(err)
 	}
 	if row := rowOf(t, a, e); row.Waiting != nil {

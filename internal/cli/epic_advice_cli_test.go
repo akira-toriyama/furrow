@@ -87,7 +87,7 @@ func TestThenNamesOnlyAPlanWithWorkInIt(t *testing.T) {
 	row := func(id string, args ...string) string {
 		t.Helper()
 		out := mustRun(t, args...)
-		for _, line := range strings.Split(out, "\n") {
+		for line := range strings.SplitSeq(out, "\n") {
 			if strings.Contains(line, id+"  0/1") {
 				return line
 			}

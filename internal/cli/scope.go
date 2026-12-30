@@ -335,7 +335,8 @@ var lsFilters = []string{"epic", "label", "repo", allReposFlag, "query"}
 // read's filters, so the line it names keeps them: a bare `furrow next --lanes
 // inbox` listed more tasks than the note of a `next -e` had counted (t-dwnn).
 func sameFilters(cmd *cobra.Command, read string, names ...string) string {
-	line := "furrow " + read
+	var line strings.Builder
+	line.WriteString("furrow " + read)
 	for _, name := range names {
 		f := cmd.Flags().Lookup(name)
 		if f == nil || !f.Changed {
@@ -348,13 +349,13 @@ func sameFilters(cmd *cobra.Command, read string, names ...string) string {
 		switch vals, err := cmd.Flags().GetStringArray(name); {
 		case err == nil:
 			for _, v := range vals {
-				line += " " + flag + " " + core.ShellQuote(v)
+				line.WriteString(" " + flag + " " + core.ShellQuote(v))
 			}
 		case f.Value.String() == "true":
-			line += " " + flag
+			line.WriteString(" " + flag)
 		}
 	}
-	return line
+	return line.String()
 }
 
 // searchLine is line, a `search` or an `epic search` with its flags, with the

@@ -600,7 +600,7 @@ func uncommittedBodies(ctx context.Context, repo *gitrepo.Repo) (int, error) {
 // caller returns before it for a non-repo).
 func unionAttrProblems(store string) []core.Problem {
 	if b, err := fsstore.ReadFileIn(store, ".gitattributes"); err == nil {
-		for _, line := range strings.Split(string(b), "\n") {
+		for line := range strings.SplitSeq(string(b), "\n") {
 			line = strings.TrimSpace(line)
 			if strings.HasPrefix(line, "#") {
 				continue

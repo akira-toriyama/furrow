@@ -87,8 +87,8 @@ func TestSingleTaskEditsLoadTheBoardOnce(t *testing.T) {
 		{"check --rm", func(a *App, id string) error { _, err := a.RemoveCheck(id, 1); return err }},
 		// Controls: these were already one load, and must stay that way.
 		{"move", func(a *App, id string) error { _, err := a.Move(id, "ready"); return err }},
-		{"value", func(a *App, id string) error { _, err := edit(a, id, SetOpts{Value: ptr(3)}); return err }},
-		{"--title", func(a *App, id string) error { _, err := edit(a, id, SetOpts{Title: ptr("renamed")}); return err }},
+		{"value", func(a *App, id string) error { _, err := edit(a, id, SetOpts{Value: new(3)}); return err }},
+		{"--title", func(a *App, id string) error { _, err := edit(a, id, SetOpts{Title: new("renamed")}); return err }},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

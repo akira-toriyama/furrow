@@ -8,6 +8,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -956,9 +957,7 @@ func (a *App) depMissErr(subject, dep, none string) *core.Error {
 // nothing: the caller lands the bodies with the index (saveProseAndIndex).
 func (a *App) stageSetProse(idx *core.Index, pending []*pendingOccurrence, prose map[string]string) (map[string]string, error) {
 	bodies := occurrenceBodies(pending)
-	for id, body := range prose {
-		bodies[id] = body
-	}
+	maps.Copy(bodies, prose)
 	if len(bodies) > 0 {
 		// The save that follows refuses a board carrying a duplicate id
 		// (core.CheckUniqueIDs). Ask first: on a store that undoes nothing, a

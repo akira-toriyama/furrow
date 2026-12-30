@@ -360,9 +360,7 @@ func (s *Store) SaveBodies(bodies map[string]string) error {
 	if err := s.gateWrite(); err != nil {
 		return err
 	}
-	for id, content := range bodies {
-		s.bodies[id] = content
-	}
+	maps.Copy(s.bodies, bodies)
 	return nil
 }
 

@@ -43,7 +43,7 @@ func TestChangedFieldsTracksEpic(t *testing.T) {
 // write never reports (the frozen id, the immutable created, the derived
 // updated) must be named when it alone differs.
 func TestChangedNamesEveryPersistedField(t *testing.T) {
-	typ := reflect.TypeOf(core.Task{})
+	typ := reflect.TypeFor[core.Task]()
 	for i := 0; i < typ.NumField(); i++ {
 		f := typ.Field(i)
 		key, _, _ := strings.Cut(f.Tag.Get("json"), ",")

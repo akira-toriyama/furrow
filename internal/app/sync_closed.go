@@ -550,7 +550,8 @@ func closeRemedy(top string, ds []closeDispute, read, pullOnly bool) string {
 			"that carries the series upstream. sync could not name those tasks from the two sides' histories"
 	}
 
-	take := checkout + " puts upstream's shard in place of yours"
+	var take strings.Builder
+	take.WriteString(checkout + " puts upstream's shard in place of yours")
 	forked, ended := false, false
 	for _, d := range ds {
 		forked = forked || len(d.Local) > 0 && len(d.Upstream) > 0
@@ -558,16 +559,16 @@ func closeRemedy(top string, ds []closeDispute, read, pullOnly bool) string {
 		switch {
 		case !d.Take:
 		case !d.RevertsRead:
-			take += fmt.Sprintf(" — the whole shard, so any other field this checkout changed on %s goes back to "+
-				"upstream's value and has to be set again after the sync", d.ID)
+			take.WriteString(fmt.Sprintf(" — the whole shard, so any other field this checkout changed on %s goes back to "+
+				"upstream's value and has to be set again after the sync", d.ID))
 		case len(d.Reverts) > 0:
-			take += fmt.Sprintf(" — the whole shard, so %s of %s, changed on this checkout, go back to upstream's "+
-				"values and have to be set again after the sync", strings.Join(d.Reverts, ", "), d.ID)
+			take.WriteString(fmt.Sprintf(" — the whole shard, so %s of %s, changed on this checkout, go back to upstream's "+
+				"values and have to be set again after the sync", strings.Join(d.Reverts, ", "), d.ID))
 		}
 	}
 	var steps, minted, archived []string
 	if len(taken) > 0 {
-		steps = append(steps, take)
+		steps = append(steps, take.String())
 	}
 	for _, d := range ds {
 		minted = append(minted, d.Local...)

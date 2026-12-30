@@ -238,7 +238,7 @@ func (r *Repo) DirtyChanges(ctx context.Context, pathspec string) ([]Change, err
 		return nil, gitFailed("git status: %s", whyFailed(stderr, err))
 	}
 	changes := []Change{} // [] not null, matching the store's slice style
-	for _, l := range strings.Split(out, "\x00") {
+	for l := range strings.SplitSeq(out, "\x00") {
 		if len(l) < 4 { // each record is "XY path"
 			continue
 		}
@@ -523,7 +523,7 @@ func (r *Repo) indexedBlobs(ctx context.Context, paths []string, store bool) (id
 		return nil, nil
 	}
 	ids = make(map[string]string, len(paths))
-	for _, entry := range strings.Split(out, "\x00") {
+	for entry := range strings.SplitSeq(out, "\x00") {
 		// "<mode> <blob> <stage>", a tab, the path.
 		meta, path, found := strings.Cut(entry, "\t")
 		if f := strings.Fields(meta); found && len(f) == 3 && f[2] == "0" {
@@ -586,7 +586,7 @@ func (r *Repo) TreeBlobs(ctx context.Context, rev string, paths ...string) map[s
 		return nil
 	}
 	blobs := map[string]string{}
-	for _, l := range strings.Split(out, "\x00") {
+	for l := range strings.SplitSeq(out, "\x00") {
 		// "<mode> <type> <oid>", a tab, the path.
 		meta, path, found := strings.Cut(l, "\t")
 		if fields := strings.Fields(meta); found && len(fields) == 3 && fields[1] == "blob" {
@@ -830,7 +830,7 @@ func (r *Repo) NewestAuthored(ctx context.Context, upstream string) (time.Time, 
 		return time.Time{}, gitFailed("git log: %s", whyFailed(stderr, err))
 	}
 	var newest int64
-	for _, at := range strings.Fields(out) {
+	for at := range strings.FieldsSeq(out) {
 		if n, err := strconv.ParseInt(at, 10, 64); err == nil {
 			newest = max(newest, n)
 		}
@@ -896,7 +896,7 @@ func (r *Repo) cleanAgainstHead(ctx context.Context, pathspecs []string) bool {
 	for _, p := range pathspecs {
 		asked[path.Clean(p)] = true
 	}
-	for _, p := range strings.Split(strings.TrimSuffix(out, "\x00"), "\x00") {
+	for p := range strings.SplitSeq(strings.TrimSuffix(out, "\x00"), "\x00") {
 		for ; p != "" && p != "."; p = path.Dir(p) {
 			if asked[p] {
 				return false
@@ -1076,8 +1076,7 @@ func UntrackedWayOn(err error, wayOn string) error {
 // in it. git names them before it writes a file, so each is this checkout's own
 // and holds what it held before the pull.
 func UntrackedInTheWay(err error) []string {
-	var stop *untrackedStop
-	if errors.As(err, &stop) {
+	if stop, ok := errors.AsType[*untrackedStop](err); ok {
 		return stop.files
 	}
 	return nil
@@ -1106,7 +1105,7 @@ func namedAfter(stderr, heading string) []string {
 		return nil
 	}
 	var files []string
-	for _, l := range strings.Split(list, "\n") {
+	for l := range strings.SplitSeq(list, "\n") {
 		file, ok := strings.CutPrefix(l, "\t")
 		if !ok {
 			break
@@ -1174,7 +1173,7 @@ func isTransientRace(stderr string) bool {
 // not there (t-pfkj).
 func lockImpossible(lowered string) bool {
 	const named = ".lock': "
-	for _, line := range strings.Split(lowered, "\n") {
+	for line := range strings.SplitSeq(lowered, "\n") {
 		// The last one: the path before it may hold anything.
 		at := strings.LastIndex(line, named)
 		if at >= 0 && strings.Contains(line, "unable to create '") && !strings.HasPrefix(line[at+len(named):], "file exists") {
@@ -1280,7 +1279,7 @@ func (r *Repo) StashList(ctx context.Context) ([]StashEntry, error) {
 		return nil, err
 	}
 	var entries []StashEntry
-	for _, l := range strings.Split(out, "\n") {
+	for l := range strings.SplitSeq(out, "\n") {
 		if l = strings.TrimSpace(l); l == "" {
 			continue
 		}
@@ -1302,7 +1301,7 @@ func (r *Repo) StashedPaths(ctx context.Context, commit string) []string {
 		return nil
 	}
 	paths := []string{} // [] not null in the envelope, matching the store's slice style
-	for _, l := range strings.Split(out, "\n") {
+	for l := range strings.SplitSeq(out, "\n") {
 		if l = strings.TrimSpace(l); l != "" {
 			paths = append(paths, filepath.ToSlash(l))
 		}
@@ -1506,7 +1505,7 @@ func (r *Repo) UpstreamConfig(ctx context.Context, branch string) (remote string
 		return "", false
 	}
 	var merge string
-	for _, entry := range strings.Split(out, "\x00") {
+	for entry := range strings.SplitSeq(out, "\x00") {
 		switch key, value, _ := strings.Cut(entry, "\n"); key {
 		case "branch." + branch + ".remote":
 			remote = value
@@ -1682,7 +1681,7 @@ func (r *Repo) pushSettings(ctx context.Context, remote string) (def string, own
 		return "", false, false
 	}
 	mirror := false
-	for _, entry := range strings.Split(set, "\x00") {
+	for entry := range strings.SplitSeq(set, "\x00") {
 		key, value, _ := strings.Cut(entry, "\n")
 		switch key {
 		case "push.default":
@@ -1883,7 +1882,7 @@ const (
 // is behind it, and it was pushed again like a race, three times, and then
 // called one a re-run settles.
 func classifyPush(stderr string) (verdict pushVerdict, status string) {
-	for _, line := range strings.Split(stderr, "\n") {
+	for line := range strings.SplitSeq(stderr, "\n") {
 		line = strings.TrimSpace(line)
 		byRemote := strings.HasPrefix(line, "! [remote rejected]")
 		if !byRemote && !strings.HasPrefix(line, "! [rejected]") {
@@ -1915,7 +1914,7 @@ const unpackerError = "unpacker error"
 // ("error: remote unpack failed: unable to create temporary object
 // directory"), "" when it printed none.
 func unpackFailure(stderr string) string {
-	for _, line := range strings.Split(stderr, "\n") {
+	for line := range strings.SplitSeq(stderr, "\n") {
 		if line = strings.TrimSpace(line); strings.HasPrefix(line, "error: remote unpack failed") {
 			return line
 		}
@@ -2229,7 +2228,7 @@ func whyFailed(stderr string, err error) string {
 // firstLine trims a git stderr blob to its first non-empty line — enough for
 // an error message without pasting a whole hint block. "" when it has none.
 func firstLine(s string) string {
-	for _, l := range strings.Split(s, "\n") {
+	for l := range strings.SplitSeq(s, "\n") {
 		if l = strings.TrimSpace(l); l != "" {
 			return l
 		}
@@ -2278,7 +2277,7 @@ func pushWords(said string, err error) string {
 // "error:"/"fatal:"/"! [remote rejected]" line below it. Falls back to
 // whyFailed when no such line exists.
 func errorLine(stderr string, err error) string {
-	for _, l := range strings.Split(stderr, "\n") {
+	for l := range strings.SplitSeq(stderr, "\n") {
 		t := strings.TrimSpace(l)
 		if strings.HasPrefix(t, "error:") || strings.HasPrefix(t, "fatal:") || strings.HasPrefix(t, "!") {
 			return t

@@ -112,7 +112,7 @@ func TestCLIStandingBoxIsStuckInNoRead(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("%v: exit %d:\n%s", args, code, out)
 		}
-		for _, line := range strings.Split(out, "\n") {
+		for line := range strings.SplitSeq(out, "\n") {
 			marked := strings.Contains(line, "⚠ stuck")
 			switch {
 			case strings.Contains(line, plain) && !marked:

@@ -1290,7 +1290,7 @@ func (a *App) uniqueEpicID(epics []core.Epic) (string, error) {
 	for i := range epics {
 		taken[epics[i].ID] = true
 	}
-	for attempt := 0; attempt < 8; attempt++ {
+	for range 8 {
 		id, err := a.Store.NextEpicID()
 		if err != nil {
 			return "", err

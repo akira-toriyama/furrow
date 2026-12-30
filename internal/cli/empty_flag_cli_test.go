@@ -85,7 +85,7 @@ func TestEveryFlagRefusesAnEmptyValue(t *testing.T) {
 		}
 	}
 	for path, row := range valueFlags {
-		for _, name := range strings.Fields(row.flags) {
+		for name := range strings.FieldsSeq(row.flags) {
 			call := strings.Fields(path + " " + strings.NewReplacer("T", task, "E", epic).Replace(row.call))
 			for _, empty := range []string{"", " \n"} {
 				args := append(slices.Clone(call), "--"+name, empty)

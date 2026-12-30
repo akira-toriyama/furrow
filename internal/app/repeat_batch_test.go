@@ -127,7 +127,7 @@ func TestAddRefusesARuleOnATaskClosedAtBirth(t *testing.T) {
 func TestABatchOfClosesReservesItsOwnIDs(t *testing.T) {
 	a := newRepeatApp(time.Date(2026, 3, 2, 3, 0, 0, 0, time.UTC))
 	var ids []string
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		ids = append(ids, mustAddRepeating(t, a, "chore", "2026-03-01", "monthly", AddOpts{}).ID)
 	}
 	closed, reps, err := a.MoveMany(ids, a.Cfg.DoneLane, nil)
@@ -160,7 +160,7 @@ func TestABatchOfClosesReservesItsOwnIDs(t *testing.T) {
 func TestBatchSetToDoneReportsEverySeries(t *testing.T) {
 	a := newRepeatApp(time.Date(2026, 3, 2, 3, 0, 0, 0, time.UTC))
 	var ids []string
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		ids = append(ids, mustAddRepeating(t, a, "chore", "2026-03-01", "monthly", AddOpts{}).ID)
 	}
 	done := a.Cfg.DoneLane
@@ -305,7 +305,7 @@ func TestACarriedAttachmentIsNotDuplicatedPerCycle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for i := 0; i < 4; i++ {
+	for i := range 4 {
 		_, rep, err := a.moveOne(cur.ID, a.Cfg.DoneLane)
 		if err != nil {
 			t.Fatalf("cycle %d: %v", i+1, err)
@@ -373,7 +373,7 @@ func TestReArmingAClosedTaskDoesNotMint(t *testing.T) {
 		t.Fatal(err)
 	}
 	done, rule := a.Cfg.DoneLane, "monthly"
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		if _, _, _, err := a.Set(task.ID, SetOpts{Lane: &done, Repeat: &rule}); err == nil {
 			t.Fatalf("attempt %d: arming a closed task was accepted", i+1)
 		}

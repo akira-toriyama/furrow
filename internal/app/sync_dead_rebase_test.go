@@ -565,7 +565,7 @@ func TestSyncStillRefusesTheOperationBehindADeadRebase(t *testing.T) {
 func TestDoctorSendsADeadRebaseToSync(t *testing.T) {
 	t.Parallel()
 	_, clone, _ := deadRebaseClone(t)
-	db := &DoctorBoard{BoardEntry: BoardEntry{Store: filepath.Join(clone, DirName)}}
+	db := &DoctorBoard{Store: filepath.Join(clone, DirName)}
 	var got string
 	for _, p := range doctorGitProblems(context.Background(), db) {
 		if p.Code == "board-mid-operation" {

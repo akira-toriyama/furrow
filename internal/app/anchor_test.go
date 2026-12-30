@@ -54,7 +54,7 @@ func TestEpicSetAnchorMove(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, after, plan, err := a.EpicSet(epic, EpicSetOpts{Anchor: ptr("2026-11-28")})
+	_, after, plan, err := a.EpicSet(epic, EpicSetOpts{Anchor: new("2026-11-28")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestEpicSetAnchorMove(t *testing.T) {
 	}
 
 	clk.t = clk.t.Add(time.Hour)
-	b2, a2, plan2, err := a.EpicSet(epic, EpicSetOpts{Anchor: ptr("2026-11-28")})
+	b2, a2, plan2, err := a.EpicSet(epic, EpicSetOpts{Anchor: new("2026-11-28")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestEpicSetAnchorMove(t *testing.T) {
 	}
 
 	// Backwards, and the preview's arithmetic with it.
-	_, _, plan3, err := a.EpicSet(epic, EpicSetOpts{Anchor: ptr("2026-11-20")})
+	_, _, plan3, err := a.EpicSet(epic, EpicSetOpts{Anchor: new("2026-11-20")})
 	if err != nil || plan3.Days != -8 {
 		t.Fatalf("a move back: %+v, %v", plan3, err)
 	}
@@ -129,10 +129,10 @@ func TestEpicSetAnchorClearAndRefusals(t *testing.T) {
 	if got := problemsWithCode(ps, "anchor-unset"); len(got) != 2 {
 		t.Errorf("anchor-unset findings = %+v (the done follower is exempt)", got)
 	}
-	if _, _, _, err := a.Set(cross.ID, SetOpts{Follows: ptr(epic)}); err == nil {
+	if _, _, _, err := a.Set(cross.ID, SetOpts{Follows: new(epic)}); err == nil {
 		t.Error("a task cannot follow an epic that has no day")
 	}
-	_, _, plan, err = a.EpicSet(epic, EpicSetOpts{Anchor: ptr("2026-12-05")})
+	_, _, plan, err = a.EpicSet(epic, EpicSetOpts{Anchor: new("2026-12-05")})
 	if err != nil || plan.From != "" || len(plan.Moves) != 0 {
 		t.Fatalf("re-setting the day is a first set: %+v, %v", plan, err)
 	}
@@ -144,12 +144,12 @@ func TestEpicSetAnchorClearAndRefusals(t *testing.T) {
 	}
 
 	// A hand-edited follower: a rule planted beside the pointer.
-	handEditRepeat(t, a, cross.ID, "FREQ=WEEKLY", ptr(dueOf(t, a, cross.ID)))
+	handEditRepeat(t, a, cross.ID, "FREQ=WEEKLY", new(dueOf(t, a, cross.ID)))
 	ps, _ = a.Lint()
 	if got := problemsWithCode(ps, "anchor-on-repeat"); len(got) != 1 || got[0].ID != cross.ID {
 		t.Errorf("anchor-on-repeat = %+v", got)
 	}
-	_, _, _, err = a.EpicSet(epic, EpicSetOpts{Anchor: ptr("2026-12-12")})
+	_, _, _, err = a.EpicSet(epic, EpicSetOpts{Anchor: new("2026-12-12")})
 	ce, ok := err.(*core.Error)
 	if !ok || ce.Code != core.CodeValidation || ce.Subject != epic {
 		t.Fatalf("a move over a repeating follower must refuse: %v", err)
@@ -163,11 +163,11 @@ func TestEpicSetAnchorClearAndRefusals(t *testing.T) {
 	}
 	_ = done
 	for _, bad := range []string{"", "2026-13-45", "next week"} {
-		if _, _, _, err := a.EpicSet(epic, EpicSetOpts{Anchor: ptr(bad)}); err == nil {
+		if _, _, _, err := a.EpicSet(epic, EpicSetOpts{Anchor: new(bad)}); err == nil {
 			t.Errorf("EpicSet --anchor %q must be refused", bad)
 		}
 	}
-	if _, _, _, err := a.EpicSet(epic, EpicSetOpts{Anchor: ptr("2026-12-12"), ClearAnchor: true}); err == nil {
+	if _, _, _, err := a.EpicSet(epic, EpicSetOpts{Anchor: new("2026-12-12"), ClearAnchor: true}); err == nil {
 		t.Error("--follows beside --clear-follows must be refused")
 	}
 	if _, err := a.EpicAdd("bad", EpicAddOpts{Anchor: "2026-02-30"}); err == nil {
@@ -184,7 +184,7 @@ func TestSetAnchorInvariants(t *testing.T) {
 	undated := mustAdd(t, a, "undated", AddOpts{Epic: epic})
 	weekly := mustAddRepeating(t, a, "weekly", "2026-10-05", "weekly", AddOpts{Epic: epic})
 
-	_, _, _, err := a.Set(undated.ID, SetOpts{Follows: ptr(epic)})
+	_, _, _, err := a.Set(undated.ID, SetOpts{Follows: new(epic)})
 	ce, ok := err.(*core.Error)
 	if !ok || ce.Code != core.CodeValidation || ce.Subject != undated.ID {
 		t.Fatalf("undated: %v", err)
@@ -192,39 +192,39 @@ func TestSetAnchorInvariants(t *testing.T) {
 	if d, _ := ce.Details.(map[string]any); !reflect.DeepEqual(d["undated"], []string{undated.ID}) {
 		t.Errorf("details.undated = %v", ce.Details)
 	}
-	if got, _, _, err := a.Set(undated.ID, SetOpts{Follows: ptr(epic), Due: ptr("2026-11-20")}); err != nil || got.Follows != epic {
+	if got, _, _, err := a.Set(undated.ID, SetOpts{Follows: new(epic), Due: new("2026-11-20")}); err != nil || got.Follows != epic {
 		t.Errorf("--due and --anchor in one write: %v, %+v", err, got)
 	}
-	_, _, _, err = a.Set(weekly.ID, SetOpts{Follows: ptr(epic)})
+	_, _, _, err = a.Set(weekly.ID, SetOpts{Follows: new(epic)})
 	if ce, ok = err.(*core.Error); !ok || ce.Code != core.CodeValidation {
 		t.Fatalf("repeating: %v", err)
 	}
 	if d, _ := ce.Details.(map[string]any); !reflect.DeepEqual(d["repeating"], []string{weekly.ID}) {
 		t.Errorf("details.repeating = %v", ce.Details)
 	}
-	if got, _, _, err := a.Set(weekly.ID, SetOpts{Follows: ptr(epic), ClearRepeat: true}); err != nil || got.Follows != epic || got.Repeat != "" {
+	if got, _, _, err := a.Set(weekly.ID, SetOpts{Follows: new(epic), ClearRepeat: true}); err != nil || got.Follows != epic || got.Repeat != "" {
 		t.Errorf("--clear-repeat and --anchor in one write: %v, %+v", err, got)
 	}
-	if _, _, _, err := a.Set(fixed.ID, SetOpts{Follows: ptr(epic), Repeat: ptr("weekly")}); err == nil {
+	if _, _, _, err := a.Set(fixed.ID, SetOpts{Follows: new(epic), Repeat: new("weekly")}); err == nil {
 		t.Error("--anchor beside --repeat must be refused")
 	}
-	if _, _, _, err := a.Set(fixed.ID, SetOpts{Follows: ptr(epic), ClearDue: true}); err == nil {
+	if _, _, _, err := a.Set(fixed.ID, SetOpts{Follows: new(epic), ClearDue: true}); err == nil {
 		t.Error("--follows on a task whose only date --clear-due removes must be refused")
 	}
-	if _, _, _, err := a.Set(fixed.ID, SetOpts{Follows: ptr(epic), ClearDue: true, ClearStart: true}); err == nil || !strings.Contains(err.Error(), "which leave none") {
+	if _, _, _, err := a.Set(fixed.ID, SetOpts{Follows: new(epic), ClearDue: true, ClearStart: true}); err == nil || !strings.Contains(err.Error(), "which leave none") {
 		t.Errorf("--follows beside both clears must be refused for the flags alone: %v", err)
 	}
-	if _, _, _, err := a.Set(fixed.ID, SetOpts{Repeat: ptr("weekly")}); err != nil {
+	if _, _, _, err := a.Set(fixed.ID, SetOpts{Repeat: new("weekly")}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := a.Set(fixed.ID, SetOpts{Follows: ptr(epic)}); err == nil {
+	if _, _, _, err := a.Set(fixed.ID, SetOpts{Follows: new(epic)}); err == nil {
 		t.Error("a task that already repeats cannot take a pointer")
 	}
-	_, _, _, err = a.Set(fixed.ID, SetOpts{Follows: ptr("2026-11-28"), ClearRepeat: true})
+	_, _, _, err = a.Set(fixed.ID, SetOpts{Follows: new("2026-11-28"), ClearRepeat: true})
 	if err == nil || !strings.Contains(err.Error(), "furrow epic set <epic> --anchor 2026-11-28") {
 		t.Errorf("a day where the epic goes: %v", err)
 	}
-	if _, _, _, err := a.Set(fixed.ID, SetOpts{Follows: ptr("no-such-epic"), ClearRepeat: true}); err == nil {
+	if _, _, _, err := a.Set(fixed.ID, SetOpts{Follows: new("no-such-epic"), ClearRepeat: true}); err == nil {
 		t.Error("an unknown epic must be refused")
 	}
 
@@ -238,7 +238,7 @@ func TestSetAnchorInvariants(t *testing.T) {
 
 	// All-or-nothing across the batch.
 	bare := mustAdd(t, a, "bare", AddOpts{Epic: epic})
-	_, _, err = a.SetMany([]string{undated.ID, bare.ID}, SetOpts{Follows: ptr(epic)})
+	_, _, err = a.SetMany([]string{undated.ID, bare.ID}, SetOpts{Follows: new(epic)})
 	if ce, ok = err.(*core.Error); !ok || ce.Subject != "" {
 		t.Fatalf("batch with an undated id: %v", err)
 	}
@@ -283,7 +283,7 @@ func TestEpicSetAnchorRefusesAHandEditedUndatedFollower(t *testing.T) {
 
 	for name, try := range map[string]func() error{
 		"preview": func() error { _, err := a.PlanAnchor(epic, "2026-11-28"); return err },
-		"apply":   func() error { _, _, _, err := a.EpicSet(epic, EpicSetOpts{Anchor: ptr("2026-11-28")}); return err },
+		"apply":   func() error { _, _, _, err := a.EpicSet(epic, EpicSetOpts{Anchor: new("2026-11-28")}); return err },
 	} {
 		ce, ok := try().(*core.Error)
 		if !ok || ce.Code != core.CodeValidation || ce.Subject != epic {
@@ -314,7 +314,7 @@ func TestEpicSetAnchorRefusesAFollowerShiftedPastYear9999(t *testing.T) {
 	epic := mustEpic(t, a, "far", EpicAddOpts{Anchor: "9999-12-20"})
 	edge := mustAdd(t, a, "edge", AddOpts{Epic: epic, Due: "9999-12-31", Follows: epic})
 	dueBefore := dueOf(t, a, edge.ID)
-	_, _, _, err := a.EpicSet(epic, EpicSetOpts{Anchor: ptr("9999-12-31")})
+	_, _, _, err := a.EpicSet(epic, EpicSetOpts{Anchor: new("9999-12-31")})
 	ce, ok := err.(*core.Error)
 	if !ok || ce.Code != core.CodeValidation || ce.Subject != edge.ID || !strings.Contains(ce.Msg, "moving "+edge.ID+"'s due by +11d lands in year 10000") {
 		t.Fatalf("a follower shifted past year 9999 must refuse on the task: %v", err)

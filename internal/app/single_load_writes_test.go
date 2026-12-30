@@ -167,9 +167,9 @@ func TestASelectionIsWrittenFromTheReadThatFoundIt(t *testing.T) {
 		opts SetOpts // what `set` vets before it selects
 		w    Write
 	}{
-		{"set", SetOpts{AddRepos: []string{repo}, Value: ptr(3)}, SetWrite(SetOpts{AddRepos: []string{repo}, Value: ptr(3)})},
-		{"move", SetOpts{Value: ptr(3)}, MoveWrite("ready", nil)},
-		{"done", SetOpts{Value: ptr(3)}, DoneWrite(ptr("why"))},
+		{"set", SetOpts{AddRepos: []string{repo}, Value: new(3)}, SetWrite(SetOpts{AddRepos: []string{repo}, Value: new(3)})},
+		{"move", SetOpts{Value: new(3)}, MoveWrite("ready", nil)},
+		{"done", SetOpts{Value: new(3)}, DoneWrite(new("why"))},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			a := newApp()
@@ -225,7 +225,7 @@ func TestASelectionAfterARefusedWriteReadsTheBoardAgain(t *testing.T) {
 	if _, err := chosen.Do(SetWrite(SetOpts{AddRefs: []string{"a.go:1"}, AddDeps: []string{"t-none"}})); err == nil {
 		t.Fatal("a dep on no task was taken")
 	}
-	res, err := chosen.Do(SetWrite(SetOpts{Value: ptr(2)}))
+	res, err := chosen.Do(SetWrite(SetOpts{Value: new(2)}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +284,7 @@ func TestBeforeIsNilForWhatTheBoardDidNotHold(t *testing.T) {
 		t.Errorf("a task this process made has a before: %+v", got)
 	}
 	cmd, _ := commandOn(a)
-	if _, err := cmd.Do(SetWrite(SetOpts{Value: ptr(3)}), []string{tk.ID}); err != nil {
+	if _, err := cmd.Do(SetWrite(SetOpts{Value: new(3)}), []string{tk.ID}); err != nil {
 		t.Fatal(err)
 	}
 	if got := cmd.Before("t-nope1"); got != nil {
@@ -329,7 +329,7 @@ func TestSetRefusesAMisspelledDateBeforeReadingTheBoard(t *testing.T) {
 	tk := mustAdd(t, a, "seed", AddOpts{})
 	cmd, spy := commandOn(a)
 
-	_, err := cmd.Do(SetWrite(SetOpts{Due: ptr("nonsense")}), []string{tk.ID})
+	_, err := cmd.Do(SetWrite(SetOpts{Due: new("nonsense")}), []string{tk.ID})
 	if ce := core.AsError(err); ce == nil || ce.Code != core.CodeValidation {
 		t.Fatalf("err = %v; want a validation refusal", err)
 	}
@@ -348,7 +348,7 @@ func TestBoxWritesReadTheBoxesOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	var ids []string
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		tk, err := a.Add("m", AddOpts{})
 		if err != nil {
 			t.Fatal(err)

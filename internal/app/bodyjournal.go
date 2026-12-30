@@ -144,7 +144,7 @@ func readBodyJournal(dir string) []bodyWrite {
 		return nil
 	}
 	var journal []bodyWrite
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		fields := strings.Fields(line)
 		switch len(fields) {
 		case 1:

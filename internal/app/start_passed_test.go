@@ -129,7 +129,7 @@ func TestStaleWaitsForAStartStillAhead(t *testing.T) {
 		c.RevisitWatchLanes = map[string]bool{"waiting": true}
 	}))
 	est := func(o AddOpts) AddOpts {
-		o.Repos, o.Value, o.Effort = []string{"o/r"}, ptr(1), ptr(1)
+		o.Repos, o.Value, o.Effort = []string{"o/r"}, new(1), new(1)
 		return o
 	}
 	add := func(title, lane, start string) string {
@@ -309,7 +309,7 @@ func TestNoLaneMoveIsPromisedToATaskItsStartWouldHold(t *testing.T) {
 	}
 	// The promise is kept for the one named.
 	for _, id := range []string{free.ID, later.ID} {
-		if _, _, _, err := a.Set(id, SetOpts{Lane: ptr(a.QueueLane())}); err != nil {
+		if _, _, _, err := a.Set(id, SetOpts{Lane: new(a.QueueLane())}); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -145,7 +145,7 @@ func TestClosePreviewSaysWhatYesThenDoes(t *testing.T) {
 			human := mustRun(t, args...)
 			for _, id := range picked {
 				row := ""
-				for _, line := range strings.Split(human, "\n") {
+				for line := range strings.SplitSeq(human, "\n") {
 					if strings.Contains(line, id) {
 						row = line
 					}

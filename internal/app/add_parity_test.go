@@ -41,7 +41,7 @@ func TestAddSingleAndBulkStoreTheSameFields(t *testing.T) {
 		{
 			name:  "estimates and type",
 			title: "estimated epic",
-			opts:  AddOpts{Value: ptr(4), Effort: ptr(2)},
+			opts:  AddOpts{Value: new(4), Effort: new(2)},
 		},
 		{
 			// A due spelling is a REFERENCE the app binds (like an epic ref), so the

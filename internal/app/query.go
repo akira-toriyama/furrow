@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -182,8 +183,7 @@ func unmatchedIDs(o QueryOpts, index func(archived bool) (*core.Index, error)) (
 // over.
 func queryParseErr(err error, base int) *core.Error {
 	e := &core.Error{Code: core.CodeValidation, Kind: core.KindQueryParse, Msg: "invalid query: " + err.Error()}
-	var pe *query.ParseError
-	if errors.As(err, &pe) {
+	if pe, ok := errors.AsType[*query.ParseError](err); ok {
 		e.Details = map[string]any{"term": pe.Term, "offset": base + pe.Offset}
 	}
 	return e
@@ -770,8 +770,7 @@ func (c *queryCompiler) edgeRefs(term query.Term) ([]string, error) {
 // stampTerm is termErr for a resolver that returns error: a *core.Error gets
 // the term's position (and extra keys), anything else passes through.
 func stampTerm(err error, term query.Term, extra map[string]any) error {
-	var ce *core.Error
-	if errors.As(err, &ce) {
+	if ce, ok := errors.AsType[*core.Error](err); ok {
 		return termErr(ce, term, extra)
 	}
 	return err
@@ -1367,12 +1366,7 @@ func compileNumeric(term query.Term, neg func(func(*core.Task) bool) func(*core.
 			if !ok {
 				return false
 			}
-			for _, n := range ns {
-				if v == n {
-					return true
-				}
-			}
-			return false
+			return slices.Contains(ns, v)
 		}), nil
 	default: // Gt/Ge/Lt/Le
 		n, err := parse(term.Values[0].Text)
@@ -1441,9 +1435,7 @@ func unknownQueryErr(kind, msg string, candidates []string) *core.Error {
 // so an unknown field or a type fault underlines exactly like a parse fault.
 func termErr(e *core.Error, term query.Term, extra map[string]any) *core.Error {
 	d := map[string]any{"term": term.Raw, "offset": term.Offset}
-	for k, v := range extra {
-		d[k] = v
-	}
+	maps.Copy(d, extra)
 	e.Details = d
 	return e
 }

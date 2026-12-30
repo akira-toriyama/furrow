@@ -218,7 +218,7 @@ func TestSeriesEnds(t *testing.T) {
 			t.Fatal(err)
 		}
 		cur := anchor
-		for i := 0; i < 2; i++ {
+		for i := range 2 {
 			next, ok, err := Next(line, anchor, DayEnds, cur, jst)
 			if err != nil || !ok {
 				t.Fatalf("occurrence %d: ok=%v err=%v", i+2, ok, err)
@@ -837,7 +837,7 @@ func assertEveryOccurrenceLands(t *testing.T, line string, anchor time.Time) {
 	t.Helper()
 	want := anchor.Day()
 	cur := anchor
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		next, ok, err := Next(line, anchor, DayEnds, cur, jst)
 		if err != nil || !ok {
 			t.Fatalf("Next(%q) after %s: ok=%v err=%v", line, cur.Format("2006-01-02"), ok, err)
@@ -953,7 +953,7 @@ func assertLandsEveryPeriod(t *testing.T, line string, anchor time.Time, years b
 		return d.Year()*12 + int(d.Month()) - 1
 	}
 	cur := anchor
-	for i := 0; i < 12; i++ {
+	for i := range 12 {
 		next, ok, err := Next(line, anchor, DayEnds, cur, jst)
 		if err != nil || !ok {
 			t.Fatalf("Next(%q) after %s: ok=%v err=%v", line, cur.Format("2006-01-02"), ok, err)
@@ -1121,7 +1121,7 @@ func leavesAPeriodEmpty(t *testing.T, line string, anchor time.Time, years bool)
 		return d.Year()*12 + int(d.Month())
 	}
 	cur, ok, err := Next(line, anchor, DayEnds, anchor.Add(-time.Second), jst)
-	for i := 0; i < 60; i++ {
+	for i := range 60 {
 		if err != nil || !ok {
 			t.Fatalf("Next(%q), occurrence %d: ok=%v err=%v", line, i, ok, err)
 		}
@@ -1169,7 +1169,7 @@ func TestAnOccurrenceKeepsItsDayWhenTheEveningHasAGap(t *testing.T) {
 	// 2027-03-20 is a Saturday; the zone's gap falls on 2027-03-27, the next one.
 	anchor := time.Date(2027, 3, 20, 23, 59, 59, 0, nuuk)
 	cur := anchor
-	for i := 0; i < 4; i++ {
+	for i := range 4 {
 		next, ok, err := Next("FREQ=WEEKLY", anchor, DayEnds, cur, nuuk)
 		if err != nil || !ok {
 			t.Fatalf("Next after %s: ok=%v err=%v", cur.Format(time.RFC3339), ok, err)
@@ -1511,7 +1511,7 @@ func TestWeeklyBysetposPicksFromTheWholeWeek(t *testing.T) {
 		for w := 0; len(picks) < n+3; w++ {
 			start := ws.AddDate(0, 0, 7*r.interval*w)
 			var set []time.Time
-			for d := 0; d < 7; d++ {
+			for d := range 7 {
 				if day := start.AddDate(0, 0, d); slices.Contains(r.days, day.Weekday()) {
 					set = append(set, day)
 				}
@@ -1550,7 +1550,7 @@ func TestWeeklyBysetposPicksFromTheWholeWeek(t *testing.T) {
 			t.Fatalf("Compile(%q): %v", r.line, err)
 		}
 		// An anchor on each day of a week, across a month's end and a leap day.
-		for d := 0; d < 7; d++ {
+		for d := range 7 {
 			day := time.Date(2028, 2, 27+d, 0, 0, 0, 0, time.UTC)
 			anchor := Wall(day.Year(), day.Month(), day.Day(), 23, 59, 59, 0, time.UTC)
 			var got []string
@@ -1814,7 +1814,7 @@ func TestEveryDateNextHandsOutLands(t *testing.T) {
 		for _, clock := range [][3]int{{0, 30, 0}, {2, 30, 0}, {23, 30, 0}, {23, 59, 59}} {
 			anchor := time.Date(2026, 1, 1, clock[0], clock[1], clock[2], 0, loc)
 			cur := anchor
-			for i := 0; i < 500; i++ {
+			for i := range 500 {
 				next, ok, err := Next("FREQ=DAILY", anchor, DayEnds, cur, loc)
 				if err != nil || !ok {
 					t.Fatalf("%s %v step %d: Next ok=%v err=%v", zone, clock, i, ok, err)

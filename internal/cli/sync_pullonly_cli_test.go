@@ -53,7 +53,7 @@ func TestSyncPullOnlySaysWhatItLeftUnpublished(t *testing.T) {
 
 	sout, se = mustSplit(t, "sync", "--pull-only")
 	wantLine := "sync: committed=false pulled=true pushed=false conflict=false unpublished_files=" + strconv.Itoa(files)
-	if got := strings.SplitN(sout, "\n", 2)[0]; got != wantLine {
+	if got, _, _ := strings.Cut(sout, "\n"); got != wantLine {
 		t.Errorf("summary line = %q, want %q", got, wantLine)
 	}
 	wantNote := "note: --pull-only published nothing, and this checkout holds " + strconv.Itoa(files) + " changed board file(s) the remote lacks — a plain `furrow sync` publishes them"

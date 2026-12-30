@@ -96,8 +96,8 @@ func TestAddNamesTheAssigneeRepo(t *testing.T) {
 	t.Run("the bulk paths read it per spec", func(t *testing.T) {
 		a := newHere()
 		many, err := a.AddMany([]AddSpec{
-			{Title: "named", AddOpts: AddOpts{Repos: []string{"o/other"}, AssigneeRepo: "o/other"}},
-			{Title: "derived", AddOpts: AddOpts{Repos: []string{"o/other"}}},
+			{Title: "named", Repos: []string{"o/other"}, AssigneeRepo: "o/other"},
+			{Title: "derived", Repos: []string{"o/other"}},
 			{Title: "plain"},
 		}, "--batch")
 		if err != nil {
@@ -110,8 +110,8 @@ func TestAddNamesTheAssigneeRepo(t *testing.T) {
 			}
 		}
 		batch, _, err := a.AddBatch([]BatchSpec{
-			{Key: "a", AddSpec: AddSpec{Title: "named", AddOpts: AddOpts{Repos: []string{"o/other"}, AssigneeRepo: "other"}}},
-			{Key: "b", AddSpec: AddSpec{Title: "derived", AddOpts: AddOpts{Repos: []string{"o/other"}}}},
+			{Key: "a", Title: "named", Repos: []string{"o/other"}, AssigneeRepo: "other"},
+			{Key: "b", Title: "derived", Repos: []string{"o/other"}},
 		})
 		if err != nil {
 			t.Fatal(err)

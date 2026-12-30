@@ -8,7 +8,8 @@ import (
 	"time"
 )
 
-func ptr[T any](v T) *T { return &v }
+//go:fix inline
+func ptr[T any](v T) *T { return new(v) }
 
 func day(d int) time.Time { return time.Date(2026, 7, d, 0, 0, 0, 0, time.UTC) }
 
@@ -38,9 +39,9 @@ func TestSortTasksByUpdated(t *testing.T) {
 
 func TestSortTasksByValueUnsetLast(t *testing.T) {
 	tasks := []Task{
-		{ID: "t-a", Value: ptr(2)},
+		{ID: "t-a", Value: new(2)},
 		{ID: "t-b"}, // unset
-		{ID: "t-c", Value: ptr(5)},
+		{ID: "t-c", Value: new(5)},
 		{ID: "t-d"}, // unset
 	}
 	SortTasks(tasks, "value", false) // highest first, unset last
@@ -67,8 +68,8 @@ func TestSortTasksTieBreakByID(t *testing.T) {
 
 func TestSortTasksByEffortAndCreated(t *testing.T) {
 	tasks := []Task{
-		{ID: "t-a", Effort: ptr(3), Created: day(2)},
-		{ID: "t-b", Effort: ptr(1), Created: day(8)},
+		{ID: "t-a", Effort: new(3), Created: day(2)},
+		{ID: "t-b", Effort: new(1), Created: day(8)},
 	}
 	SortTasks(tasks, "effort", false)
 	if got := idsOf(tasks); got[0] != "t-a" { // highest effort first
@@ -85,11 +86,11 @@ func TestSortTasksByEffortAndCreated(t *testing.T) {
 // directions, as an unset value is.
 func TestSortTasksByClosedUnclosedLast(t *testing.T) {
 	tasks := []Task{
-		{ID: "t-a", Closed: ptr(day(3)), Updated: day(9)}, // noted after its close
+		{ID: "t-a", Closed: new(day(3)), Updated: day(9)}, // noted after its close
 		{ID: "t-b"}, // open
-		{ID: "t-c", Closed: ptr(day(6)), Updated: day(6)},
+		{ID: "t-c", Closed: new(day(6)), Updated: day(6)},
 		{ID: "t-d"}, // open
-		{ID: "t-e", Closed: ptr(day(6)), Updated: day(6)},
+		{ID: "t-e", Closed: new(day(6)), Updated: day(6)},
 	}
 	SortTasks(tasks, "closed", false)
 	if got, want := idsOf(tasks), []string{"t-c", "t-e", "t-a", "t-b", "t-d"}; !reflect.DeepEqual(got, want) {

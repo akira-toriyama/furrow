@@ -240,7 +240,7 @@ func TestASeriesAdvancesAcrossADayWithASkippedEvening(t *testing.T) {
 	task := mustAddRepeating(t, a, "sat", "2027-03-20", "weekly", AddOpts{})
 
 	id, seen := task.ID, map[string]bool{}
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		_, rep, err := a.moveOne(id, a.Cfg.DoneLane)
 		if err != nil {
 			t.Fatal(err)

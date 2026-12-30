@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -71,9 +72,7 @@ func mergeExtra(extra, add map[string]any) map[string]any {
 	if extra == nil {
 		extra = map[string]any{}
 	}
-	for k, v := range add {
-		extra[k] = v
-	}
+	maps.Copy(extra, add)
 	return extra
 }
 

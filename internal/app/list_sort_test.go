@@ -53,7 +53,7 @@ func TestListSinceUntilWindow(t *testing.T) {
 	recent, _ := a.Add("recent", AddOpts{})
 	seedUpdated(t, a, map[string]time.Time{old.ID: julyUTC(1), mid.ID: julyUTC(5), recent.ID: julyUTC(10)})
 
-	got, err := a.List(QueryOpts{Since: ptr(julyUTC(5))})
+	got, err := a.List(QueryOpts{Since: new(julyUTC(5))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestListSinceUntilWindow(t *testing.T) {
 		t.Errorf("since july-5 should keep mid+recent, got %v", ids)
 	}
 
-	got, err = a.List(QueryOpts{Since: ptr(julyUTC(4)), Until: ptr(julyUTC(6))})
+	got, err = a.List(QueryOpts{Since: new(julyUTC(4)), Until: new(julyUTC(6))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,9 +72,9 @@ func TestListSinceUntilWindow(t *testing.T) {
 
 func TestListSortLimitAppliesAfterOrdering(t *testing.T) {
 	a := newApp()
-	lo, _ := a.Add("lo", AddOpts{Value: ptr(1)})
-	hi, _ := a.Add("hi", AddOpts{Value: ptr(5)})
-	a.Add("mid", AddOpts{Value: ptr(3)})
+	lo, _ := a.Add("lo", AddOpts{Value: new(1)})
+	hi, _ := a.Add("hi", AddOpts{Value: new(5)})
+	a.Add("mid", AddOpts{Value: new(3)})
 
 	// top 2 by value should be hi(5) then mid(3), NOT the first 2 in canonical order.
 	got, err := a.List(QueryOpts{Sort: "value", Limit: 2})

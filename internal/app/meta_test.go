@@ -60,8 +60,8 @@ func TestAnUndefinedMetaKeyIsRefusedAndWritesNothing(t *testing.T) {
 				"epic set": func() error { _, _, _, err := a.EpicSet(epic, EpicSetOpts{SetMeta: bad}); return err },
 				"add --batch": func() error {
 					_, _, err := a.AddBatch([]BatchSpec{
-						{AddSpec: AddSpec{Title: "first, fine"}},
-						{AddSpec: AddSpec{Title: "second", AddOpts: AddOpts{MetaValues: core.MetaValues{"wether": json.RawMessage(`"rain"`)}}}},
+						{Title: "first, fine"},
+						{Title: "second", MetaValues: core.MetaValues{"wether": json.RawMessage(`"rain"`)}},
 					})
 					return err
 				},
@@ -165,8 +165,8 @@ func TestABatchLinesMetaLayersOverTheFlags(t *testing.T) {
 	a, _ := newAppWith(metaBoard())
 	flags := map[string]string{"weather": "rain", "urgent": "true"}
 	tasks, _, err := a.AddBatch([]BatchSpec{
-		{AddSpec: AddSpec{Title: "line wins", AddOpts: AddOpts{Meta: flags, MetaValues: core.MetaValues{"weather": json.RawMessage(`"sun"`), "paths": json.RawMessage(`[ "docs" ]`)}}}},
-		{AddSpec: AddSpec{Title: "flags only", AddOpts: AddOpts{Meta: flags}}},
+		{Title: "line wins", Meta: flags, MetaValues: core.MetaValues{"weather": json.RawMessage(`"sun"`), "paths": json.RawMessage(`[ "docs" ]`)}},
+		{Title: "flags only", Meta: flags},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -177,7 +177,7 @@ func TestABatchLinesMetaLayersOverTheFlags(t *testing.T) {
 	if got := metaOf(tasks[1].Meta); got != `urgent=true weather="rain"` {
 		t.Errorf("flags only: %s", got)
 	}
-	_, _, err = a.AddBatch([]BatchSpec{{AddSpec: AddSpec{Title: "x", AddOpts: AddOpts{MetaValues: core.MetaValues{"paths": json.RawMessage(`"docs"`)}}}}})
+	_, _, err = a.AddBatch([]BatchSpec{{Title: "x", MetaValues: core.MetaValues{"paths": json.RawMessage(`"docs"`)}}})
 	if ce := (*core.Error)(nil); !errors.As(err, &ce) || !strings.Contains(ce.Msg, `meta key "paths" is an array: write it as JSON — "meta": {"paths": ["docs"]}`) {
 		t.Errorf("a wrongly typed line: %v", err)
 	}

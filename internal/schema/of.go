@@ -130,8 +130,7 @@ func object(t reflect.Type, refine func(reflect.Type, string, *Node)) *Node {
 // of an embedded struct in its place.
 func jsonFields(t reflect.Type, depth int) []jsonField {
 	var fields []jsonField
-	for i := range t.NumField() {
-		f := t.Field(i)
+	for f := range t.Fields() {
 		tag, tagged := f.Tag.Lookup("json")
 		// A pointer embedded is written as the struct it points to: no view
 		// embeds one that is nil, which would leave its keys out.

@@ -392,7 +392,7 @@ func namesLane(filter, lane string) bool {
 func matchAnyToken(filter string, hit func(tok string) bool) bool {
 	matched := false
 	any := false
-	for _, tok := range strings.Split(filter, ",") {
+	for tok := range strings.SplitSeq(filter, ",") {
 		if tok = strings.TrimSpace(tok); tok == "" {
 			continue
 		}
@@ -454,7 +454,7 @@ func (a *App) noDoneLane(id string) error {
 // for an explicit CLI argument — that is symmetric with move/add). Labels stay
 // lenient by design (an open vocabulary), so matchAnyLabel is untouched.
 func (a *App) validateLaneFilter(filter string) error {
-	for _, tok := range strings.Split(filter, ",") {
+	for tok := range strings.SplitSeq(filter, ",") {
 		if tok = strings.TrimSpace(tok); tok == "" {
 			continue
 		}

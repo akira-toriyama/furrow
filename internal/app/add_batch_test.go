@@ -17,9 +17,9 @@ func TestAddBatchResolvesKeysToIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 	created, keys, err := a.AddBatch([]BatchSpec{
-		{Key: "serve", AddSpec: AddSpec{Title: "serve dinner", AddOpts: AddOpts{Deps: []string{"cook", existing.ID}, Body: "after [[cook]] and [[" + existing.ID + "]]", Checklist: []core.ChecklistItem{{Text: "plates from [[cook]]"}}}}},
-		{Key: "cook", AddSpec: AddSpec{Title: "cook — see [[serve]]"}},
-		{AddSpec: AddSpec{Title: "no key at all"}},
+		{Key: "serve", Title: "serve dinner", Deps: []string{"cook", existing.ID}, Body: "after [[cook]] and [[" + existing.ID + "]]", Checklist: []core.ChecklistItem{{Text: "plates from [[cook]]"}}},
+		{Key: "cook", Title: "cook — see [[serve]]"},
+		{Title: "no key at all"},
 	})
 	if err != nil {
 		t.Fatalf("AddBatch: %v", err)
@@ -59,14 +59,14 @@ func TestAddBatchRefusesBadReferences(t *testing.T) {
 		want  string
 	}{
 		// No Line on either spec: both coordinates fall back to the position.
-		{"duplicate key", []BatchSpec{{Key: "x", AddSpec: AddSpec{Title: "a"}}, {Key: "x", AddSpec: AddSpec{Title: "b"}}}, `--batch task 2 ("b"): key "x" is already used by task 1 ("a")`},
-		{"key shadows an id", []BatchSpec{{Key: existing.ID, AddSpec: AddSpec{Title: "a"}}}, "existing task id"},
-		{"unknown dep", []BatchSpec{{AddSpec: AddSpec{Title: "a", AddOpts: AddOpts{Deps: []string{"nope"}}}}}, "neither an existing task id nor a key"},
-		{"self dep", []BatchSpec{{Key: "a", AddSpec: AddSpec{Title: "a", AddOpts: AddOpts{Deps: []string{"a"}}}}}, "depend on itself"},
+		{"duplicate key", []BatchSpec{{Key: "x", Title: "a"}, {Key: "x", Title: "b"}}, `--batch task 2 ("b"): key "x" is already used by task 1 ("a")`},
+		{"key shadows an id", []BatchSpec{{Key: existing.ID, Title: "a"}}, "existing task id"},
+		{"unknown dep", []BatchSpec{{Title: "a", Deps: []string{"nope"}}}, "neither an existing task id nor a key"},
+		{"self dep", []BatchSpec{{Key: "a", Title: "a", Deps: []string{"a"}}}, "depend on itself"},
 		{"cycle", []BatchSpec{
-			{Key: "a", AddSpec: AddSpec{Title: "a", AddOpts: AddOpts{Deps: []string{"b"}}}},
-			{Key: "b", AddSpec: AddSpec{Title: "b", AddOpts: AddOpts{Deps: []string{"c"}}}},
-			{Key: "c", AddSpec: AddSpec{Title: "c", AddOpts: AddOpts{Deps: []string{"a"}}}},
+			{Key: "a", Title: "a", Deps: []string{"b"}},
+			{Key: "b", Title: "b", Deps: []string{"c"}},
+			{Key: "c", Title: "c", Deps: []string{"a"}},
 		}, "cycle inside the batch"},
 	}
 	for _, c := range cases {
@@ -90,11 +90,11 @@ func TestAddBatchRefusesBadReferences(t *testing.T) {
 func TestAddBatchChecklistItemsKeepDone(t *testing.T) {
 	a := newApp()
 	created, _, err := a.AddBatch([]BatchSpec{
-		{Key: "cook", AddSpec: AddSpec{Title: "cook"}},
-		{Key: "serve", AddSpec: AddSpec{Title: "serve", AddOpts: AddOpts{Checklist: []core.ChecklistItem{
+		{Key: "cook", Title: "cook"},
+		{Key: "serve", Title: "serve", Checklist: []core.ChecklistItem{
 			{Text: "plates from [[cook]]", Done: true},
 			{Text: "pour water"},
-		}}}},
+		}},
 	})
 	if err != nil {
 		t.Fatalf("AddBatch: %v", err)

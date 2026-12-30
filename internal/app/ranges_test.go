@@ -63,7 +63,7 @@ func TestWritesRefuseANumberOutsideItsRange(t *testing.T) {
 				return err
 			},
 			"add --batch": func() error {
-				_, _, err := a.AddBatch([]BatchSpec{{AddSpec: AddSpec{Title: "good", Line: 1}}, {AddSpec: AddSpec{Title: "bad", AddOpts: add, Line: 3}}})
+				_, _, err := a.AddBatch([]BatchSpec{{Title: "good", Line: 1}, {Title: "bad", AddOpts: add, Line: 3}})
 				return err
 			},
 			"set":                     func() error { _, err := edit(a, one.ID, set); return err },
@@ -93,7 +93,7 @@ func TestWritesRefuseANumberOutsideItsRange(t *testing.T) {
 func TestWritesTakeTheEndsOfTheRange(t *testing.T) {
 	a := newApp()
 	for _, p := range []int{core.PriorityMin, core.PriorityMax} {
-		tk, err := a.Add("x", AddOpts{Priority: ptr(p), Value: ptr(core.EstimateMin), Effort: ptr(core.EstimateMax)})
+		tk, err := a.Add("x", AddOpts{Priority: new(p), Value: ptr(core.EstimateMin), Effort: ptr(core.EstimateMax)})
 		if err != nil || tk.Priority != p {
 			t.Errorf("add -p %d = %+v, %v", p, tk, err)
 		}
@@ -130,7 +130,7 @@ func TestTailPlacementsAfterAnOutOfRangePriority(t *testing.T) {
 			}
 		}, []string{"first", "big", "new"}},
 		"add, several": {func(t *testing.T, a *App) {
-			if _, err := a.AddMany([]AddSpec{{Title: "new", AddOpts: AddOpts{Lane: "ready"}}, {Title: "newer", AddOpts: AddOpts{Lane: "ready"}}}, "--batch"); err != nil {
+			if _, err := a.AddMany([]AddSpec{{Title: "new", Lane: "ready"}, {Title: "newer", Lane: "ready"}}, "--batch"); err != nil {
 				t.Fatal(err)
 			}
 		}, []string{"first", "big", "new", "newer"}},

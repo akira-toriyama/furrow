@@ -2,6 +2,7 @@ package core
 
 import (
 	"cmp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -12,12 +13,7 @@ var SortFields = []string{"updated", "created", "closed", "start", "due", "value
 
 // IsSortField reports whether field is a recognized --sort key.
 func IsSortField(field string) bool {
-	for _, f := range SortFields {
-		if field == f {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(SortFields, field)
 }
 
 // TaskOrder returns the canonical task comparator for a board whose lanes are

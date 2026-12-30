@@ -31,7 +31,7 @@ func TestBlankValuesAreRejectedEverywhere(t *testing.T) {
 		{"add --dep", func(a *App, _ string) error { _, err := a.Add("x", AddOpts{Deps: []string{""}}); return err }},
 		{"add -r", func(a *App, _ string) error { _, err := a.Add("x", AddOpts{Repos: []string{""}}); return err }},
 		{"bulk add -l", func(a *App, _ string) error {
-			_, err := a.AddMany([]AddSpec{{Title: "bulk", AddOpts: AddOpts{Labels: []string{""}}}}, "--batch")
+			_, err := a.AddMany([]AddSpec{{Title: "bulk", Labels: []string{""}}}, "--batch")
 			return err
 		}},
 		{"--add-label", func(a *App, id string) error {
@@ -158,10 +158,10 @@ func TestAnEmptyScalarIsNeverAClear(t *testing.T) {
 	}
 
 	for name, o := range map[string]SetOpts{
-		"-e ''":             {Epic: ptr("")},
-		"-e ' '":            {Epic: ptr(" ")},
-		"-e + --clear-epic": {Epic: ptr(box.ID), ClearEpic: true},
-		"--title ''":        {Title: ptr(" ")},
+		"-e ''":             {Epic: new("")},
+		"-e ' '":            {Epic: new(" ")},
+		"-e + --clear-epic": {Epic: new(box.ID), ClearEpic: true},
+		"--title ''":        {Title: new(" ")},
 	} {
 		if _, err := edit(a, task.ID, o); core.ExitCode(err) != 2 {
 			t.Errorf("set %s: want exit 2, got %v", name, err)
@@ -172,8 +172,8 @@ func TestAnEmptyScalarIsNeverAClear(t *testing.T) {
 	}
 
 	for name, o := range map[string]EpicSetOpts{
-		"--goal ''":             {Goal: ptr("")},
-		"--goal + --clear-goal": {Goal: ptr("other"), ClearGoal: true},
+		"--goal ''":             {Goal: new("")},
+		"--goal + --clear-goal": {Goal: new("other"), ClearGoal: true},
 	} {
 		if _, _, _, err := a.EpicSet(box.ID, o); core.ExitCode(err) != 2 {
 			t.Errorf("epic set %s: want exit 2, got %v", name, err)

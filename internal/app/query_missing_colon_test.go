@@ -12,7 +12,7 @@ import (
 // quotes that search for the text.
 func TestQueryQualifierWithoutItsColonIsRefused(t *testing.T) {
 	a := newApp()
-	if _, err := a.Add("rated", AddOpts{Lane: "ready", Value: ptr(3)}); err != nil {
+	if _, err := a.Add("rated", AddOpts{Lane: "ready", Value: new(3)}); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []struct{ q, fixed, quoted string }{

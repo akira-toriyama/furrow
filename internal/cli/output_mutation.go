@@ -7,6 +7,7 @@ package cli
 
 import (
 	"fmt"
+	"maps"
 	"strconv"
 	"time"
 
@@ -56,9 +57,7 @@ func envelope(before, after any, changed []string, extra map[string]any) map[str
 		"after":   after,
 		"changed": changed,
 	}
-	for k, v := range extra {
-		m[k] = v
-	}
+	maps.Copy(m, extra)
 	return m
 }
 

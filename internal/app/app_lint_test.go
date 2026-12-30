@@ -166,7 +166,7 @@ func TestLintWarnsOutOfRangeEstimate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = edit(a, tk.ID, SetOpts{Value: ptr(5)})
+	_, err = edit(a, tk.ID, SetOpts{Value: new(5)})
 	if err != nil {
 		t.Fatal(err)
 	}

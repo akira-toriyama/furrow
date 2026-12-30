@@ -63,7 +63,7 @@ func headCount(t *testing.T, git, dir string) int {
 func commitFiles(t *testing.T, git, dir string) []string {
 	t.Helper()
 	var fs []string
-	for _, l := range strings.Split(strings.TrimSpace(gittest.RunGit(t, git, dir, "show", "--name-only", "--no-renames", "--format=", "HEAD")), "\n") {
+	for l := range strings.SplitSeq(strings.TrimSpace(gittest.RunGit(t, git, dir, "show", "--name-only", "--no-renames", "--format=", "HEAD")), "\n") {
 		if l = strings.TrimSpace(l); l != "" {
 			fs = append(fs, l)
 		}

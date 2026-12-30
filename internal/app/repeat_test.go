@@ -306,7 +306,7 @@ func TestBackLinksDoNotStack(t *testing.T) {
 
 	// Follow the series by the id each close reports, so every past occurrence
 	// can stay on the board — which is the state that would stack the links.
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		_, rep, err := a.moveOne(cur.ID, a.Cfg.DoneLane)
 		if err != nil {
 			t.Fatal(err)

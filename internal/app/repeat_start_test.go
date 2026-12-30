@@ -255,13 +255,13 @@ func TestTheNextOccurrenceKeepsTheDaysBetweenStartAndDue(t *testing.T) {
 		// The due went from the 27th to the 29th, so the occurrence closes four
 		// days after its start, and the next one keeps four.
 		{"a due pushed on for one occurrence widens the next one too", jst, "2026-12-25", "2026-12-27", "weekly on sun",
-			&SetOpts{Due: ptr("2026-12-29")}, jstAt(2026, 12, 28, 12, 0), sod(2026, 12, 30), eod(2027, 1, 3)},
+			&SetOpts{Due: new("2026-12-29")}, jstAt(2026, 12, 28, 12, 0), sod(2026, 12, 30), eod(2027, 1, 3)},
 		{"a start pulled in narrows the next one too", jst, "2026-12-25", "2026-12-27", "weekly on sun",
-			&SetOpts{Start: ptr("2026-12-27")}, jstAt(2026, 12, 27, 12, 0), sod(2027, 1, 3), eod(2027, 1, 3)},
+			&SetOpts{Start: new("2026-12-27")}, jstAt(2026, 12, 27, 12, 0), sod(2027, 1, 3), eod(2027, 1, 3)},
 		// Both moved to later clocks on the due's own day; the series hands the
 		// due back at 10:00, and a start at 17:00 that day would follow it.
 		{"a start that would pass the due takes the due's instant", jst, "2026-12-27T09:00", "2026-12-27T10:00", "weekly",
-			&SetOpts{Start: ptr("2026-12-27T17:00"), Due: ptr("2026-12-27T18:00")}, jstAt(2026, 12, 27, 19, 0),
+			&SetOpts{Start: new("2026-12-27T17:00"), Due: new("2026-12-27T18:00")}, jstAt(2026, 12, 27, 19, 0),
 			jstAt(2027, 1, 3, 10, 0), jstAt(2027, 1, 3, 10, 0)},
 		// New York springs forward on 2027-03-14: seven calendar days on, 09:00
 		// is 09:00 EDT, an hour short of seven times 24 hours.
@@ -351,11 +351,11 @@ func TestChangingTheDateASeriesCountsFromNeedsTheRule(t *testing.T) {
 			}
 		}
 		// The write the task was planned around: a new start, the due gone.
-		msg = refusal(t, a, id, SetOpts{Start: ptr("2027-01-20"), ClearDue: true})
+		msg = refusal(t, a, id, SetOpts{Start: new("2027-01-20"), ClearDue: true})
 		if want := "`furrow set " + id + " --start 2027-01-20 --clear-due --repeat 'FREQ=MONTHLY'`"; !strings.Contains(msg, want) {
 			t.Errorf("refusal %q lacks %q", msg, want)
 		}
-		got, _, _, err := a.Set(id, SetOpts{Start: ptr("2027-01-20"), ClearDue: true, Repeat: ptr("FREQ=MONTHLY")})
+		got, _, _, err := a.Set(id, SetOpts{Start: new("2027-01-20"), ClearDue: true, Repeat: new("FREQ=MONTHLY")})
 		if err != nil {
 			t.Fatalf("the printed write: %v", err)
 		}
@@ -370,14 +370,14 @@ func TestChangingTheDateASeriesCountsFromNeedsTheRule(t *testing.T) {
 	t.Run("from the start to the due", func(t *testing.T) {
 		a := newRepeatApp(now)
 		id := mustAdd(t, a, "更新", AddOpts{Start: "2027-01-20", Repeat: "monthly"}).ID
-		msg := refusal(t, a, id, SetOpts{Due: ptr("2027-01-25")})
+		msg := refusal(t, a, id, SetOpts{Due: new("2027-01-25")})
 		for _, want := range []string{"counts from its start", "counting from its due (2027-01-25 23:59",
 			"`furrow set " + id + " --due 2027-01-25 --repeat 'FREQ=MONTHLY'`"} {
 			if !strings.Contains(msg, want) {
 				t.Errorf("refusal %q lacks %q", msg, want)
 			}
 		}
-		got, _, _, err := a.Set(id, SetOpts{Due: ptr("2027-01-25"), Repeat: ptr("FREQ=MONTHLY")})
+		got, _, _, err := a.Set(id, SetOpts{Due: new("2027-01-25"), Repeat: new("FREQ=MONTHLY")})
 		if err != nil {
 			t.Fatalf("the printed write: %v", err)
 		}
@@ -392,7 +392,7 @@ func TestChangingTheDateASeriesCountsFromNeedsTheRule(t *testing.T) {
 	t.Run("the start replaced by a due in one write", func(t *testing.T) {
 		a := newRepeatApp(now)
 		id := mustAdd(t, a, "更新", AddOpts{Start: "2027-01-20", Repeat: "monthly"}).ID
-		msg := refusal(t, a, id, SetOpts{ClearStart: true, Due: ptr("2027-01-20T18:00")})
+		msg := refusal(t, a, id, SetOpts{ClearStart: true, Due: new("2027-01-20T18:00")})
 		if want := "`furrow set " + id + " --clear-start --due 2027-01-20T18:00 --repeat 'FREQ=MONTHLY'`"; !strings.Contains(msg, want) {
 			t.Errorf("refusal %q lacks %q", msg, want)
 		}
@@ -419,7 +419,7 @@ func TestChangingTheDateASeriesCountsFromNeedsTheRule(t *testing.T) {
 	t.Run("a rule that cannot start from the other date gets no command", func(t *testing.T) {
 		a := newRepeatApp(now)
 		id := mustAdd(t, a, "期限つき", AddOpts{Start: "2027-01-18", Due: "2027-01-20", Repeat: "monthly until 2027-03-01"}).ID
-		if _, _, _, err := a.Set(id, SetOpts{Start: ptr("2027-02-25"), Due: ptr("2027-02-27")}); err != nil {
+		if _, _, _, err := a.Set(id, SetOpts{Start: new("2027-02-25"), Due: new("2027-02-27")}); err != nil {
 			t.Fatal(err)
 		}
 		msg := refusal(t, a, id, SetOpts{ClearDue: true})
@@ -438,13 +438,13 @@ func TestMovingADateTheSeriesDoesNotChangeHandsOver(t *testing.T) {
 		start, due string
 		o          SetOpts
 	}{
-		{"a start added to a series of dues", "", "2027-01-20", SetOpts{Start: ptr("2027-01-18")}},
-		{"the start of a series of dues moved", "2027-01-18", "2027-01-20", SetOpts{Start: ptr("2027-01-19")}},
+		{"a start added to a series of dues", "", "2027-01-20", SetOpts{Start: new("2027-01-18")}},
+		{"the start of a series of dues moved", "2027-01-18", "2027-01-20", SetOpts{Start: new("2027-01-19")}},
 		{"the start of a series of dues cleared", "2027-01-18", "2027-01-20", SetOpts{ClearStart: true}},
-		{"the due of a task with both moved", "2027-01-18", "2027-01-20", SetOpts{Due: ptr("+30d")}},
-		{"the due of a task with both shifted", "2027-01-18", "2027-01-20", SetOpts{DueShift: ptr("+1d")}},
-		{"the start of a series of starts moved", "2027-01-20", "", SetOpts{Start: ptr("2027-01-22")}},
-		{"the start of a series of starts snoozed", "2027-01-20", "", SetOpts{Start: ptr("+40d")}},
+		{"the due of a task with both moved", "2027-01-18", "2027-01-20", SetOpts{Due: new("+30d")}},
+		{"the due of a task with both shifted", "2027-01-18", "2027-01-20", SetOpts{DueShift: new("+1d")}},
+		{"the start of a series of starts moved", "2027-01-20", "", SetOpts{Start: new("2027-01-22")}},
+		{"the start of a series of starts snoozed", "2027-01-20", "", SetOpts{Start: new("+40d")}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			a := newRepeatApp(now)
@@ -537,7 +537,7 @@ func TestSetNotesForStartDates(t *testing.T) {
 	t.Run("a series of starts moved off its lattice", func(t *testing.T) {
 		a := newRepeatApp(now)
 		id := mustAdd(t, a, "更新", AddOpts{Start: "2027-01-20", Repeat: "monthly"}).ID
-		ws := set(t, a, id, SetOpts{Start: ptr("2027-03-05")})
+		ws := set(t, a, id, SetOpts{Start: new("2027-03-05")})
 		want := id + " repeats, and --start alone moves THIS occurrence only — the occurrence between its old date and this one is never created; " +
 			"the series stands where it was: a close now mints the next one for 2027-03-20 00:00 +09:00; " +
 			"to move the series here instead, bind the rule again in the same write: `furrow set " + id + " --start 2027-03-05 --repeat 'FREQ=MONTHLY'`"
@@ -546,12 +546,12 @@ func TestSetNotesForStartDates(t *testing.T) {
 		}
 		// An offset is a delta of this occurrence, and a date on the lattice with
 		// nothing between leaves nothing to misread.
-		if ws := set(t, a, id, SetOpts{Start: ptr("+3d")}); len(ws) != 0 {
+		if ws := set(t, a, id, SetOpts{Start: new("+3d")}); len(ws) != 0 {
 			t.Errorf("an offset said %q", ws)
 		}
 		b := newRepeatApp(now)
 		on := mustAdd(t, b, "更新", AddOpts{Start: "2027-01-20", Repeat: "monthly"}).ID
-		if ws := set(t, b, on, SetOpts{Start: ptr("2027-02-20")}); len(ws) != 0 {
+		if ws := set(t, b, on, SetOpts{Start: new("2027-02-20")}); len(ws) != 0 {
 			t.Errorf("a move to the next slot said %q", ws)
 		}
 	})
@@ -565,7 +565,7 @@ func TestSetNotesForStartDates(t *testing.T) {
 		} {
 			a := newRepeatApp(now)
 			id := mustAdd(t, a, "更新", AddOpts{Start: "2027-01-20", Repeat: "monthly"}).ID
-			if ws := set(t, a, id, SetOpts{Start: ptr(c.to)}); len(ws) != 1 || !strings.Contains(ws[0], c.want) {
+			if ws := set(t, a, id, SetOpts{Start: new(c.to)}); len(ws) != 1 || !strings.Contains(ws[0], c.want) {
 				t.Errorf("--start %s said %q, want %q", c.to, ws, c.want)
 			}
 		}
@@ -577,9 +577,9 @@ func TestSetNotesForStartDates(t *testing.T) {
 			o    SetOpts
 			want string
 		}{
-			{"the due snoozed", SetOpts{Due: ptr("+30d")}, "with start 2027-02-15 00:00 +09:00 and due 2027-02-20 23:59 +09:00"},
-			{"the due shifted", SetOpts{DueShift: ptr("+1d")}, "with start 2027-02-17 00:00 +09:00 and due 2027-02-20 23:59 +09:00"},
-			{"the start moved", SetOpts{Start: ptr("2027-01-10")}, "with start 2027-02-10 00:00 +09:00 and due 2027-02-20 23:59 +09:00"},
+			{"the due snoozed", SetOpts{Due: new("+30d")}, "with start 2027-02-15 00:00 +09:00 and due 2027-02-20 23:59 +09:00"},
+			{"the due shifted", SetOpts{DueShift: new("+1d")}, "with start 2027-02-17 00:00 +09:00 and due 2027-02-20 23:59 +09:00"},
+			{"the start moved", SetOpts{Start: new("2027-01-10")}, "with start 2027-02-10 00:00 +09:00 and due 2027-02-20 23:59 +09:00"},
 		} {
 			t.Run(c.name, func(t *testing.T) {
 				a := newRepeatApp(now)
@@ -604,7 +604,7 @@ func TestSetNotesForStartDates(t *testing.T) {
 	t.Run("an absolute due off the series names both dates in the one note", func(t *testing.T) {
 		a := newRepeatApp(now)
 		id := mustAdd(t, a, "更新", AddOpts{Start: "2027-01-18", Due: "2027-01-20", Repeat: "monthly"}).ID
-		ws := set(t, a, id, SetOpts{Due: ptr("2027-01-22")})
+		ws := set(t, a, id, SetOpts{Due: new("2027-01-22")})
 		if len(ws) != 1 || !strings.Contains(ws[0], "--due alone moves THIS occurrence only") ||
 			!strings.Contains(ws[0], "a close now mints the next one with start 2027-02-16 00:00 +09:00 and due 2027-02-20 23:59 +09:00") {
 			t.Fatalf("notes = %q; want the one re-date note, naming the next start and due", ws)
@@ -615,7 +615,7 @@ func TestSetNotesForStartDates(t *testing.T) {
 		a := newRepeatApp(now)
 		id := mustAdd(t, a, "更新", AddOpts{Start: "2027-01-18", Due: "2027-01-20", Repeat: "monthly"}).ID
 		for name, o := range map[string]SetOpts{
-			"a date written as it stands": {Start: ptr("2027-01-18")},
+			"a date written as it stands": {Start: new("2027-01-18")},
 			"another field":               {AddLabels: []string{"x"}},
 		} {
 			if ws := set(t, a, id, o); len(ws) != 0 {
@@ -623,12 +623,12 @@ func TestSetNotesForStartDates(t *testing.T) {
 			}
 		}
 		only := mustAdd(t, a, "期日だけ", AddOpts{Due: "2027-01-20", Repeat: "monthly"}).ID
-		if ws := set(t, a, only, SetOpts{Due: ptr("+30d")}); len(ws) != 0 {
+		if ws := set(t, a, only, SetOpts{Due: new("+30d")}); len(ws) != 0 {
 			t.Errorf("a snooze of a task with a due alone said %q", ws)
 		}
 		first := mustAdd(t, a, "二回", AddOpts{Start: "2027-01-18", Due: "2027-01-20", Repeat: "monthly for 2 times"}).ID
 		_, last := closeAt(t, a, first, now)
-		if ws := set(t, a, last.ID, SetOpts{Due: ptr("+60d")}); len(ws) != 0 {
+		if ws := set(t, a, last.ID, SetOpts{Due: new("+60d")}); len(ws) != 0 {
 			t.Errorf("the last occurrence of a series said %q", ws)
 		}
 	})

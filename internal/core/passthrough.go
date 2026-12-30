@@ -103,8 +103,8 @@ func (x *extras) dropStrings(key string) (vals []string, found bool) {
 func knownNames(v any) []string {
 	rt := reflect.TypeOf(v)
 	names := make([]string, 0, rt.NumField())
-	for i := 0; i < rt.NumField(); i++ {
-		name, _, _ := strings.Cut(rt.Field(i).Tag.Get("json"), ",")
+	for field := range rt.Fields() {
+		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
 		if name == "" || name == "-" {
 			continue // the unexported extras carrier is not on disk
 		}

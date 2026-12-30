@@ -142,7 +142,7 @@ func TestReconcileRefusesWithoutAGapAndWritesNothing(t *testing.T) {
 // countLines is how many of body's lines end in suffix.
 func countLines(body, suffix string) int {
 	n := 0
-	for _, line := range strings.Split(body, "\n") {
+	for line := range strings.SplitSeq(body, "\n") {
 		if strings.HasSuffix(line, suffix) {
 			n++
 		}

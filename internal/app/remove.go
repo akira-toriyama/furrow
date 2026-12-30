@@ -487,7 +487,7 @@ func (a *App) resolveEpicToRemove(ref string, epics []core.Epic) (*core.Epic, er
 func (r *References) addDepsOf(t *core.Task, targets map[string]bool, archived bool) {
 	for _, dep := range t.Deps {
 		if targets[dep] {
-			r.Deps = append(r.Deps, TaskDep{DepEdge: DepEdge{From: t.ID, To: dep}, InArchive: archived})
+			r.Deps = append(r.Deps, TaskDep{From: t.ID, To: dep, InArchive: archived})
 		}
 	}
 }

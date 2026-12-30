@@ -80,7 +80,7 @@ func TestNoTaskIsClosedWhileTheDoneLaneIsNotInTheOrder(t *testing.T) {
 			refused("done", err)
 			_, _, err = a.MoveMany([]string{tk.ID}, "bin", nil)
 			refused("move to the stand-in", err)
-			_, _, _, err = a.Set(tk.ID, SetOpts{Lane: ptr("bin")})
+			_, _, _, err = a.Set(tk.ID, SetOpts{Lane: new("bin")})
 			refused("set --lane", err)
 			_, err = a.Add("born closed", AddOpts{Lane: "bin"})
 			refused("add --lane", err)

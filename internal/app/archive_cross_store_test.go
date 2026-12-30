@@ -140,7 +140,7 @@ func TestMintSkipsARetiredID(t *testing.T) {
 			return tk.ID
 		}},
 		{"add --batch", nil, func(t *testing.T, a *App) string {
-			tasks, _, err := a.AddBatch([]BatchSpec{{AddSpec: AddSpec{Title: "new"}}})
+			tasks, _, err := a.AddBatch([]BatchSpec{{Title: "new"}})
 			if err != nil {
 				t.Fatal(err)
 			}

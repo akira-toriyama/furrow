@@ -11,7 +11,7 @@ import (
 
 // rowOf returns the output line that names id, "" when none does.
 func rowOf(out, id string) string {
-	for _, line := range strings.Split(out, "\n") {
+	for line := range strings.SplitSeq(out, "\n") {
 		if strings.Contains(line, id) {
 			return line
 		}

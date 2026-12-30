@@ -210,7 +210,7 @@ func TestCLIRevisitHumanRowsEndWithSignals(t *testing.T) {
 	rowOf := func(id string) string {
 		t.Helper()
 		var hits []string
-		for _, line := range strings.Split(out, "\n") {
+		for line := range strings.SplitSeq(out, "\n") {
 			if strings.Contains(line, id) {
 				hits = append(hits, line)
 			}
@@ -270,7 +270,7 @@ func TestCLIRevisitReadsWatchLanesFromConfig(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("brief exit = %d:\n%s", code, out)
 		}
-		for _, line := range strings.Split(out, "\n") {
+		for line := range strings.SplitSeq(out, "\n") {
 			if strings.HasPrefix(line, "revisit: ") {
 				briefLine = line
 			}

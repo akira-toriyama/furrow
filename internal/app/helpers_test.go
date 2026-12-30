@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -166,7 +167,9 @@ func revisitApp() (*App, *fixedClock) {
 
 // ptr is the pointer literal every optional field takes (SetOpts.Value,
 // EpicSetOpts.Standing, a *time.Time, …).
-func ptr[T any](v T) *T { return &v }
+//
+//go:fix inline
+func ptr[T any](v T) *T { return new(v) }
 
 // idsOf projects any task-bearing read result to its ids, in order. A tree
 // group with no epic (the unfiled group) reads as "(none)".
@@ -224,12 +227,7 @@ func problemsWhere(ps []core.Problem, keep func(core.Problem) bool) []core.Probl
 // problemsWithCode keeps the findings carrying any of codes.
 func problemsWithCode(ps []core.Problem, codes ...string) []core.Problem {
 	return problemsWhere(ps, func(p core.Problem) bool {
-		for _, c := range codes {
-			if p.Code == c {
-				return true
-			}
-		}
-		return false
+		return slices.Contains(codes, p.Code)
 	})
 }
 

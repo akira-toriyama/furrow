@@ -35,7 +35,7 @@ type ReadRun struct {
 // NewReadRun returns a run over the board; nothing is loaded until a read
 // needs it.
 func (a *App) NewReadRun() *ReadRun {
-	return &ReadRun{snapshot: snapshot{a: a}}
+	return &ReadRun{a: a}
 }
 
 // board is the run's snapshot of the hot index.

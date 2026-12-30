@@ -117,8 +117,7 @@ func ExitCode(err error) int {
 	if err == nil {
 		return int(CodeOK)
 	}
-	var fe *Error
-	if errors.As(err, &fe) {
+	if fe, ok := errors.AsType[*Error](err); ok {
 		return int(fe.Code)
 	}
 	return int(CodeInternal)
@@ -127,8 +126,7 @@ func ExitCode(err error) int {
 // AsError returns the *Error in err's chain, or nil. Useful when the CLI needs
 // the id / structured fields rather than just the exit code.
 func AsError(err error) *Error {
-	var fe *Error
-	if errors.As(err, &fe) {
+	if fe, ok := errors.AsType[*Error](err); ok {
 		return fe
 	}
 	return nil

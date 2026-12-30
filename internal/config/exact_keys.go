@@ -147,9 +147,9 @@ func fieldFor(t reflect.Type, name string) (field reflect.Type, exact, ok bool) 
 	if t == nil || t.Kind() != reflect.Struct {
 		return nil, false, false
 	}
-	for i := range t.NumField() {
-		if tag, tagged := tomlName(t.Field(i)); tagged && tag == strings.ToLower(name) {
-			return t.Field(i).Type, tag == name, true
+	for field := range t.Fields() {
+		if tag, tagged := tomlName(field); tagged && tag == strings.ToLower(name) {
+			return field.Type, tag == name, true
 		}
 	}
 	return nil, false, false

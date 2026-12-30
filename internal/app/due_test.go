@@ -129,8 +129,8 @@ func TestDueRejectedBeforeWrite(t *testing.T) {
 		t.Error("add --due someday should have failed")
 	}
 	if _, err := a.AddMany([]AddSpec{
-		{Title: "ok", AddOpts: AddOpts{Due: "2026-08-04"}},
-		{Title: "bad", AddOpts: AddOpts{Due: "someday"}},
+		{Title: "ok", Due: "2026-08-04"},
+		{Title: "bad", Due: "someday"},
 	}, "--batch"); err == nil {
 		t.Error("a bulk add with one bad due should have failed")
 	}

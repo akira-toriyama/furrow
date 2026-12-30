@@ -450,10 +450,10 @@ func TestAddInheritsTheEpicUsingTheScopeRepo(t *testing.T) {
 			mustActivate(t, a, over)
 			got, err := a.AddMany([]AddSpec{
 				{Title: "no repo named"},
-				{Title: "its repo", AddOpts: AddOpts{Repos: []string{"o/x"}}},
-				{Title: "another repo", AddOpts: AddOpts{Repos: []string{"o/y"}}},
-				{Title: "both", AddOpts: AddOpts{Repos: []string{"o/x", "o/y"}}},
-				{Title: "a draft", AddOpts: AddOpts{Draft: true}},
+				{Title: "its repo", Repos: []string{"o/x"}},
+				{Title: "another repo", Repos: []string{"o/y"}},
+				{Title: "both", Repos: []string{"o/x", "o/y"}},
+				{Title: "a draft", Draft: true},
 			}, "")
 			if err != nil {
 				t.Fatal(err)
