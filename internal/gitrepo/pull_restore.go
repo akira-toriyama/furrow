@@ -553,9 +553,18 @@ func (r *Repo) RestorePull(ctx context.Context, start PullStart, own ...string) 
 		return done, err
 	}
 	for _, p := range still {
-		if !slices.Contains(done.Kept, p) {
-			return done, gitFailed("%s is not back as it was", p)
+		if slices.Contains(done.Kept, p) {
+			continue
 		}
+		// Under core.autocrlf=true git writes a blob with LF as a file with CRLF,
+		// and where HEAD's blob has CRLF the index says that such a file is not
+		// converted (fileBlobs). A file git had just written from want's blob was
+		// then never back, and every command that writes the board stopped after
+		// that sync, as it did (t-rxzd).
+		if want[p] != "" && slices.Contains(back, p) && r.hashObject(ctx, p) == want[p] {
+			continue
+		}
+		return done, gitFailed("%s is not back as it was", p)
 	}
 	// An index entry alone is not named: git brings an autostash back with
 	// nothing staged, and putting that right is no news.
@@ -680,8 +689,13 @@ func (r *Repo) indexNames(ctx context.Context) (map[string]bool, error) {
 // hash-object alone named a blob no commit holds for a file committed with
 // CRLF in a clone under core.autocrlf. RestorePull then took upstream's text
 // in such a body for somebody's edit and kept it, and a note this checkout
-// had not committed stayed in the stash alone (t-x8t5's review). The index is
-// back as the pull found it by the time the files are asked.
+// had not committed stayed in the stash alone (t-x8t5's review). pullWrote now
+// asks for that text itself, but tornFiles has this answer alone. Under
+// core.autocrlf=input, where HEAD's blob and upstream's have CRLF and this
+// checkout had rewritten the file with LF, hash-object names the blob this
+// checkout held for upstream's text, so the file was left as the pull wrote it,
+// under a message that nothing here had changed (t-rxzd). The index is back as
+// the pull found it by the time the files are asked.
 func (r *Repo) fileBlobs(ctx context.Context, paths []string) map[string]string {
 	var regular []string
 	cr := false
@@ -711,6 +725,16 @@ func (r *Repo) fileBlobs(ctx context.Context, paths []string) map[string]string 
 	return blobs
 }
 
+// hashObject is the blob `git hash-object` names for the file at path, with no
+// index asked; "" where it cannot.
+func (r *Repo) hashObject(ctx context.Context, path string, flags ...string) string {
+	out, _, err := runGit(ctx, r.git, r.top, append(append([]string{"hash-object"}, flags...), "--", path)...)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
 // pullWrote reports whether the file at path holds what a pull leaves there:
 // nothing, one of blobs (upstream's, HEAD's, or what this checkout had
 // uncommitted, which the autostash takes away and brings back), or the
@@ -731,8 +755,8 @@ func (r *Repo) pullWrote(ctx context.Context, path, holds string, blobs []string
 	// under core.autocrlf the index says whether a CRLF is converted (fileBlobs).
 	// The file is git's when it is one of blobs as it is, or with its line ends
 	// converted and no index asked (t-x8t5's second review).
-	for _, args := range [][]string{{"hash-object", "--", path}, {"hash-object", "--no-filters", "--", path}} {
-		if out, _, err := runGit(ctx, r.git, r.top, args...); err == nil && slices.Contains(blobs, strings.TrimSpace(out)) {
+	for _, id := range []string{r.hashObject(ctx, path), r.hashObject(ctx, path, "--no-filters")} {
+		if id != "" && slices.Contains(blobs, id) {
 			return true
 		}
 	}
