@@ -69,6 +69,7 @@ var sharedFlagTypes = map[string]struct{ types, why string }{
 // two lines say the same thing is a reader's call this test cannot make.
 var sharedFlagWordings = map[string]int{
 	"add-dep": 2, "rm-dep": 2, // task ids / epic references
+	"after": 2, "before": 2, // where the written thing goes: beside a task of the lane (set), beside a line of the body (note)
 	"all":       2,                                                                                // closed tasks / closed epics
 	"all-repos": 3,                                                                                // a read, a write selection, archive's sweep
 	"anchor":    2,                                                                                // epic add declares the day, epic set moves it

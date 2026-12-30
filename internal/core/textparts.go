@@ -66,6 +66,8 @@ type textScan struct {
 	fence   string
 	comment bool
 	opened  int
+	// blocks is the paragraph and the list items the last line stands in.
+	blocks blockScan
 }
 
 // unclosed names what the text ends in, for a message, and the line that
@@ -152,7 +154,7 @@ func scanText(md string) textScan {
 	if !unclosed {
 		opened = 0
 	}
-	return textScan{parts: parts, starts: starts, fence: fence.open, comment: comment, opened: opened}
+	return textScan{parts: parts, starts: starts, fence: fence.open, comment: comment, opened: opened, blocks: blocks}
 }
 
 // blockScan follows, line by line, the little of a text's blocks that tells
@@ -192,6 +194,23 @@ func (b *blockScan) read(line string) (code, inline bool) {
 		b.para = level == 0 && !thematicBreak(line)
 	}
 	return false, false
+}
+
+// runsOn reports whether line, right under the last one read, goes on with the
+// paragraph that one is in: the next line of a wrapped text, the next row of a
+// table, the underline of a heading.
+func (b *blockScan) runsOn(line string) bool {
+	text := strings.TrimSpace(line)
+	if !b.para || text == "" {
+		return false
+	}
+	if indent, _ := columns(line, 0, 0); indent-b.inner() >= 4 {
+		return true // too deep to begin a block of its own
+	}
+	level, _ := atxHeading(line)
+	_, item := listContent(line)
+	rule := thematicBreak(line) && text[0] != '-' // a run of dashes is a heading's underline here
+	return level == 0 && !item && !rule && !strings.HasPrefix(text, commentOpen) && new(fenceScan).prose(line)
 }
 
 // close ends the list items a line indented indent columns, not part of a

@@ -26,7 +26,7 @@ var valueFlags = map[string]struct{ call, flags string }{
 	"search":      {"one", "epic label lane limit query repo"},
 	"stats":       {"", "epic label lane query repo since until"},
 	"edit":        {"T --body x", "body body-file expect-updated replace section"},
-	"note":        {"T x", "file section"},
+	"note":        {"T x", "after before file section"},
 	"done":        {"", "note query"},
 	"move":        {"backlog", "note query"},
 	"set":         {"--value 3", "add-dep add-label add-ref add-repo after assignee-repo before due due-shift effort epic follows lane meta note priority query repeat rm-dep rm-label rm-meta rm-ref rm-repo start title value"},

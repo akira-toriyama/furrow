@@ -76,6 +76,9 @@ type BodyWrite struct {
 	// Section is the section the write named, as the body holds it after the
 	// write: the zero Section for a write that names none.
 	Section core.Section
+	// Line is the line a note went beside (AddNoteBeside), "" for every other
+	// write.
+	Line string
 	// Wrote is false for a body the write found as it would leave it: nothing
 	// was written, journaled or stamped.
 	Wrote bool
@@ -111,9 +114,9 @@ func (r *Route) AddNote(text string) (BodyWrite, error) {
 }
 
 // notePlace composes a body with the note text in it: where a note lands is
-// all that tells AddNote, PrependNote and AddNoteToSection apart. id is the
-// subject of a refusal, and sec the section the note went to, when the place
-// names one.
+// all that tells AddNote, PrependNote, AddNoteToSection and AddNoteBeside
+// apart. id is the subject of a refusal, and sec the section the note went to,
+// when the place names one.
 type notePlace func(id, body, text string) (next string, sec core.Section, err error)
 
 func noteLast(id, body, text string) (string, core.Section, error) {
@@ -308,6 +311,22 @@ func (r *Route) PrependNote(text string) (BodyWrite, error) {
 // written and no stamp: a note never makes the section it names.
 func (r *Route) AddNoteToSection(section, text string) (BodyWrite, error) {
 	return r.noteProse(text, noteIn(section))
+}
+
+// AddNoteBeside is AddNote with the paragraph placed right before the one line
+// of the body that line names, or right after it (core.InsertBeside, which says
+// how a line is named and which places are refused). The write reports the line
+// as the body has it, so the caller can say which one a part of it reached.
+func (r *Route) AddNoteBeside(line string, after bool, text string) (BodyWrite, error) {
+	reached := ""
+	w, err := r.noteProse(text, func(id, body, text string) (next string, _ core.Section, err error) {
+		next, reached, err = core.InsertBeside(id, body, line, after, text)
+		return next, core.Section{}, err
+	})
+	if err == nil {
+		w.Line = reached
+	}
+	return w, err
 }
 
 // normalizeNote trims a note's trailing newlines and rejects an
