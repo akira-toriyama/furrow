@@ -16,10 +16,11 @@
 //     the fence of a code block. The two notes then shared that line.
 //
 // The second is the same wherever two notes go in at one place: into one
-// section, or at the top (`note --section`, `note --prepend`). And where each
-// side wrote at two places with three lines or fewer between them — a note at
-// the top and one at the end of a short body — git takes the two places for
-// one, and writes the lines between them once for each side.
+// section, at the top, or beside one line (`note --section`, `--prepend`,
+// `--before`, `--after`). And where each side wrote at two places with three
+// lines or fewer between them — a note at the top and one at the end of a short
+// body — git takes the two places for one, and writes the lines between them
+// once for each side.
 //
 // All of these are a change that says where it goes on the other side's body:
 // a new title line, text after the last line, paragraphs written in before
