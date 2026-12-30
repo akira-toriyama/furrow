@@ -10,7 +10,6 @@ import (
 	"maps"
 	"slices"
 	"sort"
-	"time"
 
 	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
@@ -148,31 +147,6 @@ func (s *Store) load() (*core.Index, error) {
 	return idx, nil
 }
 
-// cloneEpic is core.CloneTask's epic twin (slices + the Meta map).
-func cloneEpic(e core.Epic) core.Epic {
-	e.Labels = cloneStrings(e.Labels)
-	e.Deps = cloneStrings(e.Deps)
-	e.Meta = e.Meta.Clone()
-	e.Closed = cloneTime(e.Closed)
-	e.Activated = cloneTime(e.Activated)
-	return e
-}
-
-func cloneStrings(ss []string) []string {
-	if ss == nil {
-		return nil
-	}
-	return append(make([]string, 0, len(ss)), ss...)
-}
-
-func cloneTime(p *time.Time) *time.Time {
-	if p == nil {
-		return nil
-	}
-	v := *p
-	return &v
-}
-
 // marks is what a save and the store agree on, entry by entry — fsstore's
 // marks. core.Index remembers them; a save of one record that loaded nothing
 // has met nothing (unmet).
@@ -271,7 +245,7 @@ func (s *Store) LoadEpic(id string) (*core.Epic, bool, error) {
 	if !ok {
 		return nil, false, nil
 	}
-	e = cloneEpic(e)
+	e = core.CloneEpic(e)
 	return &e, true, nil
 }
 
@@ -286,7 +260,7 @@ func (s *Store) LoadEpics() ([]core.Epic, error) {
 	}
 	epics := make([]core.Epic, 0, len(s.epics))
 	for _, e := range s.epics {
-		epics = append(epics, cloneEpic(e))
+		epics = append(epics, core.CloneEpic(e))
 	}
 	sort.Slice(epics, func(i, j int) bool { return epics[i].ID < epics[j].ID })
 	return epics, nil

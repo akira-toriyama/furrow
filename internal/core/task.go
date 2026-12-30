@@ -633,6 +633,17 @@ func CloneTask(t Task) Task {
 	return t
 }
 
+// CloneEpic is CloneTask for an epic.
+func CloneEpic(e Epic) Epic {
+	e.Labels = cloneStrings(e.Labels)
+	e.Deps = cloneStrings(e.Deps)
+	e.Meta = e.Meta.Clone()
+	e.Closed = cloneTime(e.Closed)
+	e.Activated = cloneTime(e.Activated)
+	e.extras = cloneExtras(e.extras)
+	return e
+}
+
 // CloneIndex is CloneTask over a whole index.
 func CloneIndex(idx *Index) *Index {
 	out := &Index{Tasks: make([]Task, 0, len(idx.Tasks))}

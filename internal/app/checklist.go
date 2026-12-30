@@ -37,7 +37,10 @@ func (a *App) Check(id string, item int, done bool) (*core.Task, error) {
 	if item < 0 || item >= len(t.Checklist) {
 		return nil, checkIndexErr(id, item, len(t.Checklist))
 	}
-	return a.mutateIn(idx, id, func(t *core.Task) { t.Checklist[item].Done = done })
+	return a.mutateIn(idx, id, a.Clock.Now(), func(t *core.Task) error {
+		t.Checklist[item].Done = done
+		return nil
+	}, nil)
 }
 
 // RemoveCheck deletes the checklist item at the zero-based index. An
@@ -56,9 +59,10 @@ func (a *App) RemoveCheck(id string, item int) (*core.Task, error) {
 	if item < 0 || item >= len(t.Checklist) {
 		return nil, checkIndexErr(id, item, len(t.Checklist))
 	}
-	return a.mutateIn(idx, id, func(t *core.Task) {
+	return a.mutateIn(idx, id, a.Clock.Now(), func(t *core.Task) error {
 		t.Checklist = append(t.Checklist[:item], t.Checklist[item+1:]...)
-	})
+		return nil
+	}, nil)
 }
 
 // RewordCheck replaces the text of the checklist item at the zero-based index,
@@ -81,7 +85,10 @@ func (a *App) RewordCheck(id string, item int, text string) (*core.Task, error) 
 	if item < 0 || item >= len(t.Checklist) {
 		return nil, checkIndexErr(id, item, len(t.Checklist))
 	}
-	return a.mutateIn(idx, id, func(t *core.Task) { t.Checklist[item].Text = text })
+	return a.mutateIn(idx, id, a.Clock.Now(), func(t *core.Task) error {
+		t.Checklist[item].Text = text
+		return nil
+	}, nil)
 }
 
 // AddChecks appends several checklist items in one write, so `check --add A
@@ -91,9 +98,14 @@ func (a *App) AddChecks(id string, items []string) (*core.Task, error) {
 	if err := requireNonBlank(id, "--add", items); err != nil {
 		return nil, err
 	}
-	return a.mutate(id, func(t *core.Task) {
+	idx, err := a.load()
+	if err != nil {
+		return nil, err
+	}
+	return a.mutateIn(idx, idx.ResolveID(id), a.Clock.Now(), func(t *core.Task) error {
 		for _, text := range items {
 			t.Checklist = append(t.Checklist, core.ChecklistItem{Text: text})
 		}
-	})
+		return nil
+	}, nil)
 }

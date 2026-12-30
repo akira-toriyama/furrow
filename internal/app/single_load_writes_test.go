@@ -109,10 +109,48 @@ func TestAReportedWriteLoadsTheBoardOnce(t *testing.T) {
 		if spy.loads != 1 {
 			t.Errorf("the board was loaded %d times, want 1", spy.loads)
 		}
-		if before := cmd.Before(after.ID); before == nil || !before.Updated.Equal(tk.Updated) {
+		if before := cmd.Before(after.Task.ID); before == nil || !before.Updated.Equal(tk.Updated) {
 			t.Errorf("Before = %+v; want the task as it stood, updated %s", before, tk.Updated)
 		}
 		if body, _ := a.Store.LoadBody(tk.ID); body != "first\n\nsecond\n" {
+			t.Errorf("body = %q", body)
+		}
+	})
+
+	// A note to an epic read the index to route the ref and again for what
+	// the write did to the board, and the epics to route it, to resolve it
+	// and for that same comparison, and each epic's shard on its own to ask
+	// whether a write would be refused: on a board of 386 epics, most of what
+	// the command cost (t-7fdv).
+	t.Run("note to an epic", func(t *testing.T) {
+		a := newApp()
+		mustEpic(t, a, "another", EpicAddOpts{})
+		id := mustEpic(t, a, "noted", EpicAddOpts{})
+		was := mustLoadEpic(t, a, id)
+		cmd, spy := commandOn(a)
+
+		route, err := cmd.Route(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !route.Epic {
+			t.Fatal("an epic id was routed to the task index")
+		}
+		w, err := route.AddNote("second")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := cmd.WriteFindings(); err != nil {
+			t.Fatal(err)
+		}
+		if spy.loads != 1 || spy.epicLoads != 1 || spy.shardLoads != 0 {
+			t.Errorf("the index was loaded %d times, the epics %d times and one epic's shard %d times; want 1, 1 and 0",
+				spy.loads, spy.epicLoads, spy.shardLoads)
+		}
+		if w.EpicBefore == nil || !w.EpicBefore.Updated.Equal(was.Updated) || w.Epic == nil || w.Epic.ID != id {
+			t.Errorf("the write reports %+v → %+v; want the epic as it stood, updated %s, and as written", w.EpicBefore, w.Epic, was.Updated)
+		}
+		if body, _ := a.Store.LoadBody(id); body != "# noted\n\nsecond\n" {
 			t.Errorf("body = %q", body)
 		}
 	})
@@ -150,7 +188,7 @@ func TestARouteHandsItsLoadToOneWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := route.AddNoteToSection("No such heading", "lost"); err == nil {
+	if _, err := route.AddNoteToSection("No such heading", "lost"); err == nil {
 		t.Fatal("a note to a section the body does not have was written")
 	}
 	if spy.loads != 1 {

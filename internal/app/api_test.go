@@ -73,27 +73,74 @@ func (a *App) GetBatch(ids []string, withBody bool) ([]ShowItem, []string, error
 	return a.getBatchFrom(idx, a.doneSet(idx), a.Store.LoadBody, ids, withBody)
 }
 
-// The writes of a task's body by its id. Production reads the ref first, as a
-// task or an epic (App.Route), and asks the Route for the write; a test names
-// the task, and taskRoute is the Route of a ref no read has routed.
-func taskRoute(a *App, id string) *Route { return &Route{a: a, ref: id} }
+// The writes of a body by the id of its task or its epic. Production reads the
+// ref first, as a task or an epic (App.Route), and asks the Route for the
+// write; a test names the entity, and taskRoute and epicRoute are the Route of
+// a ref no read has routed.
+func taskRoute(a *App, id string) *Route  { return &Route{a: a, ref: id} }
+func epicRoute(a *App, ref string) *Route { return &Route{Epic: true, a: a, ref: ref} }
 
-func (a *App) AddNote(id, text string) (*core.Task, error) { return taskRoute(a, id).AddNote(text) }
+func (a *App) AddNote(id, text string) (*core.Task, error) {
+	w, err := taskRoute(a, id).AddNote(text)
+	return w.Task, err
+}
 
 func (a *App) PrependNote(id, text string) (*core.Task, error) {
-	return taskRoute(a, id).PrependNote(text)
+	w, err := taskRoute(a, id).PrependNote(text)
+	return w.Task, err
 }
 
 func (a *App) AddNoteToSection(id, section, text string) (*core.Task, core.Section, error) {
-	return taskRoute(a, id).AddNoteToSection(section, text)
+	w, err := taskRoute(a, id).AddNoteToSection(section, text)
+	return w.Task, w.Section, err
 }
 
 func (a *App) SetBody(id, text string, expectUpdated *time.Time) (*core.Task, bool, error) {
-	return taskRoute(a, id).SetBody(text, expectUpdated)
+	w, err := taskRoute(a, id).SetBody(text, expectUpdated)
+	return w.Task, w.Wrote, err
 }
 
 func (a *App) ReplaceInBody(id string, reps []core.Replacement, expectUpdated *time.Time) (*core.Task, bool, error) {
-	return taskRoute(a, id).ReplaceInBody(reps, expectUpdated)
+	w, err := taskRoute(a, id).ReplaceInBody(reps, expectUpdated)
+	return w.Task, w.Wrote, err
+}
+
+func (a *App) EpicNote(ref, text string) (*core.Epic, *core.Epic, error) {
+	w, err := epicRoute(a, ref).AddNote(text)
+	return w.EpicBefore, w.Epic, err
+}
+
+func (a *App) EpicPrependNote(ref, text string) (*core.Epic, *core.Epic, error) {
+	w, err := epicRoute(a, ref).PrependNote(text)
+	return w.EpicBefore, w.Epic, err
+}
+
+func (a *App) EpicNoteToSection(ref, section, text string) (*core.Epic, *core.Epic, core.Section, error) {
+	w, err := epicRoute(a, ref).AddNoteToSection(section, text)
+	return w.EpicBefore, w.Epic, w.Section, err
+}
+
+func (a *App) EpicSetBody(ref, text string, expectUpdated *time.Time) (*core.Epic, *core.Epic, bool, error) {
+	w, err := epicRoute(a, ref).SetBody(text, expectUpdated)
+	return w.EpicBefore, w.Epic, w.Wrote, err
+}
+
+func (a *App) EpicReplaceInBody(ref string, reps []core.Replacement, expectUpdated *time.Time) (*core.Epic, *core.Epic, bool, error) {
+	w, err := epicRoute(a, ref).ReplaceInBody(reps, expectUpdated)
+	return w.EpicBefore, w.Epic, w.Wrote, err
+}
+
+// mutate is an edit of one task that asks nothing of it: a write for a test
+// that needs one and none of a command's rules.
+func (a *App) mutate(id string, fn func(*core.Task)) (*core.Task, error) {
+	idx, err := a.load()
+	if err != nil {
+		return nil, err
+	}
+	return a.mutateIn(idx, idx.ResolveID(id), a.Clock.Now(), func(t *core.Task) error {
+		fn(t)
+		return nil
+	}, nil)
 }
 
 // Backlinks is BacklinksBatch for one id; an id the batch does not know is

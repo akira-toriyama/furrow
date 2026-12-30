@@ -1,6 +1,6 @@
-// The single-task mutation skeleton (mutate → mutateInPost) and the mutators
-// built on it. Every task write that edits ONE task goes through the skeleton:
-// find, guard both sides, snapshot, edit, stamp when the shard moved, save.
+// The single-task mutation skeleton (mutateIn) and the mutators built on it.
+// Every task write that edits ONE task goes through the skeleton: find,
+// snapshot, edit, stamp when the shard moved, save.
 
 package app
 
@@ -28,7 +28,7 @@ func (a *App) moveOne(id, lane string) (*core.Task, *RepeatReport, error) {
 	var rep *RepeatReport
 	var succ *pendingOccurrence
 	now := a.Clock.Now()
-	saved, err := a.mutateInPostAt(idx, id, now, func(t *core.Task) error {
+	saved, err := a.mutateIn(idx, id, now, func(t *core.Task) error {
 		r, s, rerr := a.planRepeat(idx, t, t.Lane, lane, now, nil)
 		if rerr != nil {
 			return rerr
@@ -217,59 +217,34 @@ func namedLabels(cur, remove []string) []string {
 	return named
 }
 
-// mutate loads, finds, applies fn, stamps Updated when fn actually changed
-// something, and saves — the common shape of every single-task edit. Returns the
-// updated task.
-func (a *App) mutate(id string, fn func(*core.Task)) (*core.Task, error) {
-	idx, err := a.load()
-	if err != nil {
-		return nil, err
-	}
-	return a.mutateIn(idx, idx.ResolveID(id), fn)
-}
-
-// mutateIn is mutate minus the load: it applies fn to a task in an index the
-// caller ALREADY holds, then stamps and saves on the same terms.
+// mutateIn is the one write of a single task: it finds id in an index the
+// caller holds, applies fn, stamps Updated with now when the shard moved, and
+// saves. now is the write's instant, so an edit that stamps another clock
+// field inside fn (a close's `closed`) carries the same one.
 //
-// It exists because a verb that must VALIDATE against the task before editing it
-// (a checklist index in range, a repo arg resolved against the board's repo
-// universe) used to check
-// against one snapshot and then call mutate, which loaded a SECOND one. Two
-// loads, two snapshots, and at the time no lock between them (the board lock,
-// boardlock.go, now makes writers take turns) — so `check`/`check --rm` wrote
-// `t.Checklist[item]` and sliced `t.Checklist[:item]` against a list that a
-// concurrent writer may have shortened in between, which is an out-of-range
-// panic rather than an error. Validating and applying against one snapshot is
-// what closes that, and halving the read is the free part.
-func (a *App) mutateIn(idx *core.Index, id string, fn func(*core.Task)) (*core.Task, error) {
-	return a.mutateInErr(idx, id, func(t *core.Task) error { fn(t); return nil })
-}
-
-// mutateInErr is mutateIn for an edit that can REFUSE. The distinction matters
-// for the one edit that reads the store while mutating — a close that has to
-// mint the next occurrence of a repeating task — since its failure must leave
-// the index untouched, and a func() with no error could only panic or lie.
-func (a *App) mutateInErr(idx *core.Index, id string, fn func(*core.Task) error) (*core.Task, error) {
-	return a.mutateInPost(idx, id, fn, nil)
-}
-
-// mutateInPost is mutateInErr with a hook that runs after the edit is stamped
-// and BEFORE the write. It exists for the one edit that must also ADD a task —
-// a close that mints the next occurrence — because core.Index holds tasks by
-// value: appending can move the backing array, so the insert has to happen once
-// every *core.Task pointer this function holds is done being used.
+// The index is the caller's because a verb that must VALIDATE against the
+// task before editing it (a checklist index in range, a repo arg resolved
+// against the board's repo universe) used to check against one snapshot and
+// then write through a second load. Two loads, two snapshots, and at the time
+// no lock between them (the board lock, boardlock.go, now makes writers take
+// turns) — so `check`/`check --rm` wrote `t.Checklist[item]` and sliced
+// `t.Checklist[:item]` against a list that a concurrent writer may have
+// shortened in between, which is an out-of-range panic rather than an error.
+// Validating and applying against one snapshot is what closes that, and
+// halving the read is the free part.
 //
-// post writes nothing. It returns the bodies the edit lands with (the
-// occurrence's prose, a heading a rename moved), and the skeleton writes them
-// and the index as one write (saveProseAndIndex).
-func (a *App) mutateInPost(idx *core.Index, id string, fn func(*core.Task) error, post func(*core.Index) (map[string]string, error)) (*core.Task, error) {
-	return a.mutateInPostAt(idx, id, a.Clock.Now(), fn, post)
-}
-
-// mutateInPostAt is mutateInPost with the write's instant chosen by the
-// caller — so an edit that stamps another clock field inside fn (a close's
-// `closed`) and the `updated` stamp here carry ONE instant.
-func (a *App) mutateInPostAt(idx *core.Index, id string, now time.Time, fn func(*core.Task) error, post func(*core.Index) (map[string]string, error)) (*core.Task, error) {
+// fn can refuse: the one edit that reads the store while mutating — a close
+// that has to mint the next occurrence of a repeating task — must leave the
+// index untouched when it fails.
+//
+// post, when given, runs after the edit is stamped and BEFORE the write. It
+// exists for the edit that must also ADD a task — that same close — because
+// core.Index holds tasks by value: appending can move the backing array, so
+// the insert has to happen once every *core.Task pointer this function holds
+// is done being used. post writes nothing. It returns the bodies the edit
+// lands with (the occurrence's prose, a heading a rename moved), and they and
+// the index are one write (saveProseAndIndex).
+func (a *App) mutateIn(idx *core.Index, id string, now time.Time, fn func(*core.Task) error, post func(*core.Index) (map[string]string, error)) (*core.Task, error) {
 	t, i := idx.Find(id)
 	if i < 0 {
 		return nil, a.notFoundTask(id)

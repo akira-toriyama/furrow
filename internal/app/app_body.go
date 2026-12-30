@@ -2,7 +2,11 @@
 // shard cannot see a body), and every write goes through saveBody/saveBodies so
 // it rides the per-checkout body journal. A replacement byte-identical to the
 // stored body is not a write: it stamps nothing and journals nothing. A body
-// and the shard that stamps it are one write (mutateProse).
+// and the shard that stamps it are one write (editProse, mutateProse).
+//
+// A task's body and an epic's are one kind of file in one directory
+// (core.BodyPath), and the writes here are one implementation for both: all
+// that differs is which shard's `updated` moves (editProse).
 
 package app
 
@@ -31,7 +35,11 @@ func (a *App) EditPath(ref string) (string, error) {
 		return "", err
 	}
 	if route.Epic {
-		e, err := a.resolveEpicRecord(ref)
+		epics, err := route.epicsRead()
+		if err != nil {
+			return "", err
+		}
+		e, err := a.epicRecordIn(ref, epics)
 		if err != nil {
 			return "", err
 		}
@@ -58,13 +66,30 @@ func (a *App) EditPath(ref string) (string, error) {
 	return p, nil
 }
 
-// AddNote appends text as a new paragraph to a task's body AND stamps Updated,
-// in one write (mutateProse) — the body first, then the shard. It is the
-// in-band way to record progress / stop-points / next steps across sessions.
-// Where nothing undoes a write that stops between the two (an unguarded
-// store), the order is the safe one: the note is saved without Updated
-// advancing — it costs a timestamp, never content — and a re-run appends the
-// note a second time.
+// BodyWrite is what one write of a body left, of the task or the epic its
+// ref names: Task for a task, Epic and EpicBefore for an epic.
+type BodyWrite struct {
+	// Task is the task as written. What it was before is App.Before's to say.
+	Task *core.Task
+	// Epic is the epic as written, EpicBefore the epic as the write found it.
+	EpicBefore, Epic *core.Epic
+	// Section is the section the write named, as the body holds it after the
+	// write: the zero Section for a write that names none.
+	Section core.Section
+	// Wrote is false for a body the write found as it would leave it: nothing
+	// was written, journaled or stamped.
+	Wrote bool
+}
+
+// AddNote appends text as a new paragraph to the body of the task or the epic
+// the route names AND stamps its Updated, in one write (editProse) — the body
+// first, then the shard. It is the in-band way to record progress /
+// stop-points / next steps across sessions, and an epic's progress record is
+// not a different kind of writing, which is why `furrow note` takes either
+// and there is no `epic note` verb. Where nothing undoes a write that stops
+// between the two (an unguarded store), the order is the safe one: the note
+// is saved without Updated advancing — it costs a timestamp, never content —
+// and a re-run appends the note a second time.
 //
 // It differs from appendBodyOnce (the `apply` annotation helper) on one count,
 // deliberately: appendBodyOnce dedupes an identical line, and only a line that lands
@@ -77,11 +102,12 @@ func (a *App) EditPath(ref string) (string, error) {
 // progress was recorded only in prose; a note keeps Updated honest, so that
 // check stays trustworthy.
 //
-// NotFound (exit 1) when the ref names no task; an empty/whitespace-only note
-// is a validation error (exit 2).
-func (r *Route) AddNote(text string) (*core.Task, error) {
-	task, _, err := r.noteProse(text, noteLast)
-	return task, err
+// An empty/whitespace-only note is a validation error (exit 2), refused
+// before the ref is looked up. A ref that names no task is NotFound (exit 1);
+// one that reads as an epic and names none is refused as every other epic
+// reference is (ResolveEpic: exit 2 with candidates).
+func (r *Route) AddNote(text string) (BodyWrite, error) {
+	return r.noteProse(text, noteLast)
 }
 
 // notePlace composes a body with the note text in it: where a note lands is
@@ -113,25 +139,26 @@ func noteIn(section string) notePlace {
 	}
 }
 
-// noteProse is the one note write of a task: normalizeNote's refusal, then text
-// placed in the stored body by place, in one write (editProse).
-func (r *Route) noteProse(text string, place notePlace) (*core.Task, core.Section, error) {
+// noteProse is the one note write: normalizeNote's refusal, then text placed
+// in the stored body by place, in one write (editProse).
+func (r *Route) noteProse(text string, place notePlace) (BodyWrite, error) {
 	text, err := normalizeNote(r.ref, text)
 	if err != nil {
-		return nil, core.Section{}, err
+		return BodyWrite{}, err
 	}
 	var repeated []string
-	task, sec, wrote, err := r.editProse(nil, func(id, _, body string) (string, core.Section, error) {
+	noted := ""
+	w, err := r.editProse(nil, func(id, _, body string) (string, core.Section, error) {
 		next, sec, err := place(id, body, text)
 		if err == nil {
-			repeated = core.RepeatedHeadings(body, next)
+			noted, repeated = id, core.RepeatedHeadings(body, next)
 		}
 		return next, sec, err
 	})
-	if err == nil && wrote {
-		r.a.noteRepeated(nil, task.ID, repeated)
+	if err == nil && w.Wrote {
+		r.a.noteRepeated(nil, noted, repeated)
 	}
-	return task, sec, err
+	return w, err
 }
 
 // noteRepeated says which headings a note left the body of id holding more
@@ -155,41 +182,85 @@ func (a *App) noteRepeated(idx *core.Index, id string, headings []string) {
 // the subject of a refusal, title the entity's title.
 type bodyEdit func(id, title, body string) (next string, sec core.Section, err error)
 
-// editProse is the one write of a task's body, behind every note and every
-// replacement, on the board the route hands it (board): edit composes the body
-// from the stored one, inside the
-// mutation, so an id that names no task is refused before its body is read. A
-// body edit leaves as it stands is not a write (wrote is false, and nothing is
-// stamped or journaled). expectUpdated is SetBody's guard, nil for a write
-// that loses nothing another writer made (a note); it is compared before a
-// refusal of edit's own and not at all when there is nothing to write, so a
-// replacement that landed can be sent again with the arguments it had.
-func (r *Route) editProse(expectUpdated *time.Time, edit bodyEdit) (task *core.Task, sec core.Section, wrote bool, err error) {
+// editProse is the one write of a body, a task's or an epic's, behind every
+// note and every replacement. It starts from what the route's ref was read on
+// (board, epicsRead), and edit composes the body from the stored one inside
+// the mutation, so a ref that names nothing is refused before a body is read.
+// A body edit leaves as it stands is not a write (Wrote is false, and nothing
+// is stamped or journaled). One that is written stamps Updated,
+// unconditionally: the shard comparison cannot see a body.
+//
+// expectUpdated is SetBody's guard, nil for a write that loses nothing another
+// writer made (a note). It is compared with the `updated` of the entity the
+// body belongs to, before a refusal of edit's own and not at all when there
+// is nothing to write, so a replacement that landed can be sent again with
+// the arguments it had.
+//
+// The body and the shard that stamps it are one write (mutateProse, whole):
+// a note is not idempotent, so a stop between the two left it for the re-run
+// to write a second time.
+func (r *Route) editProse(expectUpdated *time.Time, edit bodyEdit) (w BodyWrite, err error) {
 	a := r.a
-	idx, err := r.board()
-	if err != nil {
-		return nil, core.Section{}, false, err
-	}
-	id := idx.ResolveID(r.ref)
-	task, wrote, err = a.mutateProse(idx, id, func(t *core.Task) (string, bool, error) {
+	// compose is the body to write for the entity id, or write=false.
+	compose := func(id, title string, updated time.Time) (body string, write bool, err error) {
 		cur, err := a.Store.LoadBody(id)
 		if err != nil {
 			return "", false, err
 		}
-		next, s, err := edit(id, t.Title, cur)
-		sec = s
+		next, sec, err := edit(id, title, cur)
+		w.Section = sec
 		if err == nil && next == cur {
 			return "", false, nil
 		}
-		if stale := staleRead(t.ID, t.Updated, expectUpdated); stale != nil {
+		if stale := staleRead(id, updated, expectUpdated); stale != nil {
 			return "", false, stale
 		}
 		return next, err == nil, err
+	}
+	if r.Epic {
+		epics, err := r.epicsRead()
+		if err != nil {
+			return BodyWrite{}, err
+		}
+		e, err := a.epicToWrite(r.ref, taskUse{}, epics)
+		if err != nil {
+			return BodyWrite{}, err
+		}
+		err = a.whole(func() (err error) {
+			w.EpicBefore, w.Epic, err = a.mutateEpic(e, false, func(e *core.Epic) error {
+				body, write, err := compose(e.ID, e.Title, e.Updated)
+				if err != nil || !write {
+					return err
+				}
+				if err := a.saveBody(e.ID, body); err != nil {
+					return err
+				}
+				w.Wrote = true
+				e.Updated = a.Clock.Now()
+				return nil
+			}, nil)
+			return err
+		})
+		if err != nil {
+			return BodyWrite{}, err
+		}
+		return w, nil
+	}
+	idx, err := r.board()
+	if err != nil {
+		return BodyWrite{}, err
+	}
+	id := idx.ResolveID(r.ref)
+	w.Task, w.Wrote, err = a.mutateProse(idx, id, func(t *core.Task) (string, bool, error) {
+		return compose(id, t.Title, t.Updated)
 	})
-	return task, sec, wrote, err
+	if err != nil {
+		return BodyWrite{}, err
+	}
+	return w, nil
 }
 
-// mutateProse is mutateInErr for the edit that writes the task's BODY. compose
+// mutateProse is mutateIn for the edit that writes the task's BODY. compose
 // returns the body to write, or write=false when there is none to write (a
 // replacement equal to the stored body, a line the body already holds); it
 // runs inside the mutation, so an id that names no task is refused before its
@@ -202,7 +273,7 @@ func (r *Route) editProse(expectUpdated *time.Time, edit bodyEdit) (task *core.T
 // re-run, finding nothing to write, never made (t-h8wm).
 func (a *App) mutateProse(idx *core.Index, id string, compose func(*core.Task) (body string, write bool, err error)) (task *core.Task, wrote bool, err error) {
 	var prose map[string]string
-	task, err = a.mutateInPost(idx, id, func(t *core.Task) error {
+	task, err = a.mutateIn(idx, id, a.Clock.Now(), func(t *core.Task) error {
 		body, write, err := compose(t)
 		if err != nil || !write {
 			return err
@@ -225,18 +296,17 @@ func (a *App) mutateProse(idx *core.Index, id string, compose func(*core.Task) (
 // end of a long record to find the current plan), and the only way to do it
 // before was a whole-body replacement through `edit --body` with the heading
 // peeled off and re-attached by hand (t-91ks).
-func (r *Route) PrependNote(text string) (*core.Task, error) {
-	task, _, err := r.noteProse(text, noteFirst)
-	return task, err
+func (r *Route) PrependNote(text string) (BodyWrite, error) {
+	return r.noteProse(text, noteFirst)
 }
 
 // AddNoteToSection is AddNote with the paragraph placed at the END of one
 // section of the body: the section `section` names as core.FindSection reads
-// it, which is returned so the caller can say which heading a prefix reached.
-// Nothing outside that section changes (core.AppendToSection). A heading the
-// body does not have, or has several of, is refused with nothing written and
-// no stamp: a note never makes the section it names.
-func (r *Route) AddNoteToSection(section, text string) (*core.Task, core.Section, error) {
+// it, which the write reports so the caller can say which heading a prefix
+// reached. Nothing outside that section changes (core.AppendToSection). A
+// heading the body does not have, or has several of, is refused with nothing
+// written and no stamp: a note never makes the section it names.
+func (r *Route) AddNoteToSection(section, text string) (BodyWrite, error) {
 	return r.noteProse(text, noteIn(section))
 }
 
@@ -252,35 +322,36 @@ func normalizeNote(id, text string) (string, error) {
 	return text, nil
 }
 
-// SetBody replaces a task's ENTIRE body AND stamps Updated, in one call — the
-// non-interactive replacement path (`furrow edit <id> --body`). AddNote covers
-// the append case; this is the substitute for hand-editing the file EditPath
-// hands out, which leaves `updated` stale and makes the staleness signals
-// (revisit/lint reconcile-gap) blind to real progress. It is one write, in
-// AddNote's order: body first, shard second.
+// SetBody replaces the ENTIRE body of the task or the epic the route names AND
+// stamps its Updated, in one call — the non-interactive replacement path
+// (`furrow edit <id> --body`). AddNote covers the append case; this is the
+// substitute for hand-editing the file EditPath hands out, which leaves
+// `updated` stale and makes the staleness signals (revisit/lint
+// reconcile-gap) blind to real progress. It is one write, in AddNote's order:
+// body first, shard second.
 //
-// replaced is false when the normalized text equals the stored body byte for
+// Wrote is false when the normalized text equals the stored body byte for
 // byte: then nothing is written, journaled or stamped (t-3zyn) — a front-end
 // that writes back an unchanged $EDITOR buffer must not reset the staleness
 // clock. The comparison is on stored bytes, not on both sides normalized: a
 // hand-edited body that differs only in trailing newlines is rewritten,
 // because that rewrite is a real diff.
 //
-// An empty/whitespace-only body is a validation error (exit 2) — a caller
-// piping an unset variable or a closed stream means a bug, and a body is
-// never cleared by accident. NotFound (exit 1) when the ref names no task.
+// An empty/whitespace-only body is a validation error (exit 2), refused
+// before the ref is looked up, as a note's is — a caller piping an unset
+// variable or a closed stream means a bug, and a body is never cleared by
+// accident.
 //
 // expectUpdated, when non-nil, is the `updated` stamp of the read the
-// replacement was written from (`edit --expect-updated`): a task stamped
-// otherwise is refused with stale-read and nothing written (see staleRead),
-// unless there is nothing to write.
-func (r *Route) SetBody(text string, expectUpdated *time.Time) (*core.Task, bool, error) {
+// replacement was written from (`edit --expect-updated`): a task or an epic
+// stamped otherwise is refused with stale-read and nothing written (see
+// staleRead), unless there is nothing to write.
+func (r *Route) SetBody(text string, expectUpdated *time.Time) (BodyWrite, error) {
 	text, err := normalizeBody(r.ref, text)
 	if err != nil {
-		return nil, false, err
+		return BodyWrite{}, err
 	}
-	task, _, replaced, err := r.editProse(expectUpdated, wholeBody(text))
-	return task, replaced, err
+	return r.editProse(expectUpdated, wholeBody(text))
 }
 
 // wholeBody is the edit that leaves text, whatever the body was.
@@ -298,30 +369,41 @@ func sectionBody(section, text string) bodyEdit {
 // SetSection is SetBody for ONE section of the body (`furrow edit --section`):
 // text replaces the section `section` names, and nothing outside it changes
 // (core.ReplaceSection, which also says when text carries the heading). The
-// section is returned as it stands after the write, so the caller can say
+// section is reported as it stands after the write, so the caller can say
 // which heading a prefix reached and what a reworded one reads now.
 //
-// replaced and expectUpdated are SetBody's: a section that already reads so
-// is left alone with the clock, and a task written since the read is refused.
+// Wrote and expectUpdated are SetBody's: a section that already reads so is
+// left alone with the clock, and an entity written since the read is refused.
 // A heading the body does not have, or has several of, is refused with
 // nothing written — a section is never made by naming it.
-func (r *Route) SetSection(section, text string, expectUpdated *time.Time) (*core.Task, core.Section, bool, error) {
+func (r *Route) SetSection(section, text string, expectUpdated *time.Time) (BodyWrite, error) {
 	return r.editProse(expectUpdated, sectionBody(section, text))
 }
 
-// ReplaceInBody makes every one of reps in the task's body, or none
+// ReplaceInBody makes every one of reps in the body, or none
 // (`furrow edit --replace`; core.ReplaceText says what is refused): the body is
 // read, changed and written inside one mutation, so a note another writer made
-// since the caller's read stays. The title line is the title's second home,
-// which only `furrow set --title` changes along with the shard.
+// since the caller's read stays.
 //
-// replaced and expectUpdated are SetBody's.
-func (r *Route) ReplaceInBody(reps []core.Replacement, expectUpdated *time.Time) (*core.Task, bool, error) {
-	task, _, replaced, err := r.editProse(expectUpdated, func(id, _, body string) (string, core.Section, error) {
-		next, err := core.ReplaceText(id, body, "furrow set "+id+" --title", reps)
+// The title line is the title's second home. A task's is changed only by
+// `furrow set --title`, along with the shard. An epic's is held only while it
+// reads the title, when `furrow epic set --title` changes both: a heading of
+// the epic's own words is changed in the body and nowhere else
+// (renameHeading).
+//
+// Wrote and expectUpdated are SetBody's.
+func (r *Route) ReplaceInBody(reps []core.Replacement, expectUpdated *time.Time) (BodyWrite, error) {
+	return r.editProse(expectUpdated, func(id, title, body string) (string, core.Section, error) {
+		rename := "furrow set " + id + " --title"
+		if r.Epic {
+			rename = ""
+			if _, ln := core.TitleLine(body); ln == "# "+title {
+				rename = "furrow epic set " + id + " --title"
+			}
+		}
+		next, err := core.ReplaceText(id, body, rename, reps)
 		return next, core.Section{}, err
 	})
-	return task, replaced, err
 }
 
 // staleRead is the one refusal behind `edit --expect-updated`: the caller
@@ -365,8 +447,7 @@ func staleRead(id string, actual time.Time, expect *time.Time) error {
 // normalizeBody normalizes a REPLACEMENT body: trailing newlines collapse to
 // exactly one (the marshaller's trailing-newline discipline, applied to
 // prose), and an empty/whitespace-only body is bad usage — replacing is never
-// clearing. Shared by SetBody and EpicSetBody so the two entities can never
-// diverge on what counts as a body.
+// clearing.
 func normalizeBody(id, text string) (string, error) {
 	text = strings.TrimRight(text, "\n")
 	if strings.TrimSpace(text) == "" {

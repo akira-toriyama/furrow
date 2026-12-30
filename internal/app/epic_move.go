@@ -404,15 +404,15 @@ func heldRepos(repos []string, full map[string][]string) map[string][]string {
 }
 
 // moveEpic writes one epic's half of a judged move. The body line is written
-// INSIDE the mutation, before the shard lands — EpicNote's shape: a failed
-// append then refuses the move whole, where written after it the epic had moved
-// with its note lost (t-5n2x).
+// INSIDE the mutation, before the shard lands — a note's shape (editProse): a
+// failed append then refuses the move whole, where written after it the epic
+// had moved with its note lost (t-5n2x).
 func (a *App) moveEpic(e *core.Epic, lane, note string, at time.Time) (EpicMoved, error) {
 	if e.Lane == lane && strings.TrimSpace(note) == "" {
 		b := *e
 		return EpicMoved{Before: &b, After: e}, nil
 	}
-	before, after, err := a.mutateEpicLoaded(e, true, func(e *core.Epic) error {
+	before, after, err := a.mutateEpic(e, true, func(e *core.Epic) error {
 		if err := a.appendBody(e.ID, moveLine(at, e.Lane, lane, note)); err != nil {
 			return err
 		}

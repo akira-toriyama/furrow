@@ -163,9 +163,10 @@ type Store interface {
 	// LoadEpic returns one epic by id, or ok=false when no shard exists. The
 	// per-epic twin of loading a task shard.
 	LoadEpic(id string) (e *Epic, ok bool, err error)
-	// LoadEpics returns every epic, sorted by ID. A board with no epics/ dir
-	// yields nil, not an error — a board that has never declared an epic is a
-	// legitimate state, not a broken one.
+	// LoadEpics returns every epic, sorted by ID: one entry for each shard,
+	// so two shards that hold one id both come back. A board with no epics/
+	// dir yields nil, not an error — a board that has never declared an epic
+	// is a legitimate state, not a broken one.
 	LoadEpics() ([]Epic, error)
 	// SaveEpic writes one epic shard (via core.MarshalEpic), atomically and only
 	// when its bytes changed — the epics/ twin of a task Save, and like it gated
