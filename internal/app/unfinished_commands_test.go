@@ -104,7 +104,7 @@ func TestAddStoppedPartWayRunsAgain(t *testing.T) {
 			first := AddSpec{Title: "dig", AddOpts: repo}
 			// One dep: a shard keeps its deps sorted by id, and two runs draw
 			// two ids for "dig".
-			second := AddSpec{Title: "plant", AddOpts: AddOpts{Repos: repo.Repos, Deps: []string{"dig"}, Body: "# plant\n\nafter [[dig]] and [[" + task.ID + "]]\n"}}
+			second := AddSpec{Title: "plant", Repos: repo.Repos, Deps: []string{"dig"}, Body: "# plant\n\nafter [[dig]] and [[" + task.ID + "]]\n"}
 			_, _, err := a.AddBatch([]BatchSpec{{Key: "dig", AddSpec: first}, {Key: "plant", AddSpec: second}})
 			return err
 		})

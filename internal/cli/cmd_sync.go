@@ -3,7 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v12/internal/app"
@@ -545,7 +545,7 @@ func lintLine(sum app.LintErrorSummary) string {
 	for c := range sum.Codes {
 		codes = append(codes, c)
 	}
-	sort.Strings(codes)
+	slices.Sort(codes)
 	parts := make([]string, len(codes))
 	for i, c := range codes {
 		parts[i] = fmt.Sprintf("%s %d", c, sum.Codes[c])

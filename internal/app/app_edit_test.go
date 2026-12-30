@@ -16,7 +16,7 @@ func TestSetCombinedEdit(t *testing.T) {
 	a := newApp()
 	tk, _ := a.Add("triage me", AddOpts{Lane: "inbox"})
 
-	got, _, _, err := a.Set(tk.ID, SetOpts{Lane: ptr("ready"), Value: ptr(4), Effort: ptr(2), AddLabels: []string{"bug"}})
+	got, _, _, err := a.Set(tk.ID, SetOpts{Lane: new("ready"), Value: new(4), Effort: new(2), AddLabels: []string{"bug"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestSetCombinedEdit(t *testing.T) {
 	if _, _, _, err := a.Set(tk.ID, SetOpts{}); core.ExitCode(err) != int(core.CodeValidation) {
 		t.Errorf("empty set should be a validation error, got %v", err)
 	}
-	if _, _, _, err := a.Set(tk.ID, SetOpts{Lane: ptr("ghost")}); !hasLaneCandidates(a, err) {
+	if _, _, _, err := a.Set(tk.ID, SetOpts{Lane: new("ghost")}); !hasLaneCandidates(a, err) {
 		t.Errorf("set to an unknown lane should carry lane candidates, got %v", err)
 	}
 }
@@ -257,7 +257,7 @@ func TestSetValueAndEffort(t *testing.T) {
 		t.Fatalf("a fresh task must have unset value/effort: %+v", tk)
 	}
 
-	got, err := edit(a, tk.ID, SetOpts{Value: ptr(4)})
+	got, err := edit(a, tk.ID, SetOpts{Value: new(4)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +265,7 @@ func TestSetValueAndEffort(t *testing.T) {
 		t.Errorf("after Value 4: value=%v effort=%v", got.Value, got.Effort)
 	}
 
-	got, err = edit(a, tk.ID, SetOpts{Effort: ptr(2)})
+	got, err = edit(a, tk.ID, SetOpts{Effort: new(2)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,7 +292,7 @@ func TestSetTitle(t *testing.T) {
 
 	// The shard title updates and the body's heading is kept in step; a stray
 	// title is trimmed (core.NormalizeTitle).
-	got, err := edit(a, tk.ID, SetOpts{Title: ptr("  new title  ")})
+	got, err := edit(a, tk.ID, SetOpts{Title: new("  new title  ")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +307,7 @@ func TestSetTitle(t *testing.T) {
 	if err := a.Store.SaveBody(tk.ID, "no heading here\n"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := edit(a, tk.ID, SetOpts{Title: ptr("second title")}); err != nil {
+	if _, err := edit(a, tk.ID, SetOpts{Title: new("second title")}); err != nil {
 		t.Fatal(err)
 	}
 	got2, _, err := a.Get(tk.ID)
@@ -322,7 +322,7 @@ func TestSetTitle(t *testing.T) {
 	}
 
 	// An empty title is a validation error.
-	if _, err := edit(a, tk.ID, SetOpts{Title: ptr("   ")}); err == nil {
+	if _, err := edit(a, tk.ID, SetOpts{Title: new("   ")}); err == nil {
 		t.Error("empty title should be a validation error")
 	}
 }
@@ -340,7 +340,7 @@ func TestSetTitleStampsUpdatedWhenOnlyTheHeadingMoves(t *testing.T) {
 		t.Fatal(err)
 	}
 	clk.t = clk.t.Add(time.Hour)
-	got, err := edit(a, tk.ID, SetOpts{Title: ptr("same")})
+	got, err := edit(a, tk.ID, SetOpts{Title: new("same")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -352,7 +352,7 @@ func TestSetTitleStampsUpdatedWhenOnlyTheHeadingMoves(t *testing.T) {
 	}
 
 	clk.t = clk.t.Add(time.Hour)
-	again, err := edit(a, tk.ID, SetOpts{Title: ptr("same")})
+	again, err := edit(a, tk.ID, SetOpts{Title: new("same")})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -584,16 +584,17 @@ func successorTag(s *app.ResolvedSuccessor) string {
 // task as a task (id, lane, title) and each date it moves before → after, the
 // start first, in the board's calendar.
 func anchorMoveRow(a *app.App, m app.TaskMove) string {
-	row := fmt.Sprintf("  %s  [%s] %s", m.ID, m.Lane, m.Title)
+	var row strings.Builder
+	fmt.Fprintf(&row, "  %s  [%s] %s", m.ID, m.Lane, m.Title)
 	for _, d := range []struct {
 		word string
 		move *app.DateMove
 	}{{"start", m.StartMove}, {"due", m.DueMove}} {
 		if d.move != nil {
-			row += fmt.Sprintf("  %s %s → %s", d.word, calendarMinute(a, d.move.From), calendarMinute(a, d.move.To))
+			fmt.Fprintf(&row, "  %s %s → %s", d.word, calendarMinute(a, d.move.From), calendarMinute(a, d.move.To))
 		}
 	}
-	return row
+	return row.String()
 }
 
 // calendarMinute is a date as a row prints it: to the minute, in the board's

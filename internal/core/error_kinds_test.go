@@ -3,7 +3,7 @@ package core
 import (
 	"os"
 	"regexp"
-	"sort"
+	"slices"
 	"testing"
 )
 
@@ -31,8 +31,8 @@ func TestErrorKindListMatchesConstants(t *testing.T) {
 	registered := ErrorKindList()
 	sortedDeclared := append([]string(nil), declared...)
 	sortedRegistered := append([]string(nil), registered...)
-	sort.Strings(sortedDeclared)
-	sort.Strings(sortedRegistered)
+	slices.Sort(sortedDeclared)
+	slices.Sort(sortedRegistered)
 
 	if len(sortedDeclared) != len(sortedRegistered) {
 		t.Fatalf("ErrorKindList has %d kinds, the const block declares %d:\n  registry: %v\n  declared: %v\nregister every Kind* constant in errorKinds (and sweep the docs claims in scripts/check-docs-vocab.sh)",

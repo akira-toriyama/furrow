@@ -129,8 +129,8 @@ func TestDueRejectedBeforeWrite(t *testing.T) {
 		t.Error("add --due someday should have failed")
 	}
 	if _, err := a.AddMany([]AddSpec{
-		{Title: "ok", AddOpts: AddOpts{Due: "2026-08-04"}},
-		{Title: "bad", AddOpts: AddOpts{Due: "someday"}},
+		{Title: "ok", Due: "2026-08-04"},
+		{Title: "bad", Due: "someday"},
 	}, "--batch"); err == nil {
 		t.Error("a bulk add with one bad due should have failed")
 	}
@@ -442,7 +442,7 @@ func TestQueryDueBareDayIsTheOperatorsDay(t *testing.T) {
 // The due band's rows tie constantly: parseDueAt pins a bare-day due to that day's
 // 23:59:59, so every task promised for the same day carries a byte-identical
 // instant. Feeding sortByDate the REVERSE of the canonical order is what makes
-// this an assertion about the TIEBREAK rather than about sort.SliceStable — a
+// this an assertion about the TIEBREAK rather than about SortStableFunc — a
 // stable sort with no tiebreak hands a tied input straight back, so only the
 // canonical comparator can turn the reversed input into the canonical order.
 // Nothing pinned this before, which is how swapping the one sort call for an

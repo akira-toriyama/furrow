@@ -299,7 +299,7 @@ func findMisfit(lines [][]byte, v any, path string, de *toml.DecodeError) misfit
 // documentKeys is the vocabulary of the document v decodes.
 func documentKeys(v any) []Key {
 	if _, ok := v.(*rawGlobal); ok {
-		return tableKeys(reflect.TypeOf(rawBoard{}), boardTable)
+		return tableKeys(reflect.TypeFor[rawBoard](), boardTable)
 	}
 	return structKeys(reflect.TypeOf(v).Elem())
 }
@@ -383,11 +383,11 @@ func valueSpan(lines [][]byte, row int, key []string) (from, to int) {
 		if t == "" || strings.HasPrefix(t, "#") || strings.HasPrefix(t, "[") {
 			continue
 		}
-		eq := strings.IndexByte(t, '=')
-		if eq < 0 {
+		before, _, ok := strings.Cut(t, "=")
+		if !ok {
 			continue
 		}
-		segs := strings.Split(strings.TrimSpace(t[:eq]), ".")
+		segs := strings.Split(strings.TrimSpace(before), ".")
 		if unquoteKey(strings.TrimSpace(segs[len(segs)-1])) != last {
 			continue
 		}

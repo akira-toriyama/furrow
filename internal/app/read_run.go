@@ -26,16 +26,19 @@ import (
 // alone, a handful where `ls -q` asks for the board's.
 type ReadRun struct {
 	snapshot
-	lookup struct {
-		once sync.Once
-		idx  *core.Index
-	}
+	archive func() *core.Index // the archive of a read that does not scan it: archiveLookup, once
 }
 
 // NewReadRun returns a run over the board; nothing is loaded until a read
 // needs it.
 func (a *App) NewReadRun() *ReadRun {
-	return &ReadRun{snapshot: snapshot{a: a}}
+	return &ReadRun{
+		snapshot: newSnapshot(a),
+		archive: sync.OnceValue(func() *core.Index {
+			idx, _ := a.archiveLookup()
+			return idx
+		}),
+	}
 }
 
 // board is the run's snapshot of the hot index.
@@ -53,8 +56,7 @@ func (r *ReadRun) other(archived bool) *core.Index {
 	if archived {
 		return r.storeIndex(false)
 	}
-	r.lookup.once.Do(func() { r.lookup.idx, _ = r.a.archiveLookup() })
-	return r.lookup.idx
+	return r.archive()
 }
 
 // ResolveRepo is App.ResolveRepo on the run's snapshot.

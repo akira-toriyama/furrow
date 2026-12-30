@@ -9,7 +9,6 @@ import (
 	pathpkg "path"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -1116,7 +1115,7 @@ func (s *syncRun) refuseHalfUpgraded(st storeVersion, behindErr error, outcome s
 			paths = append(paths, ch.Path)
 		}
 	}
-	sort.Strings(paths)
+	slices.Sort(paths)
 	var converted []string
 	for _, path := range slices.Compact(paths) {
 		kind, ok := shardKindOf(s.spec, path)
@@ -1202,7 +1201,7 @@ func (s *syncRun) autocommit(opts SyncOpts) error {
 			// The refused bodies are left exactly where a pending body is
 			// left — uncommitted — so they are reported as pending too.
 			p.PendingBodies = appendUnique(p.PendingBodies, marked...)
-			sort.Strings(p.PendingBodies)
+			slices.Sort(p.PendingBodies)
 			return err
 		}
 		message := opts.Message
@@ -1408,8 +1407,8 @@ func (s *syncRun) refuseEpicClosesAcrossUpgrade() error {
 	if len(paths) == 0 {
 		return nil
 	}
-	sort.Strings(paths)
-	sort.Strings(ids)
+	slices.Sort(paths)
+	slices.Sort(ids)
 	s.p.Conflict = true
 	return &core.Error{Code: core.CodeInternal, Kind: core.KindSyncConflict, Details: map[string]any{"paths": paths},
 		Msg: fmt.Sprintf("this checkout closed or reopened %s and has not pushed that, and the rebase would lose it, so sync "+
@@ -1677,7 +1676,7 @@ func (s *syncRun) refuseSeriesFork() error {
 			settable[d.Path] = d.Fields
 		}
 	}
-	sort.Strings(paths)
+	slices.Sort(paths)
 	details := map[string]any{"paths": paths}
 	// The two findings, each in its own words: a fork of one series, and a
 	// series upstream ended that this checkout's close would carry on.
@@ -2104,7 +2103,7 @@ func showUpstream(top string, fields map[string][]string) string {
 	for p := range fields {
 		paths = append(paths, p)
 	}
-	sort.Strings(paths)
+	slices.Sort(paths)
 	for i, p := range paths {
 		paths[i] = fmt.Sprintf("`git -C %s show @{u}:%s`", core.ShellQuote(top), core.ShellQuote(p))
 	}
@@ -2129,7 +2128,7 @@ func outdatedRemedy(top string, cs []shardConflict, again string) string {
 	if len(shards) == 0 {
 		return ""
 	}
-	sort.Strings(shards)
+	slices.Sort(shards)
 	q := core.ShellQuote(top)
 	return fmt.Sprintf("Upstream holds %s in the shape of the schema before this one: an older furrow wrote it after "+
 		"this checkout pulled for `furrow upgrade`, and no furrow command here writes those keys. Take upstream and "+
@@ -2150,7 +2149,7 @@ func describeConflictValues(fields map[string][]string, values map[string]map[st
 	for p := range fields {
 		paths = append(paths, p)
 	}
-	sort.Strings(paths)
+	slices.Sort(paths)
 	parts := make([]string, len(paths))
 	for i, p := range paths {
 		fs := make([]string, len(fields[p]))
@@ -2172,7 +2171,7 @@ func describeConflictFields(fields map[string][]string) string {
 	for p := range fields {
 		paths = append(paths, p)
 	}
-	sort.Strings(paths)
+	slices.Sort(paths)
 	parts := make([]string, len(paths))
 	for i, p := range paths {
 		parts[i] = p + ": " + strings.Join(fields[p], ", ")
@@ -2209,6 +2208,6 @@ func appendUnique(list []string, paths ...string) []string {
 			list = append(list, p)
 		}
 	}
-	sort.Strings(list)
+	slices.Sort(list)
 	return list
 }

@@ -21,8 +21,7 @@ import (
 func TestEveryPersistedExportedFieldHasAJSONTag(t *testing.T) {
 	for _, ty := range []any{Task{}, Meta{}, Epic{}, ChecklistItem{}} {
 		rt := reflect.TypeOf(ty)
-		for i := 0; i < rt.NumField(); i++ {
-			f := rt.Field(i)
+		for f := range rt.Fields() {
 			if !f.IsExported() {
 				continue // the extras carrier: structurally invisible to encoding/json
 			}

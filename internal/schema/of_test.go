@@ -39,7 +39,7 @@ func names(n *Node, only func(Property) bool) (out []string) {
 // its place, and of two fields with one name the outer one.
 func TestOfListsTheKeysJSONWrites(t *testing.T) {
 	now, note := time.Now(), "n"
-	v := viewOfStored{stored: stored{secret: 1}, Due: &now, Note: &note}
+	v := viewOfStored{secret: 1, Due: &now, Note: &note}
 	raw, err := json.Marshal(v)
 	if err != nil {
 		t.Fatal(err)

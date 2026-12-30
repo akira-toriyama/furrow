@@ -1,10 +1,10 @@
 package app
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -151,14 +151,8 @@ func (a *App) lintIn(idx *core.Index, epics []core.Epic) ([]core.Problem, error)
 	// sees the effective level, never the shipped one.
 	ps = a.applyLintPolicy(ps)
 
-	sort.SliceStable(ps, func(i, j int) bool {
-		if ps[i].Severity != ps[j].Severity {
-			return ps[i].Severity < ps[j].Severity
-		}
-		if ps[i].ID != ps[j].ID {
-			return ps[i].ID < ps[j].ID
-		}
-		return ps[i].Msg < ps[j].Msg
+	slices.SortStableFunc(ps, func(a, b core.Problem) int {
+		return cmp.Or(strings.Compare(a.Severity, b.Severity), strings.Compare(a.ID, b.ID), strings.Compare(a.Msg, b.Msg))
 	})
 	return ps, nil
 }
@@ -1244,15 +1238,12 @@ func priorityTies(idx *core.Index) []priorityTie {
 	var out []priorityTie
 	for k, ids := range ties {
 		if len(ids) > 1 {
-			sort.Strings(ids)
+			slices.Sort(ids)
 			out = append(out, priorityTie{k.lane, k.prio, ids})
 		}
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].lane != out[j].lane {
-			return out[i].lane < out[j].lane
-		}
-		return out[i].prio < out[j].prio
+	slices.SortFunc(out, func(a, b priorityTie) int {
+		return cmp.Or(strings.Compare(a.lane, b.lane), cmp.Compare(a.prio, b.prio))
 	})
 	return out
 }

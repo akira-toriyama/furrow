@@ -282,7 +282,7 @@ func parseBatch(data []byte, shared app.AddOpts) ([]app.BatchSpec, error) {
 		if l.Key != nil {
 			key = *l.Key
 		}
-		specs = append(specs, app.BatchSpec{Key: key, AddSpec: app.AddSpec{Title: l.Title, AddOpts: l.merge(shared), Line: lineNo}})
+		specs = append(specs, app.BatchSpec{Key: key, Title: l.Title, AddOpts: l.merge(shared), Line: lineNo})
 		return nil
 	})
 	return specs, err

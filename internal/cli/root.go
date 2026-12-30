@@ -346,14 +346,11 @@ func installSignalTrap(parent context.Context) (ctx context.Context, caught *ato
 		case <-done:
 		}
 	}()
-	var once sync.Once
-	stop = func() {
-		once.Do(func() {
-			signal.Stop(sigCh)
-			close(done)
-			cancel()
-		})
-	}
+	stop = sync.OnceFunc(func() {
+		signal.Stop(sigCh)
+		close(done)
+		cancel()
+	})
 	return ctx, caught, stop
 }
 

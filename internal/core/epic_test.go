@@ -77,7 +77,7 @@ func TestMarshalEpicMetaIsDeterministic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 50; i++ {
+	for i := range 50 {
 		got, err := MarshalEpic(sampleEpic())
 		if err != nil {
 			t.Fatal(err)

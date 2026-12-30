@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v12/internal/core"
@@ -144,7 +143,7 @@ func readBodyJournal(dir string) []bodyWrite {
 		return nil
 	}
 	var journal []bodyWrite
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		fields := strings.Fields(line)
 		switch len(fields) {
 		case 1:
@@ -153,7 +152,7 @@ func readBodyJournal(dir string) []bodyWrite {
 			journal = append(journal, bodyWrite{ID: fields[0], Blob: fields[1]})
 		}
 	}
-	sort.Slice(journal, func(i, j int) bool { return journal[i].ID < journal[j].ID })
+	slices.SortFunc(journal, func(a, b bodyWrite) int { return strings.Compare(a.ID, b.ID) })
 	return journal
 }
 
@@ -169,7 +168,7 @@ func writeBodyJournal(dir string, journal []bodyWrite) error {
 	for i, w := range journal {
 		lines[i] = strings.TrimSpace(w.ID + " " + w.Blob)
 	}
-	sort.Strings(lines)
+	slices.Sort(lines)
 	return writeLocal(dir, touchedBodiesJournal, []byte(strings.Join(lines, "\n")+"\n"))
 }
 
@@ -234,7 +233,7 @@ func (a *App) JournalTouchedBodies(ctx context.Context) {
 	for id := range a.bodiesTouched {
 		mine = append(mine, id)
 	}
-	sort.Strings(mine)
+	slices.Sort(mine)
 	blobs := map[string]string{}
 	paths := make([]string, len(mine))
 	for i, id := range mine {
@@ -304,7 +303,7 @@ func (s *syncRun) written(journal []bodyWrite, changes []gitrepo.Change) []strin
 			ids = append(ids, w.ID)
 		}
 	}
-	sort.Strings(ids)
+	slices.Sort(ids)
 	return ids
 }
 

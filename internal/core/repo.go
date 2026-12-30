@@ -2,7 +2,6 @@ package core
 
 import (
 	"slices"
-	"sort"
 	"strings"
 )
 
@@ -40,7 +39,7 @@ func RepoMatches(q string, universe []string) []string {
 	for _, c := range spelling {
 		out = append(out, c)
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out
 }
 

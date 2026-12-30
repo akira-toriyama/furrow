@@ -1,7 +1,7 @@
 package app
 
 import (
-	"sort"
+	"slices"
 
 	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
@@ -100,6 +100,6 @@ func openEpicDeps(e *core.Epic, epics []core.Epic, lanes core.EpicLanes) []strin
 			out = append(out, d)
 		}
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out
 }

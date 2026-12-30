@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"sort"
+	"strings"
 
 	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
@@ -262,7 +262,7 @@ func (s *Store) LoadEpics() ([]core.Epic, error) {
 	for _, e := range s.epics {
 		epics = append(epics, core.CloneEpic(e))
 	}
-	sort.Slice(epics, func(i, j int) bool { return epics[i].ID < epics[j].ID })
+	slices.SortFunc(epics, func(a, b core.Epic) int { return strings.Compare(a.ID, b.ID) })
 	return epics, nil
 }
 
@@ -317,7 +317,7 @@ func (s *Store) ListEpicIDs() ([]string, error) {
 	for id := range s.epics {
 		ids = append(ids, id)
 	}
-	sort.Strings(ids)
+	slices.Sort(ids)
 	return ids, nil
 }
 
@@ -360,9 +360,7 @@ func (s *Store) SaveBodies(bodies map[string]string) error {
 	if err := s.gateWrite(); err != nil {
 		return err
 	}
-	for id, content := range bodies {
-		s.bodies[id] = content
-	}
+	maps.Copy(s.bodies, bodies)
 	return nil
 }
 
@@ -412,7 +410,7 @@ func (s *Store) ListAssets() ([]core.AssetInfo, error) {
 	for name, data := range s.assets {
 		assets = append(assets, core.AssetInfo{Name: name, Size: int64(len(data))})
 	}
-	sort.Slice(assets, func(i, j int) bool { return assets[i].Name < assets[j].Name })
+	slices.SortFunc(assets, func(a, b core.AssetInfo) int { return strings.Compare(a.Name, b.Name) })
 	return assets, nil
 }
 

@@ -98,14 +98,14 @@ func TestPreviewWriteAgreesWithDo(t *testing.T) {
 		w       Write
 		refuses bool
 	}{
-		{"set over many passes", plainRows(3), SetWrite(SetOpts{AddLabels: []string{"x"}, Lane: ptr("ready")}), false},
-		{"set over one passes", plainRows(2), SetWrite(SetOpts{Value: ptr(3)}), false},
-		{"set refuses an undated row", mixedDueRows, SetWrite(SetOpts{DueShift: ptr("+1d")}), true},
+		{"set over many passes", plainRows(3), SetWrite(SetOpts{AddLabels: []string{"x"}, Lane: new("ready")}), false},
+		{"set over one passes", plainRows(2), SetWrite(SetOpts{Value: new(3)}), false},
+		{"set refuses an undated row", mixedDueRows, SetWrite(SetOpts{DueShift: new("+1d")}), true},
 		{"move passes with a note", plainRows(2), MoveWrite("ready", &note), false},
 		{"move refuses an unclosable row", unclosableRows, MoveWrite("done", nil), true},
 		{"done mints an occurrence", repeatingRows, DoneWrite(nil), false},
 		{"done refuses an unclosable row", unclosableRows, DoneWrite(&note), true},
-		{"set --lane done mints an occurrence", repeatingRows, SetWrite(SetOpts{Lane: ptr("done")}), false},
+		{"set --lane done mints an occurrence", repeatingRows, SetWrite(SetOpts{Lane: new("done")}), false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -226,7 +226,7 @@ func TestPreviewWriteLeavesNoTrace(t *testing.T) {
 		MoveWrite("ready", &note),
 		DoneWrite(&note),
 		DoneWrite(nil),
-		SetWrite(SetOpts{Lane: ptr("done")}),
+		SetWrite(SetOpts{Lane: new("done")}),
 	}
 	var minted []string
 	for i, w := range writes {
@@ -275,7 +275,7 @@ func TestPreviewWriteNamesEveryRefusedRow(t *testing.T) {
 	edge1 := mustAdd(t, a, "edge", AddOpts{Due: "9999-12-31"}).ID
 	ok2 := mustAdd(t, a, "ok too", AddOpts{Due: "2026-07-02"}).ID
 	edge2 := mustAdd(t, a, "edge too", AddOpts{Due: "9999-12-31"}).ID
-	shift := SetWrite(SetOpts{DueShift: ptr("+30d")})
+	shift := SetWrite(SetOpts{DueShift: new("+30d")})
 
 	pv, err := a.PreviewWrite(shift, []string{ok1, undated, edge1, ok2})
 	if err != nil {
@@ -300,7 +300,7 @@ func TestPreviewWriteNamesEveryRefusedRow(t *testing.T) {
 	}
 
 	// Not about a row: the error itself, on the first pass.
-	if pv, err := a.PreviewWrite(SetWrite(SetOpts{Lane: ptr("nope")}), []string{ok1, ok2}); err == nil {
+	if pv, err := a.PreviewWrite(SetWrite(SetOpts{Lane: new("nope")}), []string{ok1, ok2}); err == nil {
 		t.Errorf("an unknown lane names no row and must come back as the error, got %+v", pv)
 	}
 	if _, err := a.PreviewWrite(DoneWrite(nil), []string{ok1, "t-zzzzz"}); core.AsError(err) == nil || core.AsError(err).Code != core.CodeNotFound {
@@ -365,7 +365,7 @@ func TestPreviewWriteVetsOptionsBeforeAnyRow(t *testing.T) {
 	a := newApp()
 	ids := plainRows(3)(t, a)
 	for name, o := range map[string]SetOpts{
-		"unknown lane":      {Lane: ptr("nope")},
+		"unknown lane":      {Lane: new("nope")},
 		"unresolvable repo": {AddRepos: []string{"nosuchrepo"}},
 	} {
 		for _, sel := range [][]string{ids[:1], ids} {
@@ -559,9 +559,9 @@ func TestPreviewStorePortClassified(t *testing.T) {
 		"SaveEpic": "refused", "DeleteEpic": "refused", "DeleteBody": "refused",
 	}
 	port := reflect.TypeFor[Store]()
-	for i := range port.NumMethod() {
-		if _, ok := class[port.Method(i).Name]; !ok {
-			t.Errorf("Store.%s is not classified for previewStore", port.Method(i).Name)
+	for method := range port.Methods() {
+		if _, ok := class[method.Name]; !ok {
+			t.Errorf("Store.%s is not classified for previewStore", method.Name)
 		}
 	}
 	for name := range class {
@@ -595,7 +595,7 @@ func TestPreviewStorePortClassified(t *testing.T) {
 			}
 		}
 		outs := m.Call(args)
-		err, _ := outs[len(outs)-1].Interface().(error)
+		err, _ := reflect.TypeAssert[error](outs[len(outs)-1])
 		if ce := core.AsError(err); ce == nil || ce.Code != core.CodeInternal {
 			t.Errorf("%s: want an internal refusal, got %v", name, err)
 		}

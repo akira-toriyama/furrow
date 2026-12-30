@@ -2,7 +2,7 @@ package cli
 
 import (
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v12/internal/app"
@@ -34,7 +34,7 @@ func newVocabCmd() *cobra.Command {
 				names = append(names, n)
 			}
 			names = append(names, "commands", "schemas")
-			sort.Strings(names)
+			slices.Sort(names)
 
 			if len(args) == 0 {
 				emitLines(names)

@@ -375,7 +375,7 @@ func TestCLILsShowsDue(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("ls exit = %d:\n%s", code, out)
 	}
-	for _, line := range strings.Split(out, "\n") {
+	for line := range strings.SplitSeq(out, "\n") {
 		switch {
 		case strings.Contains(line, "promised yesterday"):
 			if !strings.Contains(line, "overdue ") {
@@ -444,7 +444,7 @@ func TestCLIExemptLanesAreNeverRenderedOverdue(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("ls exit = %d:\n%s", code, out)
 	}
-	for _, line := range strings.Split(out, "\n") {
+	for line := range strings.SplitSeq(out, "\n") {
 		switch {
 		case strings.Contains(line, open):
 			if !strings.Contains(line, "overdue ") {
@@ -490,7 +490,7 @@ func TestCLITreeShowsDue(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("ls --tree exit = %d:\n%s", code, out)
 	}
-	for _, line := range strings.Split(out, "\n") {
+	for line := range strings.SplitSeq(out, "\n") {
 		if strings.Contains(line, id) && !strings.Contains(line, "overdue ") {
 			t.Errorf("the tree row dropped the due tag the flat row carries:\n%s", line)
 		}

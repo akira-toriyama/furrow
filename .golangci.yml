@@ -16,6 +16,11 @@ linters:
     - unconvert
     - revive
     - gosec
+    # Asks for every rewrite `go fix ./...` makes, and for a few it does not
+    # (strings.CutLast), so a newer golangci-lint can ask for more. `go fix
+    # -diff` itself is no check for CI: CI runs the stable Go, and a new one
+    # with more fixers would fail a pull request that changed nothing.
+    - modernize
   settings:
     gosec:
       # Not the full gosec ruleset — only the two rules that guard the

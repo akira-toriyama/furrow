@@ -729,7 +729,7 @@ func TestWarningsAreOrderedDeterministically(t *testing.T) {
 	if len(first) != 3 {
 		t.Fatalf("warnings = %v; want 3", first)
 	}
-	for i := 0; i < 30; i++ {
+	for i := range 30 {
 		_, again, _ := LoadBytes([]byte(doc), "config.toml")
 		if strings.Join(again, "|") != strings.Join(first, "|") {
 			t.Fatalf("run %d ordered the warnings differently:\n%v\n%v", i, first, again)
@@ -740,7 +740,7 @@ func TestWarningsAreOrderedDeterministically(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 30; i++ {
+	for i := range 30 {
 		_, again, _ := LoadGlobalBytes([]byte(g), "user.toml")
 		if strings.Join(again, "|") != strings.Join(gfirst, "|") {
 			t.Fatalf("run %d ordered the user-config warnings differently:\n%v\n%v", i, gfirst, again)

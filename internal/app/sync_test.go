@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -801,7 +800,7 @@ func TestSyncSkipsForeignFilesInStore(t *testing.T) {
 		t.Errorf("t2's new body must ride along: %v", p.CommittedBodies)
 	}
 	want := append([]string(nil), junk...)
-	sort.Strings(want)
+	slices.Sort(want)
 	if !slices.Equal(p.ForeignFiles, want) {
 		t.Errorf("ForeignFiles = %v; want %v", p.ForeignFiles, want)
 	}
@@ -1068,7 +1067,7 @@ func TestSyncCommitCarriesAttributionTrailer(t *testing.T) {
 	}
 	trailerOf := func() string {
 		body := gittest.RunGit(t, git, cloneA, "log", "-1", "--format=%B")
-		for _, l := range strings.Split(body, "\n") {
+		for l := range strings.SplitSeq(body, "\n") {
 			if strings.HasPrefix(l, "Furrow-sync: ") {
 				return l
 			}

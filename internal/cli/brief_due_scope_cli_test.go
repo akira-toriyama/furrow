@@ -77,7 +77,7 @@ func TestCLIBriefDueRowNamesTheBoxNextLeavesOut(t *testing.T) {
 func dueRow(t *testing.T) func(out, id string) string {
 	return func(out, id string) string {
 		t.Helper()
-		for _, l := range strings.Split(out, "\n") {
+		for l := range strings.SplitSeq(out, "\n") {
 			if strings.Contains(l, id) && (strings.Contains(l, "(overdue ") || strings.Contains(l, "(today ")) {
 				return l
 			}

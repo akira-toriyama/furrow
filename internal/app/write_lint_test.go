@@ -1,7 +1,7 @@
 package app
 
 import (
-	"sort"
+	"slices"
 	"testing"
 
 	"github.com/akira-toriyama/furrow/v12/internal/core"
@@ -117,9 +117,9 @@ func TestWriteFindingsReadsATieAsItsWholeGroup(t *testing.T) {
 func addSorted(t *testing.T, a *App, n int) []string {
 	t.Helper()
 	var ids []string
-	for i := 0; i < n; i++ {
+	for range n {
 		ids = append(ids, mustAdd(t, a, "task", AddOpts{}).ID)
 	}
-	sort.Strings(ids)
+	slices.Sort(ids)
 	return ids
 }

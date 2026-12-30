@@ -16,8 +16,8 @@ func TestSetOptsVocabularyCoversEveryField(t *testing.T) {
 		fields int
 		flags  []optFlag
 	}{
-		"SetOpts":     {reflect.TypeOf(SetOpts{}).NumField(), SetOpts{}.requested()},
-		"EpicSetOpts": {reflect.TypeOf(EpicSetOpts{}).NumField(), EpicSetOpts{}.requested()},
+		"SetOpts":     {reflect.TypeFor[SetOpts]().NumField(), SetOpts{}.requested()},
+		"EpicSetOpts": {reflect.TypeFor[EpicSetOpts]().NumField(), EpicSetOpts{}.requested()},
 	} {
 		if len(tc.flags) != tc.fields {
 			t.Errorf("%s: %d fields but %d entries in requested() — add the new field's flag to the table", name, tc.fields, len(tc.flags))

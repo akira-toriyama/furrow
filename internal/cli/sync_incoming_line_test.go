@@ -55,7 +55,7 @@ func TestIncomingLineQuietWhenNoGroupRenders(t *testing.T) {
 // kind, with an exact +N more remainder.
 func TestIncomingLineCapsNamedIDs(t *testing.T) {
 	var changes []app.IncomingChange
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		changes = append(changes, app.IncomingChange{ID: fmt.Sprintf("t-%d", i), Kind: "closed"})
 	}
 	want := "incoming: 5 closed (t-0, t-1, t-2, +2 more)"

@@ -24,7 +24,7 @@ func TestEveryExampleParses(t *testing.T) {
 	var walk func(c *cobra.Command, path string)
 	walk = func(c *cobra.Command, path string) {
 		lines := strings.Split(c.Example, "\n")
-		for _, line := range strings.Split(c.Long, "\n") {
+		for line := range strings.SplitSeq(c.Long, "\n") {
 			if inLong.MatchString(line) {
 				lines = append(lines, line)
 			}

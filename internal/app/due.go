@@ -1,11 +1,12 @@
 package app
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"os"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -740,18 +741,14 @@ func (a *App) dueIn(idx *core.Index, o QueryOpts) DueSummary {
 // order, and it is the whole reason this is a named function rather than a
 // closure: parseDueAt pins a bare-day due to that day's 23:59:59, so every task
 // promised for the same day carries a byte-identical instant and compares EQUAL
-// on the primary key. Their order used to be decided by nothing but sort.SliceStable's stability re-
-// emitting core.Canonicalize's index order — an invisible dependency that a
-// literal reading of Go's "prefer slices.SortFunc over sort.Slice" advice
-// silently breaks: swapping the call scrambled brief's overdue band from its
-// first row with the test suite still green. Tiebreaking on the same order the
-// index already carries reproduces that band from ANY algorithm, so it is the
-// tiebreak, not the stability, that holds it.
+// on the primary key. Their order used to be decided by nothing but a stable sort
+// re-emitting core.Canonicalize's index order — an invisible dependency that
+// slices.SortFunc silently breaks: swapping the call scrambled brief's overdue
+// band from its first row with the test suite still green. Tiebreaking on the
+// same order the index already carries reproduces that band from ANY algorithm,
+// so it is the tiebreak, not the stability, that holds it.
 func sortByDate(items []ListItem, field dateField, canon func(a, b *core.Task) int) {
-	sort.SliceStable(items, func(i, j int) bool {
-		if c := field.of(&items[i].Task).Compare(*field.of(&items[j].Task)); c != 0 {
-			return c < 0
-		}
-		return canon(&items[i].Task, &items[j].Task) < 0
+	slices.SortStableFunc(items, func(a, b ListItem) int {
+		return cmp.Or(field.of(&a.Task).Compare(*field.of(&b.Task)), canon(&a.Task, &b.Task))
 	})
 }

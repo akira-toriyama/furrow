@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -152,8 +153,8 @@ func (s *Store) Whole(write func() error) error {
 	undo := func() error {
 		_, undoErr := s.UndoUnfinished(g.record)
 		if undoErr == nil {
-			for i := len(rec.unseen) - 1; i >= 0; i-- {
-				rec.unseen[i]()
+			for _, putBack := range slices.Backward(rec.unseen) {
+				putBack()
 			}
 		}
 		return undoErr
@@ -430,8 +431,7 @@ func (s *Store) UndoUnfinished(record string) (*Unfinished, error) {
 		}
 		defer t.close()
 	}
-	for i := len(order) - 1; i >= 0; i-- {
-		rel := order[i]
+	for _, rel := range slices.Backward(order) {
 		e := first[rel]
 		path := t.abs(rel)
 		cur, err := t.readFile(rel)

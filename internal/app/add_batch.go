@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v12/internal/core"
@@ -162,8 +163,8 @@ func batchCycle(edges [][]int) []int {
 		for _, v := range edges[u] {
 			switch color[v] {
 			case grey:
-				for i := len(stack) - 1; i >= 0; i-- {
-					if stack[i] == v {
+				for i, s := range slices.Backward(stack) {
+					if s == v {
 						found = append(append([]int(nil), stack[i:]...), v)
 						return true
 					}

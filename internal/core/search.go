@@ -161,8 +161,7 @@ func RegexNeedle(pattern string) (Needle, error) {
 		// The parser quotes the flag-prefixed expression; the caller wrote the
 		// pattern without it, so the message names the fault on their spelling.
 		msg := err.Error()
-		var se *syntax.Error
-		if errors.As(err, &se) {
+		if se, ok := errors.AsType[*syntax.Error](err); ok {
 			msg = fmt.Sprintf("%s: `%s`", se.Code, strings.TrimPrefix(se.Expr, "(?i)"))
 		}
 		return Needle{}, Validationf("", "--regex %q is not an RE2 pattern: %s", pattern, msg)

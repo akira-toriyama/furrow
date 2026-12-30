@@ -39,10 +39,10 @@ type unfiledGroupView struct {
 
 func newUnfiledGroupView(tasks []listItemView) unfiledGroupView {
 	none := core.Epic{Labels: []string{}, Deps: []string{}}
-	return unfiledGroupView{groupView: groupView{
+	return unfiledGroupView{
 		epicView: newEpicView(&none, core.EpicRepos{}, app.Progress{}, false, nil, nil),
 		Tasks:    tasks,
-	}}
+	}
 }
 
 func toTreeViews(nodes []app.TreeNode) []listItemView {

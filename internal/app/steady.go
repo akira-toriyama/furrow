@@ -348,7 +348,7 @@ func branchTip(top string) (branch, tip string, ok bool) {
 	if loose, err := os.ReadFile(filepath.Join(refs, filepath.FromSlash(ref))); err == nil {
 		tip = strings.TrimSpace(string(loose))
 	} else if packed, err := os.ReadFile(filepath.Join(refs, "packed-refs")); err == nil { // #nosec G304 -- a fixed name, as above
-		for _, line := range strings.Split(string(packed), "\n") {
+		for line := range strings.SplitSeq(string(packed), "\n") {
 			if id, name, _ := strings.Cut(line, " "); name == ref {
 				tip = id
 			}

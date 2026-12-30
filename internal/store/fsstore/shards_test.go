@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -271,7 +270,7 @@ func TestADamagedShardDirectoryIsHandledAlikeForBothKinds(t *testing.T) {
 				if err != nil {
 					t.Fatalf("a read must stay open on a damaged directory: %v", err)
 				}
-				sort.Strings(ids)
+				slices.Sort(ids)
 				if !slices.Equal(ids, row.reads) {
 					t.Errorf("a read returned the ids %q, want %q", ids, row.reads)
 				}
@@ -395,7 +394,7 @@ func names(files map[string]string) []string {
 	for path := range files {
 		out = append(out, filepath.Base(path))
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out
 }
 

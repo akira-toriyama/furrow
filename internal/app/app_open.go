@@ -1016,11 +1016,11 @@ func gitAttributes(fdir string) ([]byte, error) {
 		eol = "\r\n"
 	}
 	have := map[string]bool{}
-	for _, l := range strings.Split(string(old), "\n") {
+	for l := range strings.SplitSeq(string(old), "\n") {
 		have[strings.TrimSpace(l)] = true
 	}
 	merged := string(old)
-	for _, l := range strings.Split(gitAttributesTemplate, "\n") {
+	for l := range strings.SplitSeq(gitAttributesTemplate, "\n") {
 		if l == "" || strings.HasPrefix(l, "#") || have[l] {
 			continue
 		}

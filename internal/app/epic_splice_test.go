@@ -25,7 +25,7 @@ func TestEpicSetSpliceHandsTheOldSuccessorToTheNewOne(t *testing.T) {
 	es := mustEpic(t, a, "last", EpicAddOpts{})
 	mustSetSuccessor(t, a, ea, es)
 
-	before, after, _, spliced, err := a.EpicSetSpliced(ea, EpicSetOpts{Successor: ptr(eb), Splice: true})
+	before, after, _, spliced, err := a.EpicSetSpliced(ea, EpicSetOpts{Successor: new(eb), Splice: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestEpicSetSpliceHandsTheOldSuccessorToTheNewOne(t *testing.T) {
 	}
 
 	// The same command again changes nothing and reports no second epic.
-	_, _, _, again, err := a.EpicSetSpliced(ea, EpicSetOpts{Successor: ptr(eb), Splice: true})
+	_, _, _, again, err := a.EpicSetSpliced(ea, EpicSetOpts{Successor: new(eb), Splice: true})
 	if err != nil || again != nil {
 		t.Errorf("a repeated splice must be a quiet no-op: spliced=%+v err=%v", again, err)
 	}
@@ -51,7 +51,7 @@ func TestEpicSetSpliceOnABoxWithNoSuccessorIsAPlainDeclaration(t *testing.T) {
 	a := newApp()
 	ea := mustEpic(t, a, "first", EpicAddOpts{})
 	eb := mustEpic(t, a, "next", EpicAddOpts{})
-	_, after, _, spliced, err := a.EpicSetSpliced(ea, EpicSetOpts{Successor: ptr(eb), Splice: true})
+	_, after, _, spliced, err := a.EpicSetSpliced(ea, EpicSetOpts{Successor: new(eb), Splice: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,11 +69,11 @@ func TestEpicSetSpliceRefusals(t *testing.T) {
 	ex := mustEpic(t, a, "elsewhere", EpicAddOpts{})
 	mustSetSuccessor(t, a, ea, es)
 
-	wantSetRefused(t, a, ea, EpicSetOpts{Splice: true, Title: ptr("t")}, "pass --successor")
+	wantSetRefused(t, a, ea, EpicSetOpts{Splice: true, Title: new("t")}, "pass --successor")
 
 	// The epic going in already has a plan of its own.
 	mustSetSuccessor(t, a, eb, ex)
-	wantSetRefused(t, a, ea, EpicSetOpts{Successor: ptr(eb), Splice: true}, "already declares "+ex)
+	wantSetRefused(t, a, ea, EpicSetOpts{Successor: new(eb), Splice: true}, "already declares "+ex)
 	if successorOf(t, a, ea) != es || successorOf(t, a, eb) != ex {
 		t.Errorf("a refused splice wrote an epic: %s→%q, %s→%q", ea, successorOf(t, a, ea), eb, successorOf(t, a, eb))
 	}
@@ -83,14 +83,14 @@ func TestEpicSetSpliceRefusals(t *testing.T) {
 
 	// The old successor already leads to the epic going in: a loop.
 	mustSetSuccessor(t, a, es, eb)
-	wantSetRefused(t, a, ea, EpicSetOpts{Successor: ptr(eb), Splice: true}, "close a loop")
+	wantSetRefused(t, a, ea, EpicSetOpts{Successor: new(eb), Splice: true}, "close a loop")
 	if _, _, _, err := a.EpicSet(es, EpicSetOpts{ClearSuccessor: true}); err != nil {
 		t.Fatal(err)
 	}
 
 	// A standing epic never closes, so it cannot take over a declaration.
 	setStanding(t, a, eb)
-	wantSetRefused(t, a, ea, EpicSetOpts{Successor: ptr(eb), Splice: true}, "is standing")
+	wantSetRefused(t, a, ea, EpicSetOpts{Successor: new(eb), Splice: true}, "is standing")
 	if _, _, err := epicPark(a, eb, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestEpicSetSpliceRefusals(t *testing.T) {
 	// The old successor closed since it was declared: handing it on is the
 	// declaration of a closed epic, refused like any other.
 	mustEpicDone(t, a, es)
-	wantSetRefused(t, a, ea, EpicSetOpts{Successor: ptr(eb), Splice: true}, "is closed")
+	wantSetRefused(t, a, ea, EpicSetOpts{Successor: new(eb), Splice: true}, "is closed")
 	if successorOf(t, a, ea) != es || successorOf(t, a, eb) != "" {
 		t.Errorf("a refused splice wrote an epic: %s→%q, %s→%q", ea, successorOf(t, a, ea), eb, successorOf(t, a, eb))
 	}
@@ -129,7 +129,7 @@ func TestEpicSetSpliceFailedSecondSaveKeepsTheChainAndReRuns(t *testing.T) {
 
 	inner := a.Store
 	a.Store = refusingOneEpicSave{inner, ea}
-	if _, _, _, _, err := a.EpicSetSpliced(ea, EpicSetOpts{Successor: ptr(eb), Splice: true}); err == nil {
+	if _, _, _, _, err := a.EpicSetSpliced(ea, EpicSetOpts{Successor: new(eb), Splice: true}); err == nil {
 		t.Fatal("the refused save of the edited epic must surface")
 	}
 	a.Store = inner
@@ -137,7 +137,7 @@ func TestEpicSetSpliceFailedSecondSaveKeepsTheChainAndReRuns(t *testing.T) {
 		t.Fatalf("after the failure: %s→%q, %s→%q; want both to declare %s", ea, successorOf(t, a, ea), eb, successorOf(t, a, eb), es)
 	}
 
-	_, after, _, spliced, err := a.EpicSetSpliced(ea, EpicSetOpts{Successor: ptr(eb), Splice: true})
+	_, after, _, spliced, err := a.EpicSetSpliced(ea, EpicSetOpts{Successor: new(eb), Splice: true})
 	if err != nil {
 		t.Fatalf("the re-run must finish the splice: %v", err)
 	}

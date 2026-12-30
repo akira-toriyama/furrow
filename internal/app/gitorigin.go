@@ -191,7 +191,7 @@ func gitDirs(repoDir string) (gitdir, common string, ok bool) {
 // repo's URL as the second url), never another remote's url.
 func originURL(data string) (string, bool) {
 	inOrigin := false
-	for _, line := range strings.Split(data, "\n") {
+	for line := range strings.SplitSeq(data, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
 			continue

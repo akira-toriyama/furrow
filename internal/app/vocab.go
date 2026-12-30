@@ -29,7 +29,7 @@ func Vocabularies() map[string][]string {
 		"lint-codes":           core.LintCodeList(),
 		"revisit-codes":        core.RevisitCodeList(),
 		"revisit-summary-keys": revisitSummaryKeys(),
-		"sync-progress-keys":   jsonKeys(reflect.TypeOf(SyncProgress{})),
+		"sync-progress-keys":   jsonKeys(reflect.TypeFor[SyncProgress]()),
 		"query-qualifiers":     append([]string(nil), qualifierVocab...),
 		"query-presence":       append([]string(nil), presenceVocab...),
 		"query-is":             append([]string(nil), stateVocab...),
@@ -40,7 +40,7 @@ func Vocabularies() map[string][]string {
 
 // revisitSummaryKeys returns RevisitSummary's json keys in struct order — the
 // `revisit` summary shape `furrow sync`/`brief` emit.
-func revisitSummaryKeys() []string { return jsonKeys(reflect.TypeOf(RevisitSummary{})) }
+func revisitSummaryKeys() []string { return jsonKeys(reflect.TypeFor[RevisitSummary]()) }
 
 // jsonKeys returns a struct's json tag names in field order. Reflection, not a
 // hand-list, so a field added to the struct is in the vocabulary (and therefore
@@ -48,8 +48,8 @@ func revisitSummaryKeys() []string { return jsonKeys(reflect.TypeOf(RevisitSumma
 // behind revisit-summary-keys and sync-progress-keys.
 func jsonKeys(t reflect.Type) []string {
 	keys := make([]string, 0, t.NumField())
-	for i := 0; i < t.NumField(); i++ {
-		tag := t.Field(i).Tag.Get("json")
+	for field := range t.Fields() {
+		tag := field.Tag.Get("json")
 		if idx := strings.IndexByte(tag, ','); idx >= 0 {
 			tag = tag[:idx]
 		}

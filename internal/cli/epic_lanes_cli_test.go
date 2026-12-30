@@ -29,11 +29,9 @@ func readBoardEpicLanes(t *testing.T) boardEpicLanes {
 	return b
 }
 
-func strp(s string) *string { return &s }
-
 var recommendedEpicLanes = boardEpicLanes{
 	Lanes:   []string{"active", "shortlist", "someday", "standing", "achieved", "dropped"},
-	Default: "someday", Active: "active", Standing: strp("standing"), Done: "achieved",
+	Default: "someday", Active: "active", Standing: new("standing"), Done: "achieved",
 	Closed: []string{"achieved", "dropped"},
 }
 
@@ -58,7 +56,7 @@ closed = ["abandoned", "finished"]
 `)
 	want := boardEpicLanes{
 		Lanes:   []string{"doing", "next", "later", "always", "finished", "abandoned"},
-		Default: "later", Active: "doing", Standing: strp("always"), Done: "finished",
+		Default: "later", Active: "doing", Standing: new("always"), Done: "finished",
 		Closed: []string{"finished", "abandoned"}, // in the order's order
 	}
 	if got := readBoardEpicLanes(t); !reflect.DeepEqual(got, want) {
@@ -149,7 +147,7 @@ func TestConfigSetEpicLanes(t *testing.T) {
 	mustRun(t, "config", "set", "epic.lanes.order", "doing,shortlist,someday,achieved,dropped")
 	want := boardEpicLanes{
 		Lanes:   []string{"doing", "shortlist", "someday", "achieved", "dropped"},
-		Default: "shortlist", Active: "doing", Standing: strp(""), Done: "achieved", Closed: []string{"achieved", "dropped"},
+		Default: "shortlist", Active: "doing", Standing: new(""), Done: "achieved", Closed: []string{"achieved", "dropped"},
 	}
 	if got := readBoardEpicLanes(t); !reflect.DeepEqual(got, want) {
 		t.Errorf("after the rename: %+v, want %+v", got, want)

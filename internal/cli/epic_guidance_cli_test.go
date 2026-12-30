@@ -262,7 +262,7 @@ func TestArchivedMembersCountForAnEpicThatWasActive(t *testing.T) {
 	mustRun(t, "epic", "move", was, "someday")
 
 	rows := map[string]string{}
-	for _, line := range strings.Split(mustRun(t, "revisit", "--epics"), "\n") {
+	for line := range strings.SplitSeq(mustRun(t, "revisit", "--epics"), "\n") {
 		for _, id := range []string{was, never} {
 			if strings.Contains(line, id) {
 				rows[id] = line

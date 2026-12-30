@@ -104,7 +104,7 @@ func (r *Repo) Unmerged(ctx context.Context) (map[string]Stages, error) {
 		return nil, gitFailed("git ls-files -u: %s", whyFailed(stderr, err))
 	}
 	stages := map[string]Stages{}
-	for _, l := range strings.Split(out, "\x00") {
+	for l := range strings.SplitSeq(out, "\x00") {
 		// "<mode> <oid> <stage>", a tab, the path.
 		meta, path, found := strings.Cut(l, "\t")
 		fields := strings.Fields(meta)
@@ -137,7 +137,7 @@ func (r *Repo) BlobsAt(ctx context.Context, rev string, paths ...string) (map[st
 		return nil, gitFailed("git ls-tree %s: %s", rev, whyFailed(stderr, err))
 	}
 	blobs := map[string]string{}
-	for _, l := range strings.Split(out, "\x00") {
+	for l := range strings.SplitSeq(out, "\x00") {
 		// "<mode> <type> <oid>", a tab, the path.
 		meta, path, found := strings.Cut(l, "\t")
 		if fields := strings.Fields(meta); found && len(fields) == 3 && fields[1] == "blob" {

@@ -3,7 +3,7 @@ package core
 import (
 	"os"
 	"regexp"
-	"sort"
+	"slices"
 	"testing"
 )
 
@@ -31,8 +31,8 @@ func TestRevisitCodeListMatchesConstants(t *testing.T) {
 	registered := RevisitCodeList()
 	sortedDeclared := append([]string(nil), declared...)
 	sortedRegistered := append([]string(nil), registered...)
-	sort.Strings(sortedDeclared)
-	sort.Strings(sortedRegistered)
+	slices.Sort(sortedDeclared)
+	slices.Sort(sortedRegistered)
 
 	if len(sortedDeclared) != len(sortedRegistered) {
 		t.Fatalf("RevisitCodeList has %d codes, the const block declares %d:\n  registry: %v\n  declared: %v\nregister every Revisit* constant in RevisitCodeList (and sweep the docs claims in scripts/check-docs-vocab.sh)",

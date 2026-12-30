@@ -51,9 +51,19 @@ type SearchRun struct {
 // first read that needs them, once.
 type snapshot struct {
 	a     *App
-	hot   taskSource
-	arc   taskSource
-	epics epicSource
+	hot   func() (*taskSource, error)
+	arc   func() (*taskSource, error)
+	epics func() (*epicSource, error)
+}
+
+// newSnapshot returns a snapshot of the board a opened, with nothing read yet.
+func newSnapshot(a *App) snapshot {
+	return snapshot{
+		a:     a,
+		hot:   sync.OnceValues(func() (*taskSource, error) { return a.readTaskSource(false) }),
+		arc:   sync.OnceValues(func() (*taskSource, error) { return a.readTaskSource(true) }),
+		epics: sync.OnceValues(a.readEpicSource),
+	}
 }
 
 // NewSearchRun checks term and returns the run that searches for it; nothing
@@ -65,7 +75,7 @@ func (a *App) NewSearchRun(term string, regex bool) (*SearchRun, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &SearchRun{snapshot: snapshot{a: a}, needle: needle}, nil
+	return &SearchRun{snapshot: newSnapshot(a), needle: needle}, nil
 }
 
 // searchNeedle is the term check and needle both searches share: a blank term
@@ -84,25 +94,24 @@ func searchNeedle(term string, regex bool) (core.Needle, error) {
 // the bodies that go with it, loaded together by the first read that needs
 // the store (see searchSource).
 type taskSource struct {
-	once   sync.Once
 	idx    *core.Index
 	bodies *bodyCache
-	err    error
+}
+
+func (a *App) readTaskSource(archived bool) (*taskSource, error) {
+	idx, bodies, err := a.searchSource(archived)
+	if err != nil {
+		return nil, err
+	}
+	return &taskSource{idx: idx, bodies: newBodyCache(bodies)}, nil
 }
 
 // taskStore loads the hot store, or the archive, once for the run.
 func (r *snapshot) taskStore(archived bool) (*taskSource, error) {
-	s := &r.hot
 	if archived {
-		s = &r.arc
+		return r.arc()
 	}
-	s.once.Do(func() {
-		var bodies bodyStore
-		if s.idx, bodies, s.err = r.a.searchSource(archived); s.err == nil {
-			s.bodies = newBodyCache(bodies)
-		}
-	})
-	return s, s.err
+	return r.hot()
 }
 
 // bodyStore is the bodies of one store: its LoadBody and LoadBodies.
@@ -139,7 +148,7 @@ type bodyCache struct {
 }
 
 type cachedBody struct {
-	once sync.Once
+	once sync.Once   // not OnceValues: either get's read or readAhead's fills it
 	read atomic.Bool // text and err hold the read
 	text string
 	err  error
@@ -252,7 +261,7 @@ func (r *snapshot) storeIndex(archived bool) *core.Index {
 
 // epicList is the run's snapshot of the epics, for the -q compiler.
 func (r *snapshot) epicList() ([]core.Epic, error) {
-	s, err := r.epicStore()
+	s, err := r.epics()
 	if err != nil {
 		return nil, err
 	}
@@ -538,20 +547,16 @@ type EpicSearchHit struct {
 // epicSource is the epics as a run reads them: the shards, and the cache of
 // their bodies, loaded by the first epic read.
 type epicSource struct {
-	once   sync.Once
 	epics  []core.Epic
 	bodies *bodyCache
-	err    error
 }
 
-func (r *snapshot) epicStore() (*epicSource, error) {
-	s := &r.epics
-	s.once.Do(func() {
-		if s.epics, s.err = r.a.Store.LoadEpics(); s.err == nil {
-			s.bodies = newBodyCache(r.a.Store)
-		}
-	})
-	return s, s.err
+func (a *App) readEpicSource() (*epicSource, error) {
+	epics, err := a.Store.LoadEpics()
+	if err != nil {
+		return nil, err
+	}
+	return &epicSource{epics: epics, bodies: newBodyCache(a.Store)}, nil
 }
 
 // Epics is Tasks for epics: the epics whose text holds the run's term, in
@@ -601,7 +606,7 @@ func (r *SearchRun) epicHits(o EpicSearchOpts, show bool) ([]EpicSearchHit, erro
 	if err := r.a.validateEpicLaneFilter(o.Lane); err != nil {
 		return nil, err
 	}
-	src, err := r.epicStore()
+	src, err := r.epics()
 	if err != nil {
 		return nil, err
 	}

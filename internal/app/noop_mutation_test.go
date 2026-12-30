@@ -25,7 +25,7 @@ func noopSeed(t *testing.T) (*App, string, string) {
 	tk, err := a.Add("seed", AddOpts{
 		Lane: "ready", Labels: []string{"keep"}, Repos: []string{"me/x"},
 		Refs: []string{"a.go:1"}, Deps: []string{dep.ID},
-		Value: ptr(3), Effort: ptr(2),
+		Value: new(3), Effort: new(2),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -64,7 +64,7 @@ func TestNoOpMutationsLeaveUpdatedAlone(t *testing.T) {
 		}},
 		{name: "set with the values it already has", edit: func(a *App, id, _ string) error {
 			ready := "ready"
-			_, _, _, err := a.Set(id, SetOpts{Lane: &ready, Value: ptr(3), Effort: ptr(2)})
+			_, _, _, err := a.Set(id, SetOpts{Lane: &ready, Value: new(3), Effort: new(2)})
 			return err
 		}},
 		{name: "--add-label one it already carries", edit: func(a *App, id, _ string) error {
@@ -76,15 +76,15 @@ func TestNoOpMutationsLeaveUpdatedAlone(t *testing.T) {
 			return err
 		}},
 		{name: "--title to the same title", edit: func(a *App, id, _ string) error {
-			_, err := edit(a, id, SetOpts{Title: ptr("seed")})
+			_, err := edit(a, id, SetOpts{Title: new("seed")})
 			return err
 		}},
 		{name: "value re-set to the score it has", edit: func(a *App, id, _ string) error {
-			_, err := edit(a, id, SetOpts{Value: ptr(3)})
+			_, err := edit(a, id, SetOpts{Value: new(3)})
 			return err
 		}},
 		{name: "effort re-set to the score it has", edit: func(a *App, id, _ string) error {
-			_, err := edit(a, id, SetOpts{Effort: ptr(2)})
+			_, err := edit(a, id, SetOpts{Effort: new(2)})
 			return err
 		}},
 		{name: "--add-repo one it already has", edit: func(a *App, id, _ string) error {
@@ -104,7 +104,7 @@ func TestNoOpMutationsLeaveUpdatedAlone(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			_, err = edit(a, id, SetOpts{Priority: ptr(tk.Priority)})
+			_, err = edit(a, id, SetOpts{Priority: new(tk.Priority)})
 			return err
 		}},
 		{
@@ -146,7 +146,7 @@ func TestRealMutationsStampUpdated(t *testing.T) {
 		name string
 		edit func(a *App, id, dep string) error
 	}{
-		{"value changed", func(a *App, id, _ string) error { _, err := edit(a, id, SetOpts{Value: ptr(4)}); return err }},
+		{"value changed", func(a *App, id, _ string) error { _, err := edit(a, id, SetOpts{Value: new(4)}); return err }},
 		{"value cleared", func(a *App, id, _ string) error { _, err := edit(a, id, SetOpts{ClearValue: true}); return err }},
 		{"moved to another lane", func(a *App, id, _ string) error { _, err := a.Move(id, "backlog"); return err }},
 		{"label added", func(a *App, id, _ string) error {

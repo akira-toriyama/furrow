@@ -90,8 +90,7 @@ func fingerprint() string {
 	for _, ty := range []any{Task{}, Meta{}, Epic{}, ChecklistItem{}} {
 		rt := reflect.TypeOf(ty)
 		b.WriteString("\n" + rt.Name() + "\n")
-		for i := 0; i < rt.NumField(); i++ {
-			f := rt.Field(i)
+		for f := range rt.Fields() {
 			name, opts, _ := strings.Cut(f.Tag.Get("json"), ",")
 			if name == "" || name == "-" {
 				continue // unexported carriers (extras) are not on disk

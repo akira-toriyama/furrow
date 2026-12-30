@@ -63,8 +63,8 @@ func TestCloseOnAPriorityTiePrintsNoNote(t *testing.T) {
 			} `json:"after"`
 		}
 		raw := stdout
-		if strings.HasPrefix(strings.TrimSpace(raw), "[") { // `set` answers with an array at every arity
-			raw = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(raw), "["), "]")
+		if after, ok := strings.CutPrefix(strings.TrimSpace(raw), "["); ok { // `set` answers with an array at every arity
+			raw = strings.TrimSuffix(after, "]")
 		}
 		if err := json.Unmarshal([]byte(raw), &res); err != nil {
 			t.Fatalf("%v: %v\n%s", args, err, stdout)

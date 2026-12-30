@@ -11,7 +11,7 @@ import (
 // moved the whole board (t-sgar).
 func TestQueryNumberMustBeFinite(t *testing.T) {
 	a := newApp()
-	if _, err := a.Add("rated", AddOpts{Value: ptr(3)}); err != nil {
+	if _, err := a.Add("rated", AddOpts{Value: new(3)}); err != nil {
 		t.Fatal(err)
 	}
 	for _, q := range []string{
@@ -38,7 +38,7 @@ func TestQueryRangeOfThreeDotsIsRefused(t *testing.T) {
 			t.Errorf("-q %q: kind = %q, msg = %q; want query-type saying a range has two dots", q, e.Kind, e.Msg)
 		}
 	}
-	if _, err := a.Add("half", AddOpts{Value: ptr(1), Effort: ptr(2)}); err != nil {
+	if _, err := a.Add("half", AddOpts{Value: new(1), Effort: new(2)}); err != nil {
 		t.Fatal(err)
 	}
 	for _, q := range []string{"roi:.5", "roi:>=.5", "roi:.5..1", "roi:0..0.5"} {
@@ -53,7 +53,7 @@ func TestQueryRangeOfThreeDotsIsRefused(t *testing.T) {
 // spelling with the ends swapped.
 func TestQueryBackwardRangeIsRefused(t *testing.T) {
 	a := newApp()
-	if _, err := a.Add("task", AddOpts{Value: ptr(2), Due: "2026-12-25"}); err != nil {
+	if _, err := a.Add("task", AddOpts{Value: new(2), Due: "2026-12-25"}); err != nil {
 		t.Fatal(err)
 	}
 	for q, swapped := range map[string]string{

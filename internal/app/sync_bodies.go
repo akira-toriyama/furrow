@@ -56,7 +56,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v12/internal/core"
@@ -871,7 +870,7 @@ func (a *App) mergeBodies(ctx context.Context, r *gitrepo.Repo, start gitrepo.Pu
 		names = append(names, m.base, m.upstream, m.local, m.now)
 	}
 	for path, id := range held {
-		m := meeting{rewritten: rewritten{id: id}, path: path, uncommitted: true, now: "HEAD:" + path,
+		m := meeting{id: id, path: path, uncommitted: true, now: "HEAD:" + path,
 			base: fork + ":" + path, upstream: start.Onto + ":" + path, local: start.Snapshot + ":" + path, tip: start.Head + ":" + path}
 		meets = append(meets, m)
 		names = append(names, m.base, m.upstream, m.local, m.tip, m.now)
@@ -895,7 +894,7 @@ func (a *App) mergeBodies(ctx context.Context, r *gitrepo.Repo, start gitrepo.Pu
 		return !uncommitted[m.path]
 	})
 	meets = slices.DeleteFunc(meets, func(m meeting) bool { return !m.uncommitted && uncommitted[m.path] })
-	sort.SliceStable(meets, func(i, j int) bool { return meets[i].id < meets[j].id })
+	slices.SortStableFunc(meets, func(a, b meeting) int { return strings.Compare(a.id, b.id) })
 	var ids, committed, loose []string
 	for _, m := range meets {
 		ids = append(ids, m.id)
@@ -990,7 +989,7 @@ func (a *App) mergeBodies(ctx context.Context, r *gitrepo.Repo, start gitrepo.Pu
 			wrote = append(wrote, m.rewritten)
 		}
 	}
-	sort.Slice(wrote, func(i, j int) bool { return wrote[i].id < wrote[j].id })
+	slices.SortFunc(wrote, func(a, b rewritten) int { return strings.Compare(a.id, b.id) })
 	return wrote, carried, ctx.Err()
 }
 
@@ -1032,7 +1031,7 @@ func (s *syncRun) mergePulledBodies(start gitrepo.PullStart) error {
 		case err == nil:
 			s.p.Committed = true
 			s.p.CommittedBodies = appendUnique(s.p.CommittedBodies, hot...)
-			sort.Strings(s.p.CommittedBodies)
+			slices.Sort(s.p.CommittedBodies)
 		}
 		if err == nil {
 			for _, id := range hot {

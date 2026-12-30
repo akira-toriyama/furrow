@@ -10,7 +10,7 @@ import (
 	"os"
 	pathpkg "path"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v12/internal/core"
@@ -61,9 +61,9 @@ func partitionSync(spec string, changes []gitrepo.Change, opts SyncOpts) (commit
 		}
 		foreign = append(foreign, ch.Path)
 	}
-	sort.Strings(committedBodies)
-	sort.Strings(pendingBodies)
-	sort.Strings(foreign)
+	slices.Sort(committedBodies)
+	slices.Sort(pendingBodies)
+	slices.Sort(foreign)
 	return commitPaths, committedBodies, pendingBodies, foreign
 }
 
@@ -207,7 +207,7 @@ func (a *App) guardBodyMarkers(ids []string) (marked []string, err error) {
 	if len(bad) == 0 {
 		return nil, nil
 	}
-	sort.Strings(marked)
+	slices.Sort(marked)
 	named := make([]string, len(bad))
 	for i, b := range bad {
 		named[i] = fmt.Sprintf("%s (line %s)", b.Path, joinInts(b.Lines))

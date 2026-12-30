@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -116,11 +115,11 @@ func planAssets(src assetSide, leaving, remaining map[string]bool) (*assetPlan, 
 	for name := range inPlay {
 		p.inPlay = append(p.inPlay, name)
 		if ids := heldBy[name]; len(ids) > 0 {
-			sort.Strings(ids)
+			slices.Sort(ids)
 			p.heldBy[name] = slices.Compact(ids)
 		}
 	}
-	sort.Strings(p.inPlay)
+	slices.Sort(p.inPlay)
 	return p, nil
 }
 

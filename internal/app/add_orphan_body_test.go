@@ -17,7 +17,7 @@ func TestAddManyRefusedSpecWritesNoBody(t *testing.T) {
 	a := NewWithStore(st, cfg, &fixedClock{t: defaultNow})
 	_, err := a.AddMany([]AddSpec{
 		{Title: "one"},
-		{Title: "two", AddOpts: AddOpts{Repeat: "daily"}}, // a repeat needs a due
+		{Title: "two", Repeat: "daily"}, // a repeat needs a due
 	}, "--batch")
 	if err == nil {
 		t.Fatal("a repeat with no due must be refused")

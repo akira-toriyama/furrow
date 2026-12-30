@@ -64,7 +64,7 @@ func TestEpicOpenAndClosedAreTheLanes(t *testing.T) {
 			}
 
 			for _, closed := range []string{finished, dropped} {
-				wantSetRefused(t, a, queued, EpicSetOpts{Successor: ptr(closed)}, "is closed")
+				wantSetRefused(t, a, queued, EpicSetOpts{Successor: new(closed)}, "is closed")
 				if d, err := a.EpicShow(closed); err != nil || d.Epic.ID != closed {
 					t.Fatalf("epic show %s: %v", closed, err)
 				}
@@ -397,7 +397,7 @@ func TestEpicLaneWritesAreRefusedWhileTheTableIsBroken(t *testing.T) {
 		t.Errorf("a refused write changed the board:\n%s\n--- was\n%s", after, before)
 	}
 
-	if _, after, _, err := a.EpicSet(id, EpicSetOpts{Title: ptr("renamed")}); err != nil || after.Title != "renamed" {
+	if _, after, _, err := a.EpicSet(id, EpicSetOpts{Title: new("renamed")}); err != nil || after.Title != "renamed" {
 		t.Errorf("a retitle on the broken board = %v, want it to land: it writes no lane", err)
 	}
 	if items, err := a.EpicList(EpicQueryOpts{All: true}); err != nil || len(items) != 3 {

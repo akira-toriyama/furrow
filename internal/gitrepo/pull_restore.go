@@ -37,7 +37,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v12/internal/core"
@@ -81,7 +80,7 @@ func (r *Repo) InTheWay(ctx context.Context, head, onto string) ([]string, error
 			there = append(there, p)
 		}
 	}
-	sort.Strings(there)
+	slices.Sort(there)
 	return there, nil
 }
 
@@ -159,7 +158,7 @@ func (r *Repo) stashHolding(ctx context.Context, snapshot string) (ref, commit s
 		return "", ""
 	}
 	want := strings.TrimSpace(tree)
-	for _, line := range strings.Split(out, "\n") {
+	for line := range strings.SplitSeq(out, "\n") {
 		if f := strings.Fields(line); len(f) == 3 && f[2] == want {
 			return f[0], f[1]
 		}
@@ -351,7 +350,7 @@ func (r *Repo) UnmergedSides(ctx context.Context) map[string]Sides {
 	}
 	sides := map[string]Sides{}
 	// "<mode> <blob> <stage>", TAB, "<path>", NUL, for each stage a path has.
-	for _, entry := range strings.Split(strings.TrimSuffix(out, "\x00"), "\x00") {
+	for entry := range strings.SplitSeq(strings.TrimSuffix(out, "\x00"), "\x00") {
 		meta, path, ok := strings.Cut(entry, "\t")
 		if f := strings.Fields(meta); ok && len(f) == 3 {
 			path = filepath.ToSlash(path)
@@ -528,7 +527,7 @@ func (r *Repo) RestorePull(ctx context.Context, start PullStart, own ...string) 
 			return done, err
 		}
 		added = slices.DeleteFunc(added, func(p string) bool { return named[p] })
-		sort.Strings(added)
+		slices.Sort(added)
 		holds = r.fileBlobs(ctx, added)
 	}
 	for _, p := range added {
@@ -574,8 +573,8 @@ func (r *Repo) RestorePull(ctx context.Context, start PullStart, own ...string) 
 	for p := range restored {
 		done.Restored = append(done.Restored, p)
 	}
-	sort.Strings(done.Restored)
-	sort.Strings(done.Kept)
+	slices.Sort(done.Restored)
+	slices.Sort(done.Kept)
 	return done, nil
 }
 
@@ -647,13 +646,13 @@ func (r *Repo) differing(ctx context.Context, within map[string][]string, args .
 		return nil, gitFailed("git diff: %s", whyFailed(stderr, err))
 	}
 	var paths []string
-	for _, p := range strings.Split(strings.TrimSuffix(out, "\x00"), "\x00") {
+	for p := range strings.SplitSeq(strings.TrimSuffix(out, "\x00"), "\x00") {
 		p = filepath.ToSlash(p)
 		if _, ok := within[p]; ok || (within == nil && p != "") {
 			paths = append(paths, p)
 		}
 	}
-	sort.Strings(paths)
+	slices.Sort(paths)
 	return paths, nil
 }
 
@@ -675,7 +674,7 @@ func (r *Repo) indexNames(ctx context.Context) (map[string]bool, error) {
 		return nil, gitFailed("git ls-files: %s", whyFailed(stderr, err))
 	}
 	names := map[string]bool{}
-	for _, p := range strings.Split(strings.TrimSuffix(out, "\x00"), "\x00") {
+	for p := range strings.SplitSeq(strings.TrimSuffix(out, "\x00"), "\x00") {
 		names[filepath.ToSlash(p)] = true
 	}
 	return names, nil

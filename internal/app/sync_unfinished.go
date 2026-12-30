@@ -111,7 +111,7 @@ func readPullRecord(dir string) (start gitrepo.PullStart, at time.Time, found bo
 		body, ok = strings.CutPrefix(string(data), pullRecordV1)
 		start.Unlisted = ok
 	}
-	for _, line := range strings.Split(body, "\n") {
+	for line := range strings.SplitSeq(body, "\n") {
 		key, value, _ := strings.Cut(line, " ")
 		switch key {
 		case "at":

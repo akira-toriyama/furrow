@@ -34,7 +34,7 @@ func TestTheIDOfARemovedEpicNamesNoOtherEpic(t *testing.T) {
 			for name, use := range map[string]func() error{
 				"epic rm, a second time": remove,
 				"epic set": func() error {
-					_, _, _, err := a.EpicSet(ref, EpicSetOpts{Goal: ptr("x")})
+					_, _, _, err := a.EpicSet(ref, EpicSetOpts{Goal: new("x")})
 					return err
 				},
 				"add -e":        func() error { _, err := a.Add("probe", AddOpts{Epic: ref}); return err },

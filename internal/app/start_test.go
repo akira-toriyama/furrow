@@ -221,11 +221,11 @@ func TestStartAfterDueIsRefused(t *testing.T) {
 	tk := mustAdd(t, a, "report", AddOpts{Start: "2026-12-28", Due: "2026-12-30"})
 	before := *stored(t, a, tk.ID)
 	for name, o := range map[string]SetOpts{
-		"--start":       {Start: strp("2026-12-31")},
-		"--due":         {Due: strp("2026-12-27")},
-		"--due-shift":   {DueShift: strp("-3d")},
-		"both, crossed": {Start: strp("2027-01-02"), Due: strp("2027-01-01")},
-		"with a title":  {Start: strp("2026-12-31"), Title: strp("renamed")},
+		"--start":       {Start: new("2026-12-31")},
+		"--due":         {Due: new("2026-12-27")},
+		"--due-shift":   {DueShift: new("-3d")},
+		"both, crossed": {Start: new("2027-01-02"), Due: new("2027-01-01")},
+		"with a title":  {Start: new("2026-12-31"), Title: new("renamed")},
 	} {
 		_, _, _, err := a.Set(tk.ID, o)
 		fe := core.AsError(err)
@@ -247,8 +247,8 @@ func TestStartAfterDueIsRefused(t *testing.T) {
 		},
 		"add --batch": func() error {
 			_, _, err := a.AddBatch([]BatchSpec{
-				{AddSpec: AddSpec{Title: "fine"}},
-				{AddSpec: AddSpec{Title: "crossed", AddOpts: AddOpts{Start: "2026-12-31", Due: "2026-12-30"}}},
+				{Title: "fine"},
+				{Title: "crossed", Start: "2026-12-31", Due: "2026-12-30"},
 			})
 			return err
 		},
@@ -273,7 +273,7 @@ func TestStartAfterDueIsRefused(t *testing.T) {
 		t.Errorf("one offset for both must be one instant: %v", err)
 	}
 	// Moving both past each other in one write is judged on where they end.
-	if _, _, _, err := a.Set(tk.ID, SetOpts{Start: strp("2027-02-01"), Due: strp("2027-02-02")}); err != nil {
+	if _, _, _, err := a.Set(tk.ID, SetOpts{Start: new("2027-02-01"), Due: new("2027-02-02")}); err != nil {
 		t.Errorf("moving both at once must pass: %v", err)
 	}
 }
@@ -285,7 +285,7 @@ func TestStartAfterDueNamesEveryTask(t *testing.T) {
 	one := mustAdd(t, a, "one", AddOpts{Start: "2026-12-28", Due: "2026-12-30"})
 	two := mustAdd(t, a, "two", AddOpts{Start: "2026-12-29", Due: "2026-12-30"})
 	open := mustAdd(t, a, "open-ended", AddOpts{Due: "2026-12-30"})
-	ids, o := []string{one.ID, two.ID, open.ID}, SetOpts{DueShift: strp("-4d")}
+	ids, o := []string{one.ID, two.ID, open.ID}, SetOpts{DueShift: new("-4d")}
 
 	_, _, err := a.SetMany(ids, o)
 	fe := core.AsError(err)
@@ -321,30 +321,30 @@ func TestACrossedTaskStillTakesOtherEdits(t *testing.T) {
 			t.Fatal(err)
 		}
 		m, _ := idx.Find(tk.ID)
-		m.Start = ptr(time.Date(2027, 1, 5, 0, 0, 0, 0, jst))
+		m.Start = new(time.Date(2027, 1, 5, 0, 0, 0, 0, jst))
 		if err := a.saveIndex(idx); err != nil {
 			t.Fatal(err)
 		}
 	}
 	cross()
 	for name, o := range map[string]SetOpts{
-		"title": {Title: strp("renamed")},
-		"lane":  {Lane: strp("ready")},
-		"value": {Value: ptr(3)},
+		"title": {Title: new("renamed")},
+		"lane":  {Lane: new("ready")},
+		"value": {Value: new(3)},
 	} {
 		if _, _, _, err := a.Set(tk.ID, o); err != nil {
 			t.Errorf("set %s on a crossed task: %v", name, err)
 		}
 	}
-	if _, _, _, err := a.Set(tk.ID, SetOpts{Due: strp("2026-12-31")}); err == nil {
+	if _, _, _, err := a.Set(tk.ID, SetOpts{Due: new("2026-12-31")}); err == nil {
 		t.Error("a --due that leaves the pair crossed must be refused")
 	}
 	for name, o := range map[string]SetOpts{
 		"clear the start":  {ClearStart: true},
 		"clear the due":    {ClearDue: true},
-		"push the due out": {Due: strp("2027-01-06")},
+		"push the due out": {Due: new("2027-01-06")},
 	} {
-		if _, _, _, err := a.Set(tk.ID, SetOpts{Due: strp("2026-12-30"), ClearStart: true}); err != nil {
+		if _, _, _, err := a.Set(tk.ID, SetOpts{Due: new("2026-12-30"), ClearStart: true}); err != nil {
 			t.Fatal(err)
 		}
 		cross()

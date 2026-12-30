@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -204,7 +205,7 @@ func TestNextWithNoActiveEpicInTheRepoIsTheAssignedTasksAlone(t *testing.T) {
 	if got, err := a.Next(o); err != nil || len(got) != 0 {
 		t.Errorf("next in o/here = %v (%v), want nothing while none of its epics is active", idsOf(got), err)
 	}
-	if _, _, _, err := a.Set(handed, SetOpts{AssigneeRepo: ptr("o/here")}); err != nil {
+	if _, _, _, err := a.Set(handed, SetOpts{AssigneeRepo: new("o/here")}); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := a.Next(o); err != nil || !slices.Equal(idsOf(got), []string{handed}) {
@@ -319,9 +320,7 @@ func TestUpgradeFinishesAnUpgradeKilledPartWay(t *testing.T) {
 	order = append(order, "meta.json")
 	for landed := 0; landed <= len(order); landed++ {
 		files := map[string][]byte{}
-		for name, data := range v13 {
-			files[name] = data
-		}
+		maps.Copy(files, v13)
 		for _, name := range order[:landed] {
 			files[name] = clean[name]
 		}

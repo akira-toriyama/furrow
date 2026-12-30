@@ -91,7 +91,7 @@ func TestPushTargetIsWhereAPlainPushGoes(t *testing.T) {
 			}
 			var to string
 			var sent []string
-			for _, line := range strings.Split(out, "\n") {
+			for line := range strings.SplitSeq(out, "\n") {
 				if url, found := strings.CutPrefix(line, "To "); found {
 					to = url
 				} else if f := strings.Split(line, "\t"); len(f) == 3 {

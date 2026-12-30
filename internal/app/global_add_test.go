@@ -114,7 +114,7 @@ func TestGlobal_AddManyUnionsBoardRepo(t *testing.T) {
 	}
 	created, err := a.AddMany([]AddSpec{
 		{Title: "x"},
-		{Title: "y", AddOpts: AddOpts{Draft: true}},
+		{Title: "y", Draft: true},
 	}, "--batch")
 	if err != nil {
 		t.Fatalf("AddMany: %v", err)

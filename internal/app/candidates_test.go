@@ -46,7 +46,7 @@ func TestClosedVocabularyGatesCarryCandidates(t *testing.T) {
 		{
 			name: "bulk add --lane",
 			call: func(a *App) error {
-				_, err := a.AddMany([]AddSpec{{Title: "bulk", AddOpts: AddOpts{Lane: "ghots"}, Line: 1}}, "--batch")
+				_, err := a.AddMany([]AddSpec{{Title: "bulk", Lane: "ghots", Line: 1}}, "--batch")
 				return err
 			},
 			want:  lanes,
@@ -55,7 +55,7 @@ func TestClosedVocabularyGatesCarryCandidates(t *testing.T) {
 		{
 			name: "bulk add -e",
 			call: func(a *App) error {
-				_, err := a.AddMany([]AddSpec{{Title: "bulk", AddOpts: AddOpts{Epic: "no-such-epic"}, Line: 1}}, "--batch")
+				_, err := a.AddMany([]AddSpec{{Title: "bulk", Epic: "no-such-epic", Line: 1}}, "--batch")
 				return err
 			},
 			wantFn: seedEpic,

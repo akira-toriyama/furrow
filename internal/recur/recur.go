@@ -76,7 +76,7 @@ func ruleParts(line string) []rulePart {
 		}
 		line = line[i+1:]
 	}
-	for _, p := range strings.Split(strings.TrimPrefix(line, "RRULE:"), ";") {
+	for p := range strings.SplitSeq(strings.TrimPrefix(line, "RRULE:"), ";") {
 		name, value, _ := strings.Cut(p, "=")
 		out = append(out, rulePart{name, value})
 	}
@@ -148,7 +148,7 @@ var numberLists = map[string]struct {
 // BYEASTER out of them passes here, because refuseOutOfReach says why it is.
 func listFault(name, value string) string {
 	of := numberLists[name]
-	for _, s := range strings.Split(value, ",") {
+	for s := range strings.SplitSeq(value, ",") {
 		n, err := strconv.Atoi(s)
 		if err == nil && (n >= of.lo && n <= of.hi || of.fromEnd && -n >= of.lo && -n <= of.hi || name == "BYEASTER") {
 			continue
@@ -170,7 +170,7 @@ var weekdayCodes = []string{"MO", "TU", "WE", "TH", "FR", "SA", "SU"}
 // the rest of the rule, so a number that can be read is refuseZeroWeekday's
 // and refuseOutOfReach's to judge.
 func weekdayFault(value string) string {
-	for _, s := range strings.Split(value, ",") {
+	for s := range strings.SplitSeq(value, ",") {
 		if !readsAsWeekday(s) {
 			return fmt.Sprintf("must be a weekday (%s), alone or after a whole number from 1 to 53 or from -1 to -53 (2TU, -1FR), or several with commas between them", strings.Join(weekdayCodes, ", "))
 		}
@@ -674,7 +674,7 @@ func parseFreq(h, typed string) (rrule.Frequency, int, error) {
 func parseWeekdayList(on string) ([]rrule.Weekday, error) {
 	var out []rrule.Weekday
 	seen := make(map[rrule.Weekday]bool)
-	for _, f := range strings.Split(on, ",") {
+	for f := range strings.SplitSeq(on, ",") {
 		f = strings.TrimSpace(f)
 		w, ok := weekdays[f]
 		if !ok {

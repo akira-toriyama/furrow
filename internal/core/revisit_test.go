@@ -127,7 +127,7 @@ func TestRevisitDepDoneDetail(t *testing.T) {
 		{[]string{"t-d3", "t-d2", "t-d1"}, "all 3 deps are done (t-d3, t-d2, t-d1)"},
 		{[]string{"t-d5", "t-d4", "t-d3", "t-d2", "t-d1"}, "all 5 deps are done (t-d5, t-d4, t-d3, +2 more)"},
 	} {
-		task := Task{Repos: []string{"o/r"}, Value: ptr(1), Effort: ptr(1), Updated: now, Deps: c.deps}
+		task := Task{Repos: []string{"o/r"}, Value: new(1), Effort: new(1), Updated: now, Deps: c.deps}
 		want := []RevisitReason{{Code: RevisitDepDone, Detail: c.want}}
 		if got := RevisitReasons(task, now, 30, done, false); !slices.Equal(got, want) {
 			t.Errorf("deps %v: open task's reasons = %+v, want %+v", c.deps, got, want)

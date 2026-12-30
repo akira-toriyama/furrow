@@ -731,7 +731,7 @@ func TestSyncContinueStripsTheCommitTemplate(t *testing.T) {
 		t.Fatal(err)
 	}
 	msg := gittest.RunGit(t, git, cloneB, "log", "-1", "--format=%B")
-	for _, l := range strings.Split(msg, "\n") {
+	for l := range strings.SplitSeq(msg, "\n") {
 		if strings.HasPrefix(l, "#") {
 			t.Errorf("the continued commit kept a template line: %q\n%s", l, msg)
 		}

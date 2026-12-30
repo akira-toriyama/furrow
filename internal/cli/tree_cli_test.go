@@ -60,8 +60,8 @@ func TestCLITreeHumanGroupsStarAndBlocker(t *testing.T) {
 	// Key each line by the id it IS, not by an id it merely mentions — a blocked
 	// task's line names its blocker too.
 	byID := map[string]string{}
-	for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
-		for _, f := range strings.Fields(l) {
+	for l := range strings.SplitSeq(strings.TrimSpace(out), "\n") {
+		for f := range strings.FieldsSeq(l) {
 			if strings.HasPrefix(f, "t-") || strings.HasPrefix(f, "e-") {
 				if _, seen := byID[f]; !seen {
 					byID[f] = l

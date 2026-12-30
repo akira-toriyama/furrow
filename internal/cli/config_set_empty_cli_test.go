@@ -51,7 +51,7 @@ func TestConfigSetRefusesAnEmptyValueForEveryKey(t *testing.T) {
 	initStore(t)
 	before := readBoardConfig(t)
 	lines := 0
-	for _, key := range strings.Fields(mustRun(t, "vocab", "config-keys")) {
+	for key := range strings.FieldsSeq(mustRun(t, "vocab", "config-keys")) {
 		key = strings.Replace(key, "severity.<name>", "severity.due-overdue", 1)
 		key = strings.Replace(key, "<name>", "paths", 1)
 		for _, value := range []string{"", "  "} {

@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 
@@ -125,7 +125,7 @@ func boardNow(t *testing.T, dir string, base map[string][]byte) map[string]strin
 			}
 		}
 	}
-	sort.Strings(ids)
+	slices.Sort(ids)
 	// Two tasks minted from one must not fold into one name: that is the
 	// fork a close run twice leaves. Nor two of one title: an add run twice.
 	rename, minted := map[string]string{}, map[string]int{}
@@ -165,7 +165,7 @@ func diffBoards(got, want map[string]string) string {
 			lines = append(lines, "extra "+name+":\n"+got[name])
 		}
 	}
-	sort.Strings(lines)
+	slices.Sort(lines)
 	return strings.Join(lines, "\n")
 }
 
@@ -244,10 +244,10 @@ func seriesBoard(t *testing.T, n int) (dir string, ids []string) {
 		t.Fatal(err)
 	}
 	a := openFixed(t, dir)
-	for i := 0; i < n; i++ {
+	for range n {
 		ids = append(ids, mustAdd(t, a, "water the plants", AddOpts{Repos: []string{"o/r"}, Due: "2027-01-01", Repeat: "daily"}).ID)
 	}
-	for i := 0; i < n; i++ {
+	for range n {
 		ids = append(ids, mustAdd(t, a, "one-off", AddOpts{Repos: []string{"o/r"}}).ID)
 	}
 	return dir, ids
@@ -274,7 +274,7 @@ func TestBatchCloseWithANoteStoppedPartWayRunsAgain(t *testing.T) {
 	t.Parallel()
 	dir, ids := seriesBoard(t, 2)
 	checkRunsAgain(t, dir, 12, func(a *App) error {
-		_, _, err := a.DoneMany(ids, ptr("done for the week"))
+		_, _, err := a.DoneMany(ids, new("done for the week"))
 		return err
 	})
 }
@@ -284,7 +284,7 @@ func TestSetAndApplyClosesStoppedPartWayRunAgain(t *testing.T) {
 	t.Parallel()
 	dir, ids := seriesBoard(t, 1)
 	checkRunsAgain(t, dir, 3, func(a *App) error {
-		_, _, _, err := a.Set(ids[0], SetOpts{Lane: ptr("done")})
+		_, _, _, err := a.Set(ids[0], SetOpts{Lane: new("done")})
 		return err
 	})
 	checkRunsAgain(t, dir, 3, func(a *App) error {
@@ -311,7 +311,7 @@ func TestAnchorMoveStoppedPartWayRunsAgain(t *testing.T) {
 		mustAdd(t, a, "follower", AddOpts{Repos: []string{"o/r"}, Epic: e.ID, Due: due, Follows: e.ID})
 	}
 	checkRunsAgain(t, dir, 6, func(a *App) error {
-		_, _, plan, err := a.EpicSet(e.ID, EpicSetOpts{Anchor: ptr("2027-01-20")})
+		_, _, plan, err := a.EpicSet(e.ID, EpicSetOpts{Anchor: new("2027-01-20")})
 		if err == nil && len(plan.Moves) != 5 {
 			t.Errorf("the move moved %d followers, want all 5: a re-run must find the board the first run found", len(plan.Moves))
 		}
@@ -322,7 +322,7 @@ func TestAnchorMoveStoppedPartWayRunsAgain(t *testing.T) {
 	// the followers that had moved, and a heading that would otherwise read
 	// as hand-written to every later rename.
 	checkRunsAgain(t, dir, 7, func(a *App) error {
-		_, _, _, err := a.EpicSet(e.ID, EpicSetOpts{Anchor: ptr("2027-01-20"), Title: ptr("relaunch")})
+		_, _, _, err := a.EpicSet(e.ID, EpicSetOpts{Anchor: new("2027-01-20"), Title: new("relaunch")})
 		return err
 	})
 }
@@ -374,7 +374,7 @@ func TestDueShiftOverASelectionStoppedPartWayRunsAgain(t *testing.T) {
 		ids = append(ids, mustAdd(t, a, "dated", AddOpts{Repos: []string{"o/r"}, Due: due}).ID)
 	}
 	checkRunsAgain(t, dir, 3, func(a *App) error {
-		_, _, err := a.SetMany(ids, SetOpts{DueShift: ptr("+7d")})
+		_, _, err := a.SetMany(ids, SetOpts{DueShift: new("+7d")})
 		return err
 	})
 }
@@ -385,7 +385,7 @@ func TestUndoneWriteNamesTheFilesItPutBackAndTheOnesItKept(t *testing.T) {
 	t.Parallel()
 	dir, ids := seriesBoard(t, 1)
 	done := func(a *App) error {
-		_, _, err := a.DoneMany(ids[:1], ptr("done"))
+		_, _, err := a.DoneMany(ids[:1], new("done"))
 		return err
 	}
 	if killed, _, _ := asProcess(t, dir, beforeFile(4, func() error { panic(killedWrite{}) }), done); !killed {

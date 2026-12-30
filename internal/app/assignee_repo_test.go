@@ -10,8 +10,6 @@ import (
 	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
-func strp(s string) *string { return &s }
-
 // assigneeOf reads the stored assignee back through a fresh load, so a test
 // judges what was saved and not the pointer the write returned.
 func assigneeOf(t *testing.T, a *App, id string) string {
@@ -36,7 +34,7 @@ func TestSetAssigneeRepo(t *testing.T) {
 	home := mustAdd(t, a, "home", AddOpts{Repos: []string{"o/home"}})
 	both := mustAdd(t, a, "both", AddOpts{Repos: []string{"o/home", "o/lib"}})
 
-	got, _, _, err := a.Set(home.ID, SetOpts{AssigneeRepo: strp("o/worker")})
+	got, _, _, err := a.Set(home.ID, SetOpts{AssigneeRepo: new("o/worker")})
 	if err != nil {
 		t.Fatalf("a full owner/repo no task carries yet must be accepted: %v", err)
 	}
@@ -49,13 +47,13 @@ func TestSetAssigneeRepo(t *testing.T) {
 
 	// A short name: one of the task's own repos (a narrowing), then the repo
 	// only an assignee carries — the universe holds it once it is written.
-	if _, _, _, err := a.Set(both.ID, SetOpts{AssigneeRepo: strp("LIB")}); err != nil {
+	if _, _, _, err := a.Set(both.ID, SetOpts{AssigneeRepo: new("LIB")}); err != nil {
 		t.Fatalf("a short name of a known repo: %v", err)
 	}
 	if got := assigneeOf(t, a, both.ID); got != "o/lib" {
 		t.Errorf("--assignee-repo LIB stored %q, want the universe's o/lib", got)
 	}
-	if _, _, _, err := a.Set(both.ID, SetOpts{AssigneeRepo: strp("worker")}); err != nil {
+	if _, _, _, err := a.Set(both.ID, SetOpts{AssigneeRepo: new("worker")}); err != nil {
 		t.Fatalf("a short name of a repo only an assignee carries: %v", err)
 	}
 	if got := assigneeOf(t, a, both.ID); got != "o/worker" {
@@ -78,7 +76,7 @@ func TestSetAssigneeRepo(t *testing.T) {
 func TestSetAssigneeRepoRefusals(t *testing.T) {
 	a := newApp()
 	tk := mustAdd(t, a, "home", AddOpts{Repos: []string{"o/home"}})
-	if _, _, _, err := a.Set(tk.ID, SetOpts{AssigneeRepo: strp("o/worker")}); err != nil {
+	if _, _, _, err := a.Set(tk.ID, SetOpts{AssigneeRepo: new("o/worker")}); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []struct {
@@ -87,10 +85,10 @@ func TestSetAssigneeRepoRefusals(t *testing.T) {
 		kind string
 		say  string
 	}{
-		{"both flags", SetOpts{AssigneeRepo: strp("o/x"), ClearAssigneeRepo: true}, core.KindValidation, "--clear-assignee-repo"},
-		{"a blank value", SetOpts{AssigneeRepo: strp("  ")}, core.KindValidation, "--clear-assignee-repo"},
-		{"a short name no repo answers to", SetOpts{AssigneeRepo: strp("nosuch")}, core.KindRepoUnknown, "nosuch"},
-		{"a value that is not a repo", SetOpts{AssigneeRepo: strp("https://github.com/o/x")}, core.KindRepoUnknown, "owner/repo"},
+		{"both flags", SetOpts{AssigneeRepo: new("o/x"), ClearAssigneeRepo: true}, core.KindValidation, "--clear-assignee-repo"},
+		{"a blank value", SetOpts{AssigneeRepo: new("  ")}, core.KindValidation, "--clear-assignee-repo"},
+		{"a short name no repo answers to", SetOpts{AssigneeRepo: new("nosuch")}, core.KindRepoUnknown, "nosuch"},
+		{"a value that is not a repo", SetOpts{AssigneeRepo: new("https://github.com/o/x")}, core.KindRepoUnknown, "owner/repo"},
 	} {
 		for _, call := range []struct {
 			via string
@@ -112,7 +110,7 @@ func TestSetAssigneeRepoRefusals(t *testing.T) {
 	}
 	two := mustAdd(t, a, "alice", AddOpts{Repos: []string{"alice/tool"}})
 	mustAdd(t, a, "bob", AddOpts{Repos: []string{"bob/tool"}})
-	_, _, _, err := a.Set(two.ID, SetOpts{AssigneeRepo: strp("tool")})
+	_, _, _, err := a.Set(two.ID, SetOpts{AssigneeRepo: new("tool")})
 	var ce *core.Error
 	if !errors.As(err, &ce) || ce.Kind != core.KindRepoAmbiguous || len(ce.Candidates) != 2 {
 		t.Errorf("an ambiguous short name: err = %v, want repo-ambiguous with both candidates", err)
@@ -125,7 +123,7 @@ func TestSetManyAssigneeRepo(t *testing.T) {
 	a := newApp()
 	x := mustAdd(t, a, "x", AddOpts{Repos: []string{"o/home"}})
 	y := mustAdd(t, a, "y", AddOpts{Repos: []string{"o/lib"}})
-	ts, _, err := a.SetMany([]string{x.ID, y.ID}, SetOpts{AssigneeRepo: strp("o/worker")})
+	ts, _, err := a.SetMany([]string{x.ID, y.ID}, SetOpts{AssigneeRepo: new("o/worker")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,12 +206,12 @@ func TestOccurrenceInheritsTheAssigneeRepo(t *testing.T) {
 		o    SetOpts
 		want string
 	}{
-		{"named in the closing write", SetOpts{AssigneeRepo: strp("o/worker")}, "o/worker"},
+		{"named in the closing write", SetOpts{AssigneeRepo: new("o/worker")}, "o/worker"},
 		{"removed in the closing write", SetOpts{ClearAssigneeRepo: true}, ""},
 	} {
 		a := newRepeatApp(time.Date(2026, 3, 2, 3, 0, 0, 0, time.UTC))
 		pred := mustAddRepeating(t, a, "chore", "2026-03-01", "monthly", AddOpts{Repos: []string{"o/home"}})
-		if _, _, _, err := a.Set(pred.ID, SetOpts{AssigneeRepo: strp("o/first")}); err != nil {
+		if _, _, _, err := a.Set(pred.ID, SetOpts{AssigneeRepo: new("o/first")}); err != nil {
 			t.Fatal(err)
 		}
 		c.o.Lane = &a.Cfg.DoneLane
@@ -228,7 +226,7 @@ func TestOccurrenceInheritsTheAssigneeRepo(t *testing.T) {
 
 	a := newRepeatApp(time.Date(2026, 3, 2, 3, 0, 0, 0, time.UTC))
 	pred := mustAddRepeating(t, a, "chore", "2026-03-01", "monthly", AddOpts{Repos: []string{"o/home"}})
-	if _, _, _, err := a.Set(pred.ID, SetOpts{AssigneeRepo: strp("o/worker")}); err != nil {
+	if _, _, _, err := a.Set(pred.ID, SetOpts{AssigneeRepo: new("o/worker")}); err != nil {
 		t.Fatal(err)
 	}
 	closed, rep, err := a.moveOne(pred.ID, a.Cfg.DoneLane)

@@ -68,7 +68,7 @@ func (a *App) unknownEpicLaneErr(id, lane string) *core.Error {
 // be the board's, and the candidates are then furrow's defaults.
 func (a *App) validateEpicLaneFilter(filter string) error {
 	order := a.EpicLanes().Order
-	for _, tok := range strings.Split(filter, ",") {
+	for tok := range strings.SplitSeq(filter, ",") {
 		tok = strings.TrimSpace(tok)
 		if tok == "" || slices.Contains(order, tok) {
 			continue

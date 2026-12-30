@@ -27,7 +27,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v12/internal/core"
@@ -111,7 +110,7 @@ func mintedSince(ctx context.Context, r *gitrepo.Repo, spec, base, rev string) m
 		}
 	}
 	for _, ids := range minted {
-		sort.Strings(ids)
+		slices.Sort(ids)
 	}
 	return minted
 }
@@ -158,7 +157,7 @@ func forkedFrom(local, upstream map[string][]string) []string {
 			out = append(out, from)
 		}
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out
 }
 
@@ -194,7 +193,7 @@ func endedUpstream(ctx context.Context, r *gitrepo.Repo, spec, base, upstream st
 		}
 		out = append(out, from)
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out
 }
 
@@ -333,7 +332,7 @@ func closeDisputes(ctx context.Context, r *gitrepo.Repo, spec, local, upstream s
 	if len(ds) == 0 {
 		return nil, false
 	}
-	sort.Slice(ds, func(i, j int) bool { return ds[i].Path < ds[j].Path })
+	slices.SortFunc(ds, func(a, b closeDispute) int { return strings.Compare(a.Path, b.Path) })
 
 	base := r.MergeBase(ctx, "HEAD", upstream)
 	if base == "" {
@@ -550,7 +549,8 @@ func closeRemedy(top string, ds []closeDispute, read, pullOnly bool) string {
 			"that carries the series upstream. sync could not name those tasks from the two sides' histories"
 	}
 
-	take := checkout + " puts upstream's shard in place of yours"
+	var take strings.Builder
+	take.WriteString(checkout + " puts upstream's shard in place of yours")
 	forked, ended := false, false
 	for _, d := range ds {
 		forked = forked || len(d.Local) > 0 && len(d.Upstream) > 0
@@ -558,16 +558,16 @@ func closeRemedy(top string, ds []closeDispute, read, pullOnly bool) string {
 		switch {
 		case !d.Take:
 		case !d.RevertsRead:
-			take += fmt.Sprintf(" — the whole shard, so any other field this checkout changed on %s goes back to "+
+			fmt.Fprintf(&take, " — the whole shard, so any other field this checkout changed on %s goes back to "+
 				"upstream's value and has to be set again after the sync", d.ID)
 		case len(d.Reverts) > 0:
-			take += fmt.Sprintf(" — the whole shard, so %s of %s, changed on this checkout, go back to upstream's "+
+			fmt.Fprintf(&take, " — the whole shard, so %s of %s, changed on this checkout, go back to upstream's "+
 				"values and have to be set again after the sync", strings.Join(d.Reverts, ", "), d.ID)
 		}
 	}
 	var steps, minted, archived []string
 	if len(taken) > 0 {
-		steps = append(steps, take)
+		steps = append(steps, take.String())
 	}
 	for _, d := range ds {
 		minted = append(minted, d.Local...)

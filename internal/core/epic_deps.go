@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -30,12 +31,7 @@ func EpicDependsOn(epics []Epic, from, to string) bool {
 		if !ok {
 			return false
 		}
-		for _, d := range e.Deps {
-			if walk(d) {
-				return true
-			}
-		}
-		return false
+		return slices.ContainsFunc(e.Deps, walk)
 	}
 	return walk(from)
 }
@@ -61,11 +57,12 @@ func EpicDepsReaching(epics []Epic, id, to string) []string {
 // EpicRmDepsRemedy is the command that drops those edges, as a remedy prints
 // it: `furrow epic set <id> --rm-dep <a> --rm-dep <b>`.
 func EpicRmDepsRemedy(epics []Epic, id, to string) string {
-	cmd := "furrow epic set " + id
+	var cmd strings.Builder
+	cmd.WriteString("furrow epic set " + id)
 	for _, d := range EpicDepsReaching(epics, id, to) {
-		cmd += " --rm-dep " + d
+		cmd.WriteString(" --rm-dep " + d)
 	}
-	return cmd
+	return cmd.String()
 }
 
 // epicDepProblems runs the consistency rules over the epic dep graph alone.

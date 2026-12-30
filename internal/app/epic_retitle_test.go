@@ -147,7 +147,7 @@ func TestEpicSetTitleRefusedBoxSavePutsTheHeadingBack(t *testing.T) {
 	dir, _, epic := proseBoard(t)
 	_, _, err := asProcess(t, dir, beforeFile(2, func() error { return errors.New("disk full") }), func(a *App) error {
 		anHourOn(a)
-		_, _, _, err := a.EpicSet(epic.ID, EpicSetOpts{Title: ptr("next quarter")})
+		_, _, _, err := a.EpicSet(epic.ID, EpicSetOpts{Title: new("next quarter")})
 		if a.TouchedBodies() {
 			t.Errorf("a body written and put back counts as changed: %v", a.bodiesTouched)
 		}

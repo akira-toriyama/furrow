@@ -170,7 +170,7 @@ func (a *App) Add(title string, o AddOpts) (*core.Task, error) {
 // so the first draw almost always wins; the cap turns a pathological store
 // into a loud error rather than an infinite loop.
 func (a *App) uniqueIDExcluding(idx *core.Index, reserved map[string]bool) (string, error) {
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		id, err := a.Store.NextID()
 		if err != nil {
 			return "", err

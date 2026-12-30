@@ -12,7 +12,7 @@ func TestSetPriorityAbsolute(t *testing.T) {
 	a := newApp()
 	tk, _ := a.Add("task", AddOpts{})
 
-	got, changes, _, err := a.Set(tk.ID, SetOpts{Priority: ptr(42)})
+	got, changes, _, err := a.Set(tk.ID, SetOpts{Priority: new(42)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,7 @@ func TestSetLanePlusRelativePositionIsOneWrite(t *testing.T) {
 	x, _ := a.Add("x", AddOpts{})              // inbox
 
 	// The cross-column drop: lane AND position land together.
-	got, changes, _, err := a.Set(x.ID, SetOpts{Lane: ptr("ready"), Before: c.ID})
+	got, changes, _, err := a.Set(x.ID, SetOpts{Lane: new("ready"), Before: c.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,16 +51,16 @@ func TestSetRelativeRespaceReturnsRenumbered(t *testing.T) {
 	b, _ := a.Add("b", AddOpts{Lane: "ready"})
 	c, _ := a.Add("c", AddOpts{Lane: "ready"})
 	x, _ := a.Add("x", AddOpts{})
-	if _, err := edit(a, b.ID, SetOpts{Priority: ptr(10)}); err != nil {
+	if _, err := edit(a, b.ID, SetOpts{Priority: new(10)}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := edit(a, c.ID, SetOpts{Priority: ptr(11)}); err != nil {
+	if _, err := edit(a, c.ID, SetOpts{Priority: new(11)}); err != nil {
 		t.Fatal(err)
 	}
 	baseline, _, _ := a.Get(b.ID)
 
 	clk.t = clk.t.Add(time.Hour)
-	got, changes, _, err := a.Set(x.ID, SetOpts{Lane: ptr("ready"), Before: c.ID})
+	got, changes, _, err := a.Set(x.ID, SetOpts{Lane: new("ready"), Before: c.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestSetRelativeValidation(t *testing.T) {
 	}
 
 	// --priority and --before are exclusive; --before and --after too.
-	if _, _, _, err := a.Set(x.ID, SetOpts{Priority: ptr(5), Before: b.ID}); core.ExitCode(err) != int(core.CodeValidation) {
+	if _, _, _, err := a.Set(x.ID, SetOpts{Priority: new(5), Before: b.ID}); core.ExitCode(err) != int(core.CodeValidation) {
 		t.Errorf("priority+before: err = %v, want validation", err)
 	}
 	if _, _, _, err := a.Set(x.ID, SetOpts{Before: b.ID, After: b.ID}); core.ExitCode(err) != int(core.CodeValidation) {
@@ -128,7 +128,7 @@ func TestSetManyAppliesToAllInOneWrite(t *testing.T) {
 		ids = append(ids, task.ID)
 	}
 
-	got, _, err := a.SetMany(ids, SetOpts{Lane: ptr("ready"), Value: ptr(4), AddLabels: []string{"triaged"}})
+	got, _, err := a.SetMany(ids, SetOpts{Lane: new("ready"), Value: new(4), AddLabels: []string{"triaged"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestSetManyMissChangesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, _, err = a.SetMany([]string{keep.ID, "t-zzzz1", "t-zzzz2"}, SetOpts{Lane: ptr("ready")})
+	_, _, err = a.SetMany([]string{keep.ID, "t-zzzz1", "t-zzzz2"}, SetOpts{Lane: new("ready")})
 	if core.ExitCode(err) != int(core.CodeNotFound) {
 		t.Fatalf("a batch with misses should exit 1, got %v", err)
 	}
@@ -191,7 +191,7 @@ func TestSetManyRefusesPositionFlags(t *testing.T) {
 	ids := []string{one.ID, two.ID}
 
 	for name, o := range map[string]SetOpts{
-		"--priority": {Priority: ptr(50)},
+		"--priority": {Priority: new(50)},
 		"--before":   {Before: one.ID},
 		"--after":    {After: one.ID},
 	} {
@@ -199,7 +199,7 @@ func TestSetManyRefusesPositionFlags(t *testing.T) {
 			t.Errorf("%s over 2 ids should be exit 2, got %v", name, err)
 		}
 	}
-	if _, _, err := a.SetMany([]string{two.ID}, SetOpts{Priority: ptr(50)}); err != nil {
+	if _, _, err := a.SetMany([]string{two.ID}, SetOpts{Priority: new(50)}); err != nil {
 		t.Errorf("a single id must still accept a position: %v", err)
 	}
 }
@@ -208,7 +208,7 @@ func TestSetManyRefusesPositionFlags(t *testing.T) {
 func TestSetManyDedupesIDs(t *testing.T) {
 	a := newApp()
 	task, _ := a.Add("dup", AddOpts{})
-	got, _, err := a.SetMany([]string{task.ID, task.ID}, SetOpts{Lane: ptr("ready")})
+	got, _, err := a.SetMany([]string{task.ID, task.ID}, SetOpts{Lane: new("ready")})
 	if err != nil {
 		t.Fatal(err)
 	}

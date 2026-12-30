@@ -13,7 +13,7 @@ func TestHandedOnToReadsOneBodyPerCandidate(t *testing.T) {
 	a, clk := newAppWith(zone(jst))
 	pred := mustAddRepeating(t, a, "水やり", "2026-07-01", "monthly", AddOpts{})
 	plain := mustAdd(t, a, "never repeated", AddOpts{})
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		mustAdd(t, a, "bystander", AddOpts{})
 	}
 	clk.t = clk.t.Add(time.Hour)
@@ -62,7 +62,7 @@ func TestHandedOnToReadsEachCandidateOncePerBatch(t *testing.T) {
 	const n = 20
 	a, clk := newAppWith(zone(jst))
 	ids := make([]string, 0, n)
-	for i := 0; i < n; i++ {
+	for range n {
 		ids = append(ids, mustAddRepeating(t, a, "水やり", "2026-07-01", "monthly", AddOpts{}).ID)
 	}
 	// Past the instant the predecessors were created at, so the occurrences

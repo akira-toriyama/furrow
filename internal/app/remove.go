@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v12/internal/core"
@@ -487,7 +486,7 @@ func (a *App) resolveEpicToRemove(ref string, epics []core.Epic) (*core.Epic, er
 func (r *References) addDepsOf(t *core.Task, targets map[string]bool, archived bool) {
 	for _, dep := range t.Deps {
 		if targets[dep] {
-			r.Deps = append(r.Deps, TaskDep{DepEdge: DepEdge{From: t.ID, To: dep}, InArchive: archived})
+			r.Deps = append(r.Deps, TaskDep{From: t.ID, To: dep, InArchive: archived})
 		}
 	}
 }
@@ -545,7 +544,7 @@ func (a *App) linksInto(targetSet map[string]bool, re *regexp.Regexp) ([]LinkRef
 				hits = append(hits, ref)
 			}
 		}
-		sort.Strings(hits)
+		slices.Sort(hits)
 		for _, ref := range hits {
 			out = append(out, LinkRef{From: bid, To: ref})
 		}

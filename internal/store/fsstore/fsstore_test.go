@@ -208,7 +208,7 @@ func TestConcurrentAddsKeepEveryShard(t *testing.T) {
 	loaded := make(chan *core.Index, n)
 	go_ := make(chan struct{})
 	errs := make(chan error, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		go func(i int) {
 			idx, err := s.Load()
 			if err != nil {
@@ -222,11 +222,11 @@ func TestConcurrentAddsKeepEveryShard(t *testing.T) {
 			errs <- s.Save(idx)
 		}(i)
 	}
-	for i := 0; i < n; i++ {
+	for range n {
 		<-loaded
 	}
 	close(go_)
-	for i := 0; i < n; i++ {
+	for range n {
 		if err := <-errs; err != nil {
 			t.Fatal(err)
 		}
@@ -354,7 +354,7 @@ func TestNextIDRandom(t *testing.T) {
 	wide := New(filepath.Join(t.TempDir(), ".furrow"), lanes, "t-", "e-", 24)
 	wideRe := regexp.MustCompile(`^t-[0-9a-z]{24}$`)
 	seen := map[string]bool{}
-	for i := 0; i < 1000; i++ {
+	for range 1000 {
 		id, err := wide.NextID()
 		if err != nil {
 			t.Fatal(err)

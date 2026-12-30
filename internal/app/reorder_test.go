@@ -41,10 +41,10 @@ func TestSetRelativeRespaceIsOneWrite(t *testing.T) {
 	tb, _ := a.Add("b", AddOpts{})
 	tc, _ := a.Add("c", AddOpts{})
 	// Exhaust the gap between a and b.
-	if _, err := edit(a, ta.ID, SetOpts{Priority: ptr(10)}); err != nil {
+	if _, err := edit(a, ta.ID, SetOpts{Priority: new(10)}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := edit(a, tb.ID, SetOpts{Priority: ptr(11)}); err != nil {
+	if _, err := edit(a, tb.ID, SetOpts{Priority: new(11)}); err != nil {
 		t.Fatal(err)
 	}
 	baseline, _, _ := a.Get(ta.ID)

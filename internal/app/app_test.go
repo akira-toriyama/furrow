@@ -32,7 +32,7 @@ func TestAddAssignsRandomIDAndSparsePriority(t *testing.T) {
 func TestAddGeneratesUniqueRandomIDs(t *testing.T) {
 	a := newApp() // random (unseeded) memstore
 	seen := map[string]bool{}
-	for i := 0; i < 500; i++ {
+	for range 500 {
 		tk, err := a.Add("task", AddOpts{})
 		if err != nil {
 			t.Fatal(err)
@@ -61,7 +61,7 @@ func TestAddManyGeneratesUniqueIDs(t *testing.T) {
 	a := newApp() // random (unseeded) memstore
 	specs := make([]AddSpec, 300)
 	for i := range specs {
-		specs[i] = AddSpec{Title: "batch", AddOpts: AddOpts{Lane: "ready"}}
+		specs[i] = AddSpec{Title: "batch", Lane: "ready"}
 	}
 	created, err := a.AddMany(specs, "--batch")
 	if err != nil {
@@ -91,8 +91,8 @@ func TestAddManyGeneratesUniqueIDs(t *testing.T) {
 func TestAddManyMatchesSingleAdd(t *testing.T) {
 	a := newApp()
 	specs := []AddSpec{
-		{Title: "alpha", AddOpts: AddOpts{Value: ptr(3), Effort: ptr(2)}},
-		{Title: "beta", AddOpts: AddOpts{Value: ptr(4), Effort: ptr(1)}},
+		{Title: "alpha", Value: new(3), Effort: new(2)},
+		{Title: "beta", Value: new(4), Effort: new(1)},
 	}
 	created, err := a.AddMany(specs, "--batch")
 	if err != nil {
@@ -138,7 +138,7 @@ func TestAddManyCarriesAndResolvesEpic(t *testing.T) {
 	created, err := a.AddMany([]AddSpec{
 		// Deliberately a TITLE SUBSTRING, not the id: that is what makes this a
 		// resolution test rather than an assignment test.
-		{Title: "filed", AddOpts: AddOpts{Epic: "travel"}},
+		{Title: "filed", Epic: "travel"},
 		{Title: "unfiled", AddOpts: AddOpts{}},
 	}, "--batch")
 	if err != nil {
@@ -159,7 +159,7 @@ func TestAddManyCarriesAndResolvesEpic(t *testing.T) {
 		t.Errorf("persisted epic diverges from a read: got %q, want %q", got.Epic, box)
 	}
 	// An unknown epic fails the whole batch up front (exit 2), like single Add.
-	if _, err := a.AddMany([]AddSpec{{Title: "bad", AddOpts: AddOpts{Epic: "no-such-epic"}}}, "--batch"); core.ExitCode(err) != int(core.CodeValidation) {
+	if _, err := a.AddMany([]AddSpec{{Title: "bad", Epic: "no-such-epic"}}, "--batch"); core.ExitCode(err) != int(core.CodeValidation) {
 		t.Errorf("AddMany with an unknown epic should be a validation error, got %v", err)
 	}
 }
@@ -193,7 +193,7 @@ func TestAddAndSetTitleFlattenTitle(t *testing.T) {
 	}
 
 	// retitle re-splices the title into the H1 heading, so it must flatten too.
-	rt, err := edit(a, tk.ID, SetOpts{Title: ptr("New\ntitle")})
+	rt, err := edit(a, tk.ID, SetOpts{Title: new("New\ntitle")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,7 @@ func TestAddStampsClosedWhenBornInDoneLane(t *testing.T) {
 // leak the same zombie the single path was fixed for.
 func TestAddManyStampsClosedInDoneLane(t *testing.T) {
 	a := newApp()
-	created, err := a.AddMany([]AddSpec{{Title: "bulk done", AddOpts: AddOpts{Lane: "done"}}}, "--batch")
+	created, err := a.AddMany([]AddSpec{{Title: "bulk done", Lane: "done"}}, "--batch")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,10 +256,10 @@ func TestAddRejectsDanglingDepAndEpic(t *testing.T) {
 // dangling epic.
 func TestAddManyRejectsDanglingDep(t *testing.T) {
 	a := newApp()
-	if _, err := a.AddMany([]AddSpec{{Title: "x", AddOpts: AddOpts{Deps: []string{"t-ghost"}}}}, "--batch"); core.ExitCode(err) != int(core.CodeValidation) {
+	if _, err := a.AddMany([]AddSpec{{Title: "x", Deps: []string{"t-ghost"}}}, "--batch"); core.ExitCode(err) != int(core.CodeValidation) {
 		t.Errorf("AddMany with a dangling dep should be a validation error, got %v", err)
 	}
-	if _, err := a.AddMany([]AddSpec{{Title: "y", AddOpts: AddOpts{Epic: "e-nosuch"}}}, "--batch"); core.ExitCode(err) != int(core.CodeValidation) {
+	if _, err := a.AddMany([]AddSpec{{Title: "y", Epic: "e-nosuch"}}, "--batch"); core.ExitCode(err) != int(core.CodeValidation) {
 		t.Errorf("AddMany with a dangling epic should be a validation error, got %v", err)
 	}
 }
@@ -339,7 +339,7 @@ func hasLaneCandidates(a *App, err error) bool {
 
 func TestAddWithEstimate(t *testing.T) {
 	a := newApp()
-	tk, err := a.Add("scoped", AddOpts{Value: ptr(3), Effort: ptr(2)})
+	tk, err := a.Add("scoped", AddOpts{Value: new(3), Effort: new(2)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -356,7 +356,7 @@ func TestEstimateAlreadyStoredOutOfRangeIsClamped(t *testing.T) {
 	tk, _ := a.Add("x", AddOpts{})
 	// The file, not storeAsIs: Store.Save clamps too, and would store a 5.
 	rewriteShard(t, a.Dir, core.TaskPath(tk.ID), "", func(m map[string]any) { m["value"] = 9 })
-	got, err := edit(a, tk.ID, SetOpts{Effort: ptr(2)})
+	got, err := edit(a, tk.ID, SetOpts{Effort: new(2)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -378,10 +378,10 @@ func TestTitleLengthIsRefusedAtTheWriter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := edit(a, tk.ID, SetOpts{Title: ptr(long)}); core.ExitCode(err) != int(core.CodeValidation) {
+	if _, err := edit(a, tk.ID, SetOpts{Title: new(long)}); core.ExitCode(err) != int(core.CodeValidation) {
 		t.Errorf("retitle to an over-long title = %v, want exit 2", err)
 	}
-	if _, err := edit(a, tk.ID, SetOpts{Title: ptr(strings.Repeat("字", core.MaxTitleLen))}); err != nil {
+	if _, err := edit(a, tk.ID, SetOpts{Title: new(strings.Repeat("字", core.MaxTitleLen))}); err != nil {
 		t.Errorf("a title at the cap fits: %v", err)
 	}
 }

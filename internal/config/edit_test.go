@@ -199,7 +199,7 @@ func TestSetTopLevel(t *testing.T) {
 		t.Errorf("top-level replace failed:\n%s", res.Doc)
 	}
 	res = mustSet(t, editFixture, "", "default_repo", `"o/r"`)
-	head := strings.SplitN(res.Doc, "[lanes]", 2)[0]
+	head, _, _ := strings.Cut(res.Doc, "[lanes]")
 	if !strings.Contains(head, `default_repo = "o/r"`) {
 		t.Errorf("a top-level insert must land above the first header:\n%s", res.Doc)
 	}

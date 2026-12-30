@@ -37,7 +37,7 @@ func newAssigneeBoard(t *testing.T) assigneeBoard {
 	mustActivate(t, a, b.workerBox)
 	assign := func(id string) {
 		t.Helper()
-		if _, _, _, err := a.Set(id, SetOpts{AssigneeRepo: strp("o/worker")}); err != nil {
+		if _, _, _, err := a.Set(id, SetOpts{AssigneeRepo: new("o/worker")}); err != nil {
 			t.Fatalf("set --assignee-repo on %s: %v", id, err)
 		}
 	}
@@ -124,7 +124,7 @@ func TestNextReadsTheAssigneeRepo(t *testing.T) {
 		b := newAssigneeBoard(t)
 		// Filed under o/worker's own active epic, the handed task is the plan's:
 		// canonical order inside the focus puts it ahead of the later task.
-		if _, _, _, err := b.a.Set(b.handed, SetOpts{Epic: strp(b.workerBox)}); err != nil {
+		if _, _, _, err := b.a.Set(b.handed, SetOpts{Epic: new(b.workerBox)}); err != nil {
 			t.Fatal(err)
 		}
 		want := []string{b.handed, b.workerFocus, b.narrowed, b.unfiled}
@@ -136,7 +136,7 @@ func TestNextReadsTheAssigneeRepo(t *testing.T) {
 	t.Run("a draft handed to a repo is in that repo's next", func(t *testing.T) {
 		b := newAssigneeBoard(t)
 		draft := mustAdd(t, b.a, "a draft", AddOpts{Lane: "ready", NoEpic: true}).ID
-		if _, _, _, err := b.a.Set(draft, SetOpts{AssigneeRepo: strp("o/worker")}); err != nil {
+		if _, _, _, err := b.a.Set(draft, SetOpts{AssigneeRepo: new("o/worker")}); err != nil {
 			t.Fatal(err)
 		}
 		if got := b.next(t, QueryOpts{ScopeRepo: "o/worker"}); !slices.Contains(got, draft) {
@@ -154,7 +154,7 @@ func TestNextReadsTheAssigneeRepo(t *testing.T) {
 		// checkout, so the scope holds.
 		idle := mustEpic(t, b.a, "not started", EpicAddOpts{})
 		waitingForGo := mustAdd(t, b.a, "handed, epic not open", AddOpts{Lane: "ready", Repos: []string{"o/home"}, Epic: idle}).ID
-		if _, _, _, err := b.a.Set(waitingForGo, SetOpts{AssigneeRepo: strp("o/worker")}); err != nil {
+		if _, _, _, err := b.a.Set(waitingForGo, SetOpts{AssigneeRepo: new("o/worker")}); err != nil {
 			t.Fatal(err)
 		}
 		if got := b.next(t, QueryOpts{ScopeRepo: "o/worker"}); !slices.Contains(got, waitingForGo) {
@@ -232,7 +232,7 @@ func TestListKeepsReadingReposUnderAnAssignee(t *testing.T) {
 func TestBriefListsTheDelegatedTasks(t *testing.T) {
 	b := newAssigneeBoard(t)
 	parked := mustAdd(t, b.a, "handed, parked", AddOpts{Lane: "waiting", Repos: []string{"o/home"}, Epic: b.homeBox}).ID
-	if _, _, _, err := b.a.Set(parked, SetOpts{AssigneeRepo: strp("o/worker")}); err != nil {
+	if _, _, _, err := b.a.Set(parked, SetOpts{AssigneeRepo: new("o/worker")}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -297,7 +297,7 @@ func TestBriefBlockedReadsTheAssigneeRepo(t *testing.T) {
 	blocked := mustAdd(t, b.a, "handed, blocked", AddOpts{
 		Lane: "ready", Repos: []string{"o/home"}, Epic: b.homeBox, Deps: []string{b.homeFocus},
 	}).ID
-	if _, _, _, err := b.a.Set(blocked, SetOpts{AssigneeRepo: strp("o/worker")}); err != nil {
+	if _, _, _, err := b.a.Set(blocked, SetOpts{AssigneeRepo: new("o/worker")}); err != nil {
 		t.Fatal(err)
 	}
 

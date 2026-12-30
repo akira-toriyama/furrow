@@ -2,7 +2,7 @@ package core
 
 import (
 	"cmp"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 )
@@ -12,12 +12,7 @@ var SortFields = []string{"updated", "created", "closed", "start", "due", "value
 
 // IsSortField reports whether field is a recognized --sort key.
 func IsSortField(field string) bool {
-	for _, f := range SortFields {
-		if field == f {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(SortFields, field)
 }
 
 // TaskOrder returns the canonical task comparator for a board whose lanes are
@@ -27,7 +22,7 @@ func IsSortField(field string) bool {
 // index order it would otherwise inherit through a stable sort's back door.
 // That back door is a real trap: ReadRun.Due sorts by the due instant, and
 // parseDueAt normalizes a bare-day due to that day's 23:59:59, so same-day tasks carry a
-// byte-identical time.Time and nothing but sort.SliceStable's stability decided
+// byte-identical time.Time and nothing but the stability of a stable sort decided
 // their order. Swapping that one call for an unstable sort scrambled `furrow
 // brief`'s overdue band from its first row while the test suite stayed green.
 func TaskOrder(laneOrder []string) func(a, b *Task) int {
@@ -52,42 +47,40 @@ func TaskOrder(laneOrder []string) func(a, b *Task) int {
 // by id ascending for a deterministic order. field must be one of SortFields;
 // an unrecognized field leaves the slice in id order.
 func SortTasks(tasks []Task, field string, reverse bool) {
-	sort.SliceStable(tasks, func(i, j int) bool {
-		a, b := &tasks[i], &tasks[j]
-		switch field {
-		case "value", "effort":
-			av, bv := estimate(a, field), estimate(b, field)
-			if (av == nil) != (bv == nil) {
-				return av != nil // the set one comes first, regardless of reverse
-			}
-			if av != nil && *av != *bv {
-				if reverse {
-					return *av < *bv
-				}
-				return *av > *bv
-			}
-		case "closed", "start", "due":
-			at, bt := optionalStamp(a, field), optionalStamp(b, field)
-			if (at == nil) != (bt == nil) {
-				return at != nil // the stamped one comes first, regardless of reverse
-			}
-			if at != nil && !at.Equal(*bt) {
-				if reverse {
-					return at.Before(*bt)
-				}
-				return at.After(*bt)
-			}
-		case "updated", "created":
-			at, bt := stamp(a, field), stamp(b, field)
-			if !at.Equal(bt) {
-				if reverse {
-					return at.Before(bt)
-				}
-				return at.After(bt)
-			}
-		}
-		return a.ID < b.ID
+	slices.SortStableFunc(tasks, func(a, b Task) int {
+		return cmp.Or(compareField(&a, &b, field, reverse), strings.Compare(a.ID, b.ID))
 	})
+}
+
+// compareField is SortTasks' order before its tiebreak: 0 for two tasks that
+// field does not tell apart, or for a field it does not know.
+func compareField(a, b *Task, field string, reverse bool) int {
+	switch field {
+	case "value", "effort":
+		return mostFirst(estimate(a, field), estimate(b, field), reverse, cmp.Compare)
+	case "closed", "start", "due":
+		return mostFirst(optionalStamp(a, field), optionalStamp(b, field), reverse, time.Time.Compare)
+	case "updated", "created":
+		at, bt := stamp(a, field), stamp(b, field)
+		return mostFirst(&at, &bt, reverse, time.Time.Compare)
+	}
+	return 0
+}
+
+// mostFirst orders two values of a field, the larger first, or the smaller
+// first with reverse. One that is not set comes last either way.
+func mostFirst[T any](a, b *T, reverse bool, compare func(a, b T) int) int {
+	switch {
+	case a == nil && b == nil:
+		return 0
+	case a == nil:
+		return 1
+	case b == nil:
+		return -1
+	case reverse:
+		return compare(*a, *b)
+	}
+	return compare(*b, *a)
 }
 
 func estimate(t *Task, field string) *int {

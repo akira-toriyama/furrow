@@ -3,7 +3,7 @@ package memstore
 import (
 	"encoding/json"
 	"reflect"
-	"sort"
+	"slices"
 	"testing"
 	"time"
 
@@ -40,7 +40,7 @@ func TestLoadIsDeeplyIsolated(t *testing.T) {
 	// through a shared array. Keep the call — it asserts the loaded set really is
 	// canonical — and write an ELEMENT for the leak probe: same class, still
 	// detectable.
-	sort.Strings(tk.Labels)
+	slices.Sort(tk.Labels)
 	tk.Labels[0] = "evil"
 	tk.Repos[0] = "evil/overwrite"
 	tk.Deps = append(tk.Deps[:0], "t-99999")

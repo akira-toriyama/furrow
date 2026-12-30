@@ -2,7 +2,7 @@ package core
 
 import (
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -42,7 +42,7 @@ func CycleRegions(idx *Index) map[string][]string {
 		if !isCyclicSCC(scc, adj) {
 			continue
 		}
-		sort.Strings(scc)
+		slices.Sort(scc)
 		out[scc[0]] = scc
 	}
 	return out
@@ -77,10 +77,10 @@ func buildIDGraph[N any](byID map[string]*N, edges func(*N) []string) (order []s
 				outs = append(outs, d)
 			}
 		}
-		sort.Strings(outs)
+		slices.Sort(outs)
 		adj[id] = outs
 	}
-	sort.Strings(order)
+	slices.Sort(order)
 	return order, adj
 }
 
@@ -96,7 +96,7 @@ func cycleProblemsGraph(order []string, adj map[string][]string, code, label, kn
 		if !isCyclicSCC(scc, adj) {
 			continue // a lone task with no self-edge is not a cycle
 		}
-		sort.Strings(scc)
+		slices.Sort(scc)
 		member := setFromSlice(scc)
 		cyc := representativeCycle(scc[0], adj, member)
 		msg := fmt.Sprintf("%s: %s -> %s", label, strings.Join(cyc, " -> "), cyc[0])
@@ -176,22 +176,15 @@ func isCyclicSCC(scc []string, adj map[string][]string) bool {
 		return true
 	}
 	v := scc[0]
-	for _, w := range adj[v] {
-		if w == v {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(adj[v], v)
 }
 
 // representativeCycle returns a shortest cycle through start within the SCC (a
 // concrete id sequence for the message), using a BFS over the region's internal
 // edges. A self-loop yields the one-node cycle [start].
 func representativeCycle(start string, adj map[string][]string, member map[string]bool) []string {
-	for _, w := range adj[start] {
-		if w == start {
-			return []string{start}
-		}
+	if slices.Contains(adj[start], start) {
+		return []string{start}
 	}
 	prev := map[string]string{}
 	visited := map[string]bool{start: true}

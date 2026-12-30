@@ -9,7 +9,7 @@ package app
 
 import (
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v12/internal/core"
@@ -147,7 +147,7 @@ func (s *syncRun) wayOut(cs []shardConflict) string {
 	for id := range ids {
 		sorted = append(sorted, id)
 	}
-	sort.Strings(sorted)
+	slices.Sort(sorted)
 	for _, id := range sorted {
 		switch h, u := spotOf(here, s.spec, id), spotOf(theirs, s.spec, id); {
 		case h == spotTask && u == spotNowhere:
@@ -219,14 +219,14 @@ func (s *syncRun) wayOut(cs []shardConflict) string {
 				}
 			}
 		}
-		sort.Strings(files)
+		slices.Sort(files)
 		steps = append(steps, fmt.Sprintf("This checkout removed %s, which upstream wrote to, and no furrow command brings a removed one back: "+
 			"take upstream's with `git -C %s restore --source=@{u} --worktree -- %s`.", strings.Join(restore, ", "), top, shellWords(files)))
 	}
 	if len(attached) > 0 {
 		// No furrow command writes over an attached file, so both sides did it by
 		// hand, and upstream's is taken whole, as config.toml is below.
-		sort.Strings(attached)
+		slices.Sort(attached)
 		steps = append(steps, fmt.Sprintf("Both sides changed %s: copy yours elsewhere if %s still wanted, then take upstream's "+
 			"with `git -C %s checkout @{u} -- %s`.", strings.Join(attached, ", "), itIsOrTheyAre(len(attached)), top, shellWords(attached)))
 	}
@@ -254,7 +254,7 @@ func (s *syncRun) wayOut(cs []shardConflict) string {
 		// board's. The autostash carries those across the rebase, as it does in
 		// sync's own. It cannot carry the board's files (dirtyMeetsUpstream), which
 		// a pull-only sync leaves uncommitted too, so a plain one goes first there.
-		sort.Strings(other)
+		slices.Sort(other)
 		if s.pullOnly {
 			it := itOrThem(len(other))
 			steps = append(steps, fmt.Sprintf("No furrow command settles %s: run `furrow sync` without --pull-only, which commits this checkout's "+

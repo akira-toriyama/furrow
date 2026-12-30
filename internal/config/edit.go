@@ -86,11 +86,11 @@ func (k Key) dotted() string {
 // reflection from the same raw decode struct LoadBytes reads: one registration, so
 // the writer can never accept a key the reader ignores (or reject one it
 // honors), and `furrow vocab config-keys` lists a new key with no second one.
-func BoardKeys() []Key { return structKeys(reflect.TypeOf(raw{})) }
+func BoardKeys() []Key { return structKeys(reflect.TypeFor[raw]()) }
 
 // UserEntryKeys is the settable-key vocabulary of one [[board]] entry of the
 // user-level config, derived from its raw decode struct the same way.
-func UserEntryKeys() []Key { return structKeys(reflect.TypeOf(rawBoard{})) }
+func UserEntryKeys() []Key { return structKeys(reflect.TypeFor[rawBoard]()) }
 
 func structKeys(t reflect.Type) []Key { return tableKeys(t, "") }
 
@@ -99,8 +99,7 @@ func structKeys(t reflect.Type) []Key { return tableKeys(t, "") }
 // document), the literal block SetInSection looks for.
 func tableKeys(t reflect.Type, table string) []Key {
 	var keys []Key
-	for i := 0; i < t.NumField(); i++ {
-		f := t.Field(i)
+	for f := range t.Fields() {
 		tag, ok := tomlName(f)
 		if !ok {
 			continue
@@ -231,7 +230,7 @@ func ParseCLIValue(k Key, s string) (any, error) {
 		if strings.TrimSpace(s) == "" {
 			return items, nil
 		}
-		for _, it := range strings.Split(s, ",") {
+		for it := range strings.SplitSeq(s, ",") {
 			it = strings.TrimSpace(it)
 			if it == "" {
 				return nil, fmt.Errorf("%q has an empty list member", s)
@@ -501,8 +500,8 @@ func blockEnd(lines []string, start int) int {
 // trimComment drops a trailing comment from an already-trimmed line — enough
 // for header matching (a header line has no strings to confuse a '#' in).
 func trimComment(t string) string {
-	if idx := strings.IndexByte(t, '#'); idx >= 0 {
-		return strings.TrimSpace(t[:idx])
+	if before, _, ok := strings.Cut(t, "#"); ok {
+		return strings.TrimSpace(before)
 	}
 	return t
 }
@@ -516,11 +515,11 @@ func findKeyLine(lines []string, start, end int, key string) (int, bool) {
 		if strings.HasPrefix(t, "#") || t == "" {
 			continue
 		}
-		eq := strings.IndexByte(t, '=')
-		if eq < 0 {
+		before, _, ok := strings.Cut(t, "=")
+		if !ok {
 			continue
 		}
-		if unquoteKey(strings.TrimSpace(t[:eq])) == key {
+		if unquoteKey(strings.TrimSpace(before)) == key {
 			return i, true
 		}
 	}

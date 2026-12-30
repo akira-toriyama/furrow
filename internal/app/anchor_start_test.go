@@ -40,7 +40,7 @@ func TestAnchorMoveShiftsStartAndDueAlike(t *testing.T) {
 		ids[i], before[tk.ID] = tk.ID, stored(t, a, tk.ID)
 	}
 
-	_, _, plan, err := a.EpicSet(epic, EpicSetOpts{Anchor: ptr("2026-11-08")})
+	_, _, plan, err := a.EpicSet(epic, EpicSetOpts{Anchor: new("2026-11-08")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestAnchorMoveShiftsStartAndDueAlike(t *testing.T) {
 	}
 
 	// And back: the same days the other way land on the dates they left.
-	if _, _, _, err := a.EpicSet(epic, EpicSetOpts{Anchor: ptr("2026-10-25")}); err != nil {
+	if _, _, _, err := a.EpicSet(epic, EpicSetOpts{Anchor: new("2026-10-25")}); err != nil {
 		t.Fatal(err)
 	}
 	for i, c := range cases {
@@ -89,7 +89,7 @@ func TestAnchorMoveKeepsADoneFollowersStart(t *testing.T) {
 	if _, _, err := a.moveOne(begun.ID, a.Cfg.DoneLane); err != nil {
 		t.Fatal(err)
 	}
-	_, _, plan, err := a.EpicSet(epic, EpicSetOpts{Anchor: ptr("2026-11-28")})
+	_, _, plan, err := a.EpicSet(epic, EpicSetOpts{Anchor: new("2026-11-28")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,12 +119,12 @@ func TestAnchorMoveNeverLeavesAStartAfterItsDue(t *testing.T) {
 		t.Fatal(err)
 	}
 	merged, _ := idx.Find(crossed.ID)
-	merged.Start = ptr(time.Date(2026, 3, 2, 10, 0, 0, 0, ny))
+	merged.Start = new(time.Date(2026, 3, 2, 10, 0, 0, 0, ny))
 	if err := a.Store.Save(idx); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, _, _, err := a.EpicSet(epic, EpicSetOpts{Anchor: ptr("2026-03-08")}); err != nil {
+	if _, _, _, err := a.EpicSet(epic, EpicSetOpts{Anchor: new("2026-03-08")}); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []struct {
@@ -148,7 +148,7 @@ func TestAnchorMoveRefusesAStartPastYear9999(t *testing.T) {
 	a, _ := newAppWith(at(time.Date(2026, 9, 27, 3, 0, 0, 0, time.UTC)), zone(time.UTC))
 	epic := mustEpic(t, a, "far", EpicAddOpts{Anchor: "9999-12-20"})
 	edge := mustAdd(t, a, "edge", AddOpts{Epic: epic, Start: "9999-12-25", Follows: epic})
-	_, _, _, err := a.EpicSet(epic, EpicSetOpts{Anchor: ptr("9999-12-30")})
+	_, _, _, err := a.EpicSet(epic, EpicSetOpts{Anchor: new("9999-12-30")})
 	var ce *core.Error
 	if !errors.As(err, &ce) || ce.Code != core.CodeValidation || ce.Subject != edge.ID ||
 		!strings.Contains(ce.Msg, "moving "+edge.ID+"'s start by +10d lands in year 10000 (UTC), outside the 1..9999 a start can hold") {
@@ -174,10 +174,10 @@ func TestFollowsNeedsOneDateOfEither(t *testing.T) {
 		want                string // the pointer after the set; "refused" for exit 2
 	}{
 		{"a start alone", "2026-11-01", "", "", SetOpts{Follows: &epic}, epic},
-		{"a start in the same write", "", "", "", SetOpts{Follows: &epic, Start: ptr("2026-11-01")}, epic},
+		{"a start in the same write", "", "", "", SetOpts{Follows: &epic, Start: new("2026-11-01")}, epic},
 		{"no date", "", "", "", SetOpts{Follows: &epic}, "refused"},
 		{"the due cleared, a start left", "2026-11-01", "2026-11-07", "", SetOpts{Follows: &epic, ClearDue: true}, epic},
-		{"the due cleared, a start given", "", "2026-11-07", "", SetOpts{Follows: &epic, ClearDue: true, Start: ptr("2026-11-01")}, epic},
+		{"the due cleared, a start given", "", "2026-11-07", "", SetOpts{Follows: &epic, ClearDue: true, Start: new("2026-11-01")}, epic},
 		{"the only due cleared", "", "2026-11-07", "", SetOpts{Follows: &epic, ClearDue: true}, "refused"},
 		{"the start cleared, a due left", "2026-11-01", "2026-11-07", "", SetOpts{Follows: &epic, ClearStart: true}, epic},
 		{"the only start cleared", "2026-11-01", "", "", SetOpts{Follows: &epic, ClearStart: true}, "refused"},
@@ -186,7 +186,7 @@ func TestFollowsNeedsOneDateOfEither(t *testing.T) {
 		{"clear-start of a follower with a start alone", "2026-11-01", "", epic, SetOpts{ClearStart: true}, ""},
 		{"clear-due of a follower with a due alone", "", "2026-11-07", epic, SetOpts{ClearDue: true}, ""},
 		{"both cleared", "2026-11-01", "2026-11-07", epic, SetOpts{ClearStart: true, ClearDue: true}, ""},
-		{"the due swapped for a start", "", "2026-11-07", epic, SetOpts{ClearDue: true, Start: ptr("2026-11-01")}, epic},
+		{"the due swapped for a start", "", "2026-11-07", epic, SetOpts{ClearDue: true, Start: new("2026-11-01")}, epic},
 	} {
 		// One id and several are two paths to one answer.
 		for _, bulk := range []bool{false, true} {

@@ -12,7 +12,7 @@ import (
 
 func mustSetSuccessor(t *testing.T, a *App, box, successor string) {
 	t.Helper()
-	if _, _, _, err := a.EpicSet(box, EpicSetOpts{Successor: ptr(successor)}); err != nil {
+	if _, _, _, err := a.EpicSet(box, EpicSetOpts{Successor: new(successor)}); err != nil {
 		t.Fatalf("epic set %s --successor %s: %v", box, successor, err)
 	}
 }
@@ -40,7 +40,7 @@ func TestEpicSetSuccessorDeclaresAndRefuses(t *testing.T) {
 	ec := mustEpicIn(t, a, "closed epic", "o/r")
 	mustEpicDone(t, a, ec)
 
-	before, after, _, err := a.EpicSet(ea, EpicSetOpts{Successor: ptr("standard")}) // a title substring resolves
+	before, after, _, err := a.EpicSet(ea, EpicSetOpts{Successor: new("standard")}) // a title substring resolves
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,10 +56,10 @@ func TestEpicSetSuccessorDeclaresAndRefuses(t *testing.T) {
 	if _, _, err := a.EpicAddDeps(ea, []string{eb}); err == nil || !strings.Contains(err.Error(), "own successor") {
 		t.Errorf("epic dep on the declared successor must be refused: %v", err)
 	}
-	wantSetRefused(t, a, ea, EpicSetOpts{Successor: ptr(ea)}, "its own successor")
-	wantSetRefused(t, a, ea, EpicSetOpts{Successor: ptr(ec)}, "is closed")
-	wantSetRefused(t, a, eb, EpicSetOpts{Successor: ptr(ea)}, "close a loop")
-	wantSetRefused(t, a, ea, EpicSetOpts{Successor: ptr(eb), ClearSuccessor: true}, "pass one")
+	wantSetRefused(t, a, ea, EpicSetOpts{Successor: new(ea)}, "its own successor")
+	wantSetRefused(t, a, ea, EpicSetOpts{Successor: new(ec)}, "is closed")
+	wantSetRefused(t, a, eb, EpicSetOpts{Successor: new(ea)}, "close a loop")
+	wantSetRefused(t, a, ea, EpicSetOpts{Successor: new(eb), ClearSuccessor: true}, "pass one")
 	if _, _, err := a.EpicAddDeps(eb, []string{ea}); err != nil { // b waits on a: consistent with a→b
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestEpicSetSuccessorDeclaresAndRefuses(t *testing.T) {
 	if _, _, err := a.EpicAddDeps(ed, []string{eb}); err != nil {
 		t.Fatal(err)
 	}
-	wantSetRefused(t, a, ed, EpicSetOpts{Successor: ptr(eb)}, "waits on")
+	wantSetRefused(t, a, ed, EpicSetOpts{Successor: new(eb)}, "waits on")
 
 	// Standing in either direction: an epic that never closes has no "after".
 	if _, err := epicMoveOne(a, ea, a.EpicLanes().Standing, ""); err == nil || !strings.Contains(err.Error(), "`furrow epic set "+ea+" --clear-successor`") {
@@ -76,7 +76,7 @@ func TestEpicSetSuccessorDeclaresAndRefuses(t *testing.T) {
 	}
 	inbox := mustEpicIn(t, a, "inbox", "o/r")
 	setStanding(t, a, inbox)
-	wantSetRefused(t, a, inbox, EpicSetOpts{Successor: ptr(eb)}, "standing")
+	wantSetRefused(t, a, inbox, EpicSetOpts{Successor: new(eb)}, "standing")
 	// ...but a standing TARGET is a legitimate "open the inbox epic next".
 	mustSetSuccessor(t, a, ed, inbox)
 
@@ -87,7 +87,7 @@ func TestEpicSetSuccessorDeclaresAndRefuses(t *testing.T) {
 	if err := a.saveEpic(e); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := a.EpicSet(ea, EpicSetOpts{Title: ptr("renamed")}); err != nil {
+	if _, _, _, err := a.EpicSet(ea, EpicSetOpts{Title: new("renamed")}); err != nil {
 		t.Errorf("an edit touching neither flag must not be refused on a merged state: %v", err)
 	}
 	if ps := problemsWithCode(mustLint(t, a), "epic-successor-standing"); len(ps) != 1 || ps[0].ID != ea {

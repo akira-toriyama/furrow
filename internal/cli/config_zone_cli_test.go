@@ -26,7 +26,7 @@ func zoneBoard(t *testing.T) {
 // stderrNotes is the `note:` lines of a stderr capture, prefix dropped.
 func stderrNotes(stderr string) []string {
 	var notes []string
-	for _, l := range strings.Split(stderr, "\n") {
+	for l := range strings.SplitSeq(stderr, "\n") {
 		if n, ok := strings.CutPrefix(l, "note: "); ok {
 			notes = append(notes, n)
 		}
@@ -173,7 +173,7 @@ func TestACalendarChangeListsTheSeriesWhoseDatesMove(t *testing.T) {
 func seriesLines(t *testing.T, id string) string {
 	t.Helper()
 	var keep []string
-	for _, l := range strings.Split(mustRun(t, "show", id, "--no-body"), "\n") {
+	for l := range strings.SplitSeq(mustRun(t, "show", id, "--no-body"), "\n") {
 		if strings.HasPrefix(l, "repeat:") || strings.HasPrefix(l, "due:") {
 			keep = append(keep, l)
 		}
@@ -185,7 +185,7 @@ func seriesLines(t *testing.T, id string) string {
 func nextDues(t *testing.T, id string, n int) []string {
 	t.Helper()
 	var dues []string
-	for i := 0; i < n; i++ {
+	for range n {
 		out := mustRun(t, "done", id, "--json")
 		var envs []struct {
 			Repeat struct {

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -96,9 +97,7 @@ func TestStaleDepProblems(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			// slice-two is done too in the multi-dep case; extend doneIDs locally.
 			dIDs := map[string]bool{}
-			for k, v := range doneIDs {
-				dIDs[k] = v
-			}
+			maps.Copy(dIDs, doneIDs)
 			for _, tk := range c.tasks {
 				if tk.Lane == "done" {
 					dIDs[tk.ID] = true
