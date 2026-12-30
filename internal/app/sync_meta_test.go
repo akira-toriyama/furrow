@@ -60,29 +60,35 @@ func TestSyncMergesATasksMetaKeyByKey(t *testing.T) {
 // and the sync stops on the file. Taking upstream's file, syncing, and
 // defining this checkout's key again ends it, with both keys defined; setting
 // each key to upstream's value would not, as this checkout's table is no key
-// upstream has.
+// upstream has. The sync to run again is the one that stopped: after a
+// --pull-only one the sentence read "re-run furrow sync", the plain one.
 func TestSyncGoesOnOnceUpstreamsConfigIsTakenAndTheKeyDefinedAgain(t *testing.T) {
-	t.Parallel()
-	git, cloneA, cloneB := setupClones(t)
-	defineMeta(t, cloneA, "weather", "string")
-	syncGoesOn(t, git, cloneA)
-	defineMeta(t, cloneB, "paths", "array")
-	fe := syncStops(t, git, cloneB)
-	top := toplevel(t, cloneB)
-	want := "Take upstream's file with `git -C " + top + " checkout @{u} -- .furrow/config.toml`, re-run furrow sync, then set yours again with furrow config set."
-	if !strings.Contains(fe.Msg, want) {
-		t.Fatalf("the message lacks %q:\n%s", want, fe.Msg)
-	}
+	for _, again := range []string{"furrow sync", "furrow sync --pull-only"} {
+		t.Run(again, func(t *testing.T) {
+			t.Parallel()
+			pullOnly := again != "furrow sync"
+			git, cloneA, cloneB := setupClones(t)
+			defineMeta(t, cloneA, "weather", "string")
+			syncGoesOn(t, git, cloneA)
+			defineMeta(t, cloneB, "paths", "array")
+			fe := syncStopsAs(t, git, cloneB, pullOnly)
+			top := toplevel(t, cloneB)
+			want := "Take upstream's file with `git -C " + top + " checkout @{u} -- .furrow/config.toml`, re-run `" + again + "`, then set yours again with furrow config set."
+			if !strings.Contains(fe.Msg, want) {
+				t.Fatalf("the message lacks %q:\n%s", want, fe.Msg)
+			}
 
-	gittest.RunGit(t, git, cloneB, "checkout", "@{u}", "--", ".furrow/config.toml")
-	syncGoesOn(t, git, cloneB)
-	defineMeta(t, cloneB, "paths", "array")
-	b := syncGoesOn(t, git, cloneB)
-	if got := b.Cfg.MetaKeys; len(got) != 2 || got["weather"].Type != "string" || got["paths"].Type != "array" {
-		t.Errorf("meta keys = %v; want weather and paths", got)
-	}
-	syncGoesOn(t, git, cloneA)
-	if got := openBoard(t, cloneA).Cfg.MetaKeys; len(got) != 2 {
-		t.Errorf("meta keys on A = %v; want both", got)
+			gittest.RunGit(t, git, cloneB, "checkout", "@{u}", "--", ".furrow/config.toml")
+			goesThrough(t, cloneB, pullOnly)
+			defineMeta(t, cloneB, "paths", "array")
+			b := syncGoesOn(t, git, cloneB)
+			if got := b.Cfg.MetaKeys; len(got) != 2 || got["weather"].Type != "string" || got["paths"].Type != "array" {
+				t.Errorf("meta keys = %v; want weather and paths", got)
+			}
+			syncGoesOn(t, git, cloneA)
+			if got := openBoard(t, cloneA).Cfg.MetaKeys; len(got) != 2 {
+				t.Errorf("meta keys on A = %v; want both", got)
+			}
+		})
 	}
 }

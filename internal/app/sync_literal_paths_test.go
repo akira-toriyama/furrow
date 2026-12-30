@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -55,8 +56,12 @@ func TestSyncStepWritesOverTheFileItNamesAlone(t *testing.T) {
 				fe := syncStopsAs(t, git, cloneB, mode == "--pull-only")
 				steps := printedSteps(fe.Msg)
 				want := "git -C " + toplevel(t, cloneB) + " checkout @{u} -- ':(literal)" + named + "'"
-				if len(steps) != 1 || steps[0] != want {
-					t.Fatalf("the message prints the commands %q; want %q alone:\n%s", steps, want, fe.Msg)
+				again := "furrow sync"
+				if mode == "--pull-only" {
+					again += " " + mode
+				}
+				if !slices.Equal(steps, []string{want, again}) {
+					t.Fatalf("the message prints the commands %q; want %q, then %q:\n%s", steps, want, again, fe.Msg)
 				}
 				if out, err := typeStep(t, git, cloneB, steps[0]); err != nil {
 					t.Fatalf("%s: %v\n%s", steps[0], err, out)

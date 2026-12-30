@@ -13,15 +13,18 @@ import (
 )
 
 // takenStep runs the one step a stop over a removed or an archived id prints,
-// as a reader does, and returns it.
-func takenStep(t *testing.T, git, clone string, fe *core.Error) string {
+// as a reader does, and returns it. After it the message names the sync that
+// stopped, and no other: "re-run furrow sync" sent the reader of a --pull-only
+// stop to the plain one, which publishes what that flag had kept back.
+func takenStep(t *testing.T, git, clone string, fe *core.Error, pullOnly bool) string {
 	t.Helper()
-	var steps []string
-	for _, span := range backticked.FindAllString(fe.Msg, -1) {
-		steps = append(steps, strings.Trim(span, "`"))
+	steps := printedSteps(fe.Msg)
+	again := "furrow sync"
+	if pullOnly {
+		again = "furrow sync --pull-only"
 	}
-	if len(steps) != 1 {
-		t.Fatalf("the message prints the commands %q; want one:\n%s", steps, fe.Msg)
+	if len(steps) != 2 || steps[1] != again {
+		t.Fatalf("the message prints the commands %q; want one step, then %q:\n%s", steps, again, fe.Msg)
 	}
 	if id, ok := strings.CutPrefix(steps[0], "furrow unarchive "); ok {
 		if _, err := openBoard(t, clone).Unarchive([]string{id}); err != nil {
@@ -175,7 +178,7 @@ func TestSyncNamesTheSameWayOutWhereThisCheckoutsRemovalIsUncommitted(t *testing
 						fe = syncStops(t, git, cloneB)
 					}
 
-					step := takenStep(t, git, cloneB, fe)
+					step := takenStep(t, git, cloneB, fe, pullOnly)
 					if here == "archive" {
 						if want := "furrow unarchive " + id; step != want {
 							t.Errorf("the step is %q, want %q", step, want)
