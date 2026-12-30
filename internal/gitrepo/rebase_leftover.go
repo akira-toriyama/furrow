@@ -196,7 +196,7 @@ func (r *Repo) holdsStash(ctx context.Context, stash string) bool {
 	// `git diff` and not `diff-files`: read-tree leaves no stat data, and only
 	// the former then reads the files.
 	_, _, err = runGitEnv(ctx, r.git, r.top, index,
-		append([]string{"--literal-pathspecs", "diff", "--quiet", "--no-ext-diff", "--"}, there...)...)
+		append([]string{literalPathspecs, "diff", "--quiet", "--no-ext-diff", "--"}, there...)...)
 	return err == nil
 }
 

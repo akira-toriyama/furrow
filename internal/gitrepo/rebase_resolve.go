@@ -37,7 +37,7 @@ func (r *Repo) Stage(ctx context.Context, paths ...string) error {
 	if len(paths) == 0 {
 		return nil
 	}
-	if _, stderr, err := runGitStdin(ctx, r.git, r.top, nulList(paths), append([]string{"add"}, pathspecStdin...)...); err != nil {
+	if _, stderr, err := runGitStdin(ctx, r.git, r.top, nulList(paths), append([]string{literalPathspecs, "add"}, pathspecStdin...)...); err != nil {
 		return said(CommandAdd, stderr, gitFailed("git add: %s", whyFailed(stderr, err)))
 	}
 	return nil
@@ -132,7 +132,7 @@ func (r *Repo) BlobsAt(ctx context.Context, rev string, paths ...string) (map[st
 	if len(paths) == 0 {
 		return nil, nil
 	}
-	out, stderr, err := runGit(ctx, r.git, r.top, append([]string{"--literal-pathspecs", "ls-tree", "-z", rev, "--"}, paths...)...)
+	out, stderr, err := runGit(ctx, r.git, r.top, append([]string{literalPathspecs, "ls-tree", "-z", rev, "--"}, paths...)...)
 	if err != nil {
 		return nil, gitFailed("git ls-tree %s: %s", rev, whyFailed(stderr, err))
 	}
@@ -153,9 +153,9 @@ func (r *Repo) BlobsAt(ctx context.Context, rev string, paths ...string) (map[st
 // file otherwise (`git rm`). rev is HEAD for the upstream side of a stopped
 // rebase.
 func (r *Repo) ResolveAs(ctx context.Context, rev, path string, there bool) error {
-	args := []string{"--literal-pathspecs", "rm", "-q", "-f", "--", path}
+	args := []string{literalPathspecs, "rm", "-q", "-f", "--", path}
 	if there {
-		args = []string{"--literal-pathspecs", "checkout", rev, "--", path}
+		args = []string{literalPathspecs, "checkout", rev, "--", path}
 	}
 	if _, stderr, err := runGit(ctx, r.git, r.top, args...); err != nil {
 		return gitFailed("git %s %s: %s", args[1], path, whyFailed(stderr, err))
@@ -169,7 +169,7 @@ func (r *Repo) ResolveAs(ctx context.Context, rev, path string, there bool) erro
 // rename, never rewritten here, so a filtered file (git-lfs) stays what its
 // checkout made it.
 func (r *Repo) KeepBoth(ctx context.Context, path, other string) error {
-	if _, stderr, err := runGit(ctx, r.git, r.top, "--literal-pathspecs", "checkout", "--theirs", "--", path); err != nil {
+	if _, stderr, err := runGit(ctx, r.git, r.top, literalPathspecs, "checkout", "--theirs", "--", path); err != nil {
 		return gitFailed("git checkout --theirs %s: %s", path, whyFailed(stderr, err))
 	}
 	if err := os.Rename(filepath.Join(r.top, filepath.FromSlash(path)), filepath.Join(r.top, filepath.FromSlash(other))); err != nil {

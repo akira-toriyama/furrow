@@ -142,6 +142,44 @@ func TestCommitIsPathspecLimited(t *testing.T) {
 	}
 }
 
+// A path is the file it names, and no pattern: `b [1]/f` took in `b 1/f`, which
+// the commit then held too, and where the commit alone was told otherwise the
+// add before it had still staged the second file (t-rxzd).
+func TestCommitTakesAPathAsTheFileItNames(t *testing.T) {
+	git := gittest.GitOrSkip(t)
+	dir := initRepo(t, git)
+	write := func(content string) {
+		t.Helper()
+		for _, name := range []string{"b [1]/f", "b 1/f"} {
+			path := filepath.Join(dir, filepath.FromSlash(name))
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	write("shared\n")
+	gittest.RunGit(t, git, dir, "add", "-A")
+	gittest.RunGit(t, git, dir, "commit", "-q", "-m", "two files")
+	write("written\n")
+
+	r, err := Open(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Commit(context.Background(), "test: sync", "b [1]/f"); err != nil {
+		t.Fatal(err)
+	}
+	if got := gittest.RunGit(t, git, dir, "show", "--name-only", "--format=", "-z", "HEAD"); got != "b [1]/f\x00" {
+		t.Errorf("the commit holds %q; want the one file it was given", got)
+	}
+	if got := gittest.RunGit(t, git, dir, "status", "--porcelain", "-z"); got != " M b 1/f\x00" {
+		t.Errorf("status = %q; want the file beside it modified and not staged", got)
+	}
+}
+
 // DirtyChanges enumerates the dirty paths under a pathspec, tagging untracked
 // files, and a variadic Commit of only the shard/meta paths leaves a modified
 // body dirty — the two primitives app.Sync's class-split is built on.

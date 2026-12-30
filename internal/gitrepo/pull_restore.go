@@ -652,7 +652,7 @@ func (r *Repo) differing(ctx context.Context, within map[string][]string, args .
 // index and "--worktree" for the files. A path rev does not have is removed
 // there, as restore's default (no overlay) has it.
 func (r *Repo) restore(ctx context.Context, where, rev string, paths []string) error {
-	args := append([]string{"--literal-pathspecs", "restore", where, "--source=" + rev}, pathspecStdin...)
+	args := append([]string{literalPathspecs, "restore", where, "--source=" + rev}, pathspecStdin...)
 	if _, stderr, err := runGitStdin(ctx, r.git, r.top, nulList(paths), args...); err != nil {
 		return gitFailed("git restore: %s", whyFailed(stderr, err))
 	}

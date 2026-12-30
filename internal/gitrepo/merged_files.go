@@ -38,7 +38,7 @@ type MergedFile struct {
 // and cost more processes on every sync that pulls with commits of its own,
 // which is nearly always for nothing.
 func (r *Repo) MergedFiles(ctx context.Context, now, fork, ours, theirs string, pathspecs ...string) ([]MergedFile, error) {
-	args := append([]string{"diff", "--raw", "--no-abbrev", "--no-renames", now, ours, theirs, fork, "--"}, pathspecs...)
+	args := append([]string{literalPathspecs, "diff", "--raw", "--no-abbrev", "--no-renames", now, ours, theirs, fork, "--"}, pathspecs...)
 	out, stderr, err := runGit(ctx, r.git, r.top, args...)
 	if err != nil {
 		return nil, gitFailed("git diff %s %s %s %s: %s", now, ours, theirs, fork, whyFailed(stderr, err))
@@ -76,7 +76,7 @@ func parseMergedFile(line string) (MergedFile, bool) {
 // at one of paths, newest first: one git process (`git rev-list`).
 func (r *Repo) CommitsTouching(ctx context.Context, from, to string, paths ...string) ([]string, error) {
 	span := from + ".." + to
-	out, stderr, err := runGit(ctx, r.git, r.top, append([]string{"--literal-pathspecs", "rev-list", span, "--"}, paths...)...)
+	out, stderr, err := runGit(ctx, r.git, r.top, append([]string{literalPathspecs, "rev-list", span, "--"}, paths...)...)
 	if err != nil {
 		return nil, gitFailed("git rev-list %s: %s", span, whyFailed(stderr, err))
 	}

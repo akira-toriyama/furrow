@@ -228,3 +228,60 @@ func TestCloseRemedyQuotesAShardsPathOnce(t *testing.T) {
 		}
 	}
 }
+
+// Two boards of one repository, `b [1]/.furrow` and `b 1/.furrow`. git reads
+// the path of the first as a pattern, which takes in the second: a sync of the
+// first committed and pushed the config.toml the second had not published,
+// with its own (t-rxzd). A sync commits the files of its own board alone, and
+// leaves the board beside it as it was.
+func TestSyncCommitsItsOwnBoardAloneBesideOneItsPathTakesIn(t *testing.T) {
+	t.Parallel()
+	git := gittest.GitOrSkip(t)
+	origin := t.TempDir()
+	gittest.RunGit(t, git, origin, "init", "-q", "--bare", "-b", "main")
+	clone := filepath.Join(t.TempDir(), "c")
+	gittest.RunGit(t, git, filepath.Dir(clone), "clone", "-q", origin, clone)
+	for _, kv := range [][2]string{{"user.name", "t"}, {"user.email", "t@e"}} {
+		gittest.RunGit(t, git, clone, "config", kv[0], kv[1])
+	}
+	named, beside := filepath.Join(clone, "b [1]"), filepath.Join(clone, "b 1")
+	for _, dir := range []string{named, beside} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Init(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gittest.RunGit(t, git, clone, "add", "-A")
+	gittest.RunGit(t, git, clone, "commit", "-qm", "boards")
+	gittest.RunGit(t, git, clone, "push", "-q", "-u", "origin", "main")
+
+	for dir, repo := range map[string]string{named: "o/one", beside: "o/two"} {
+		if _, err := openBoard(t, dir).ConfigSetBoard("default_repo", repo); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id := mustAdd(t, openBoard(t, beside), "a task of the board beside", AddOpts{}).ID
+	status := func() []string {
+		// -z: the line format quotes a path that holds a space.
+		out := gittest.RunGit(t, git, clone, "status", "--porcelain", "-z", "-uall")
+		return slices.Sorted(strings.SplitSeq(strings.TrimSuffix(out, "\x00"), "\x00"))
+	}
+	left := []string{" M b 1/.furrow/config.toml", "?? b 1/.furrow/bodies/" + id + ".md", "?? b 1/.furrow/tasks/" + id + ".json"}
+	if got, want := status(), slices.Insert(slices.Clone(left), 1, " M b [1]/.furrow/config.toml"); !slices.Equal(got, want) {
+		t.Fatalf("status before the sync = %q; want %q", got, want)
+	}
+
+	p, err := openBoard(t, named).Sync(context.Background(), SyncOpts{})
+	if err != nil || !p.Committed || !p.Pushed {
+		t.Fatalf("Sync of %s = %+v, %v; want it committed and pushed", named, p, err)
+	}
+	committed := strings.Split(strings.TrimSuffix(gittest.RunGit(t, git, clone, "show", "--name-only", "--format=", "-z", "HEAD"), "\x00"), "\x00")
+	if want := []string{"b [1]/.furrow/config.toml"}; !slices.Equal(committed, want) {
+		t.Errorf("the sync committed %q; want its own board's file alone, %q", committed, want)
+	}
+	if got := status(); !slices.Equal(got, left) {
+		t.Errorf("status after the sync = %q; want the board beside it as it was, %q", got, left)
+	}
+}
