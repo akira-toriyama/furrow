@@ -17,7 +17,7 @@ import (
 // Write is one selection write as a value. Only this package builds one (the
 // runner is unexported), so a preview can only run a real apply path.
 type Write struct {
-	run func(a *App, ids []string) (WriteResult, error)
+	run func(a *App, board boardRead, ids []string) (WriteResult, error)
 	// vet judges the write's options alone, before any row: PreviewWrite
 	// returns its refusal as the error whatever the selection's size, so an
 	// option the one-id apply would refuse under the row's id (Set's
@@ -50,50 +50,34 @@ type Refusal struct {
 	Err *core.Error
 }
 
-// SetWrite is `set` over a selection: one id takes Set (which reports the
-// respace), more take SetMany — the CLI's branch, internal/cli/cmd_set.go.
+// SetWrite is `set`.
 func SetWrite(o SetOpts) Write {
-	return Write{vet: func(a *App) error { return a.VetSet(o) }, run: func(a *App, ids []string) (WriteResult, error) {
-		if len(ids) == 1 {
-			t, ch, rep, err := a.Set(ids[0], o)
-			if err != nil {
-				return WriteResult{}, err
-			}
-			return WriteResult{Tasks: []*core.Task{t}, Reports: []*RepeatReport{rep}, Renumbered: ch}, nil
-		}
-		ts, reps, err := a.SetMany(ids, o)
-		if err != nil {
-			return WriteResult{}, err
-		}
-		return WriteResult{Tasks: ts, Reports: reps}, nil
+	return Write{vet: func(a *App) error { return a.VetSet(o) }, run: func(a *App, board boardRead, ids []string) (WriteResult, error) {
+		return a.setMany(board, ids, o)
 	}}
 }
 
-// MoveWrite is `move <lane>` over a selection.
+// MoveWrite is `move <lane>`.
 func MoveWrite(lane string, note *string) Write {
-	return Write{vet: func(a *App) error { return a.laneWritable("", lane) }, run: func(a *App, ids []string) (WriteResult, error) {
-		ts, reps, err := a.MoveMany(ids, lane, note)
-		if err != nil {
-			return WriteResult{}, err
-		}
-		return WriteResult{Tasks: ts, Reports: reps}, nil
+	return Write{vet: func(a *App) error { return a.laneWritable("", lane) }, run: func(a *App, board boardRead, ids []string) (WriteResult, error) {
+		return a.moveMany(board, ids, lane, note)
 	}}
 }
 
-// DoneWrite is `done` over a selection.
+// DoneWrite is `done`: a move to the board's done lane.
 func DoneWrite(note *string) Write {
-	return Write{vet: func(a *App) error { return a.laneWritable("", a.Cfg.DoneLane) }, run: func(a *App, ids []string) (WriteResult, error) {
-		ts, reps, err := a.DoneMany(ids, note)
-		if err != nil {
-			return WriteResult{}, err
-		}
-		return WriteResult{Tasks: ts, Reports: reps}, nil
+	return Write{vet: func(a *App) error { return a.laneWritable("", a.Cfg.DoneLane) }, run: func(a *App, board boardRead, ids []string) (WriteResult, error) {
+		return a.moveMany(board, ids, a.Cfg.DoneLane, note)
 	}}
 }
 
-// Do runs w for real.
+// Do runs w for real, on the tasks ids name.
 func (a *App) Do(w Write, ids []string) (WriteResult, error) {
-	res, err := w.run(a, ids)
+	return a.do(w, a.load, ids)
+}
+
+func (a *App) do(w Write, board boardRead, ids []string) (WriteResult, error) {
+	res, err := w.run(a, board, ids)
 	if err == nil {
 		res.Unblocked = a.unblocked(res.Tasks)
 	}
@@ -126,7 +110,7 @@ func (a *App) PreviewWrite(w Write, ids []string) (*WritePreview, error) {
 		if pass > 0 {
 			fork = fork.previewPass()
 		}
-		res, err := w.run(fork, rest)
+		res, err := w.run(fork, fork.load, rest)
 		if err == nil {
 			if len(refusals) > 0 {
 				return &WritePreview{Refusals: refusals}, nil

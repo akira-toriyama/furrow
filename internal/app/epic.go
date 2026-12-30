@@ -1262,7 +1262,7 @@ func (a *App) mutateEpic(e *core.Epic, alwaysStamp bool, fn func(*core.Epic) err
 	if err := fn(e); err != nil {
 		return nil, nil, err
 	}
-	// Same rule as tasks (App.stampIfChanged): an epic whose edit changed nothing
+	// Same rule as tasks (stampIfChanged): an epic whose edit changed nothing
 	// keeps its clock, so `epic set` re-run with the values it already has is a
 	// true no-op instead of a fresh shard and a fresh commit.
 	if alwaysStamp {

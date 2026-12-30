@@ -80,8 +80,7 @@ func (a *App) Reconcile(ids []string) ([]*core.Task, map[string]Reconciliation, 
 	if err := a.saveProseAndIndex(idx, bodies); err != nil {
 		return nil, nil, err
 	}
-	out, _ := collectBatch(idx, order, nil)
-	return out, recs, nil
+	return collectBatch(idx, order, nil).Tasks, recs, nil
 }
 
 // reconcileLine is the paragraph a reconcile appends:

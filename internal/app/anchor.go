@@ -270,7 +270,7 @@ func applyAnchorMoves(idx *core.Index, plan *AnchorPlan, now time.Time) {
 // An undated epic is NOT refused here: its remedy is a write to another object
 // (the epic), so the callers refuse it (undatedBoxErr) after the refusals of
 // the task's own — a set after every one of them, right
-// before the write (Set's post hook, SetMany after its loop, which a
+// before the write (setMany, after its loop, which a
 // selection's preview runs too); an empty selection, which reaches no write,
 // in VetAnchorDay; an add after the
 // spec's missing date and repeat rule (validateAddSpec). Refused first, it sent

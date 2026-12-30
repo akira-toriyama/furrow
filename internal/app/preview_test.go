@@ -318,7 +318,7 @@ func TestPreviewPassDropsWhatARefusedPassStaged(t *testing.T) {
 	var passes int
 	var sawTitles []string
 	var sawBody string
-	w := Write{run: func(f *App, ids []string) (WriteResult, error) {
+	w := Write{run: func(f *App, _ boardRead, ids []string) (WriteResult, error) {
 		passes++
 		idx, err := f.Store.Load()
 		if err != nil {
@@ -384,7 +384,7 @@ func TestPreviewReadsTheBoardOnce(t *testing.T) {
 	kept := mustAdd(t, a, "kept", AddOpts{}).ID
 	bad := mustAdd(t, a, "bad", AddOpts{}).ID
 	var perPass []int
-	w := Write{run: func(f *App, ids []string) (WriteResult, error) {
+	w := Write{run: func(f *App, _ boardRead, ids []string) (WriteResult, error) {
 		idx, err := f.Store.Load()
 		if err != nil {
 			return WriteResult{}, err

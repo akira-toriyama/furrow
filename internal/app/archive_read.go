@@ -457,10 +457,20 @@ func (a *App) epicSetLaneErr(idx *core.Index, ids []string, o SetOpts) error {
 	return e
 }
 
-// epicSetFieldsErr is epicSetLaneErr for a `set` of several ids that moves no
-// lane: an epic among them is refused naming `epic set` with the flags given.
-// A write of one id has notFoundTaskAs, the shape of every other miss of it.
-func (a *App) epicSetFieldsErr(idx *core.Index, ids []string, o SetOpts) error {
+// epicSetErr refuses a `set` that was handed an epic, naming the epic command
+// that does the same: a move to a lane as `move` does (epicSetLaneErr), any
+// other edit as `epic set` with the flags given. A write of one id is refused
+// in the shape of every other miss of it.
+func (a *App) epicSetErr(idx *core.Index, ids []string, o SetOpts) error {
+	if err := a.epicSetLaneErr(idx, ids, o); err != nil {
+		return err
+	}
+	if len(ids) == 1 {
+		if !idx.Has(ids[0]) && len(a.otherKind(ids, true)) > 0 {
+			return a.notFoundTaskAs(ids[0], o.asEpicUse())
+		}
+		return nil
+	}
 	if o.Lane != nil {
 		return nil
 	}

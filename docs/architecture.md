@@ -372,8 +372,8 @@ the reads through one snapshot (`epicDetailIn`, `epicMemberStats`; `ls` and
 one and indexed another, a panic when a co-writer shortened the list.
 
 **A write that changes nothing leaves `updated` alone.** Every write path
-re-marshals the shard after the edit and compares bytes (`App.stampIfChanged`;
-`shardChanged` for the batch paths): equal bytes, no stamp — the `Save` still
+re-marshals the shard after the edit and compares bytes
+(`stampIfChanged`): equal bytes, no stamp — the `Save` still
 runs, since `Store.Save` writes only changed shards and a path that moved a
 NEIGHBOR (a placement's respace) must persist it. `updated` is the clock `is:stale`,
 `revisit`, `lint`'s reconcile-gap and `-q updated:` read, so an idempotent retry

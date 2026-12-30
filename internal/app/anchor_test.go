@@ -22,7 +22,7 @@ func anchorFixture(t *testing.T) (a *App, clk *fixedClock, epic string, follower
 	cross = mustAdd(t, a, "試食会", AddOpts{Epic: other, Due: "2026-11-14", Follows: epic})
 	fixed = mustAdd(t, a, "入金期限", AddOpts{Epic: epic, Due: "2026-10-12"})
 	done = mustAdd(t, a, "済", AddOpts{Epic: epic, Due: "2026-10-01", Follows: epic})
-	if _, _, err := a.moveMany([]string{done.ID}, a.Cfg.DoneLane, ""); err != nil {
+	if _, _, err := a.DoneMany([]string{done.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
 	return

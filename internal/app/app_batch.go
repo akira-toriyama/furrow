@@ -1,6 +1,7 @@
-// The batch mutators — moveMany (move/done over several ids), Set/SetMany and
-// applySet — and their shared id resolution and result assembly. One
-// all-or-nothing index write per call.
+// The two writes that take several tasks, moveMany (`move`, `done`, the move of
+// an `apply` directive) and setMany (`set`), each the ONE implementation of its
+// command whatever the number of ids, and their shared id resolution and result
+// assembly. One all-or-nothing index write per call.
 
 package app
 
@@ -14,29 +15,46 @@ import (
 	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
-// moveMany is the batch move: an optional note appended to every moved task's
-// body (skipped when empty). Bodies are written only after every id has
-// resolved, so a failed batch touches neither lanes nor prose.
-func (a *App) moveMany(ids []string, lane, note string) ([]*core.Task, []*RepeatReport, error) {
+// boardRead reads the index a write starts from, which is the write's to edit
+// from then on.
+type boardRead func() (*core.Index, error)
+
+// moveMany puts the tasks ids name into lane, in one write, and returns them
+// with the series report a close produces for each: nil where the task carried
+// no recurrence rule. A note is appended to every moved task's body. Bodies are
+// written only after every id has resolved, so a failed batch touches neither
+// lanes nor prose.
+//
+// note is a POINTER so "no note asked for" and "an empty note asked for" stay
+// distinct: an empty `--note ""` is bad usage (exit 2), never a silent plain
+// close, and a `note != ""` test would have quietly turned it into one.
+func (a *App) moveMany(board boardRead, ids []string, lane string, note *string) (WriteResult, error) {
+	text := ""
+	if note != nil {
+		var err error
+		if text, err = normalizeNote("", *note); err != nil {
+			return WriteResult{}, err
+		}
+	}
 	reports := map[string]*RepeatReport{}
 	var occurrences []*pendingOccurrence
 	reservedIDs := map[string]bool{}
-	idx, err := a.load()
+	idx, err := board()
 	if err != nil {
-		return nil, nil, err
+		return WriteResult{}, err
 	}
 	ids = idx.ResolveIDs(ids)
 	// Before the lane: an epic's lanes are not the tasks', so `move <epic>
 	// active` was refused as a mistyped lane and never told of `epic move`.
 	if err := a.epicMovedErr(idx, ids, lane, "moved"); err != nil {
-		return nil, nil, err
+		return WriteResult{}, err
 	}
 	if err := a.laneWritable("", lane); err != nil {
-		return nil, nil, err
+		return WriteResult{}, err
 	}
 	order, err := a.resolveBatch(idx, ids, "moved")
 	if err != nil {
-		return nil, nil, err
+		return WriteResult{}, err
 	}
 	now := a.Clock.Now()
 	// A PRE-PASS: a `--note` lands on each body as the mutating loop goes, so a
@@ -49,7 +67,7 @@ func (a *App) moveMany(ids []string, lane, note string) ([]*core.Task, []*Repeat
 		// loop below appends one.
 		rep, succ, rerr := a.planRepeat(idx, t, t.Lane, lane, now, reservedIDs)
 		if rerr != nil {
-			return nil, nil, rerr
+			return WriteResult{}, rerr
 		}
 		reports[id] = rep
 		occurrences = append(occurrences, succ)
@@ -62,15 +80,15 @@ func (a *App) moveMany(ids []string, lane, note string) ([]*core.Task, []*Repeat
 	// same reason: a close that stopped between the two left every note on a
 	// task still open, and the retry added it again (t-0b42).
 	bodies := occurrenceBodies(occurrences)
-	if note != "" {
+	if text != "" {
 		for _, id := range order {
 			body, err := a.Store.LoadBody(id)
 			if err != nil {
-				return nil, nil, err
+				return WriteResult{}, err
 			}
-			next, err := core.AppendNote(id, body, note)
+			next, err := core.AppendNote(id, body, text)
 			if err != nil {
-				return nil, nil, err
+				return WriteResult{}, err
 			}
 			bodies[id] = next
 			a.noteRepeated(idx, id, core.RepeatedHeadings(body, next))
@@ -80,7 +98,7 @@ func (a *App) moveMany(ids []string, lane, note string) ([]*core.Task, []*Repeat
 		t, _ := idx.Find(id)
 		before, err := core.MarshalTask(t)
 		if err != nil {
-			return nil, nil, err
+			return WriteResult{}, err
 		}
 		if reports[id] != nil {
 			consumeRepeat(t)
@@ -90,45 +108,21 @@ func (a *App) moveMany(ids []string, lane, note string) ([]*core.Task, []*Repeat
 		// shard, so a close that carries one always stamps (stampIfChanged's
 		// comparison structurally cannot see a body). Without one, a move to the
 		// lane the task is already in must leave the clock alone.
-		if note != "" {
+		if text != "" {
 			t.Updated = now
 			continue
 		}
-		changed, err := shardChanged(t, before)
-		if err != nil {
-			return nil, nil, err
-		}
-		if changed {
-			t.Updated = now
+		if err := stampIfChanged(t, before, now); err != nil {
+			return WriteResult{}, err
 		}
 	}
 	// After the loop: every *core.Task above is dead, so inserting cannot
 	// invalidate a pointer still in use (core.Index holds tasks by value).
 	a.insertOccurrences(idx, occurrences)
 	if err := a.saveProseAndIndex(idx, bodies); err != nil {
-		return nil, nil, err
+		return WriteResult{}, err
 	}
-	out, reps := collectBatch(idx, order, reports)
-	return out, reps, nil
-}
-
-// MoveMany is the batch lane write plus the series reports a close
-// produces — one entry per id, in the same order as the tasks, nil where the
-// task carried no recurrence rule. It is the ONE move entry point: the
-// single-id and report-less variants that once wrapped it were called by
-// tests alone and are gone (t-3gz4).
-// note is a POINTER so "no note asked for" and "an empty note asked for" stay
-// distinct: an empty `--note ""` is bad usage (exit 2), never a silent plain
-// close, and a `note != ""` test would have quietly turned it into one.
-func (a *App) MoveMany(ids []string, lane string, note *string) ([]*core.Task, []*RepeatReport, error) {
-	text := ""
-	if note != nil {
-		var err error
-		if text, err = normalizeNote("", *note); err != nil {
-			return nil, nil, err
-		}
-	}
-	return a.moveMany(ids, lane, text)
+	return collectBatch(idx, order, reports), nil
 }
 
 // OnlyNoted reports whether this process's write gave t, one of the tasks it
@@ -147,12 +141,6 @@ func (a *App) OnlyNoted(t *core.Task) bool {
 	before.Updated = t.Updated
 	same, err := sameShard(before, *t)
 	return err == nil && same
-}
-
-// DoneMany is MoveMany fixed to the done lane — the close path the CLI
-// renders series reports from; a `--note` rides in as note.
-func (a *App) DoneMany(ids []string, note *string) ([]*core.Task, []*RepeatReport, error) {
-	return a.MoveMany(ids, a.Cfg.DoneLane, note)
 }
 
 // SetOpts is the combined-edit payload for Set — the routine triage edits in
@@ -179,7 +167,7 @@ type SetOpts struct {
 	AddLabels   []string // labels to union on
 	RmLabels    []string // labels to drop
 	// Note is the word a lane move carries (`set --lane <lane> --note`): the
-	// text appended to the body as a new paragraph in the same write, MoveMany's
+	// text appended to the body as a new paragraph in the same write, moveMany's
 	// note. It rides only with Lane — a note alone is `furrow note` — and a
 	// non-nil pointer to an empty text is refused, never a silent plain move.
 	Note *string
@@ -369,71 +357,8 @@ func (o SetOpts) movesDates() bool {
 	return o.Start != nil || o.ClearStart || o.Due != nil || o.ClearDue || o.DueShift != nil
 }
 
-// Set applies the edits to one task and returns the series report a
-// `set --lane done` produces when the task carries a recurrence rule (nil for
-// every other edit).
-func (a *App) Set(id string, o SetOpts) (*core.Task, []core.PriorityChange, *RepeatReport, error) {
-	if err := a.vetSet(id, []string{id}, o); err != nil {
-		return nil, nil, nil, err
-	}
-	idx, err := a.load()
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	id, o = idx.ResolveID(id), resolveSetRefs(idx, o)
-	if err := a.epicSetLaneErr(idx, []string{id}, o); err != nil {
-		return nil, nil, nil, err
-	}
-	if !idx.Has(id) && len(a.otherKind([]string{id}, true)) > 0 {
-		// The miss mutateIn would return, naming `epic set` with the flags
-		// given: an epic's id is no typo.
-		return nil, nil, nil, a.notFoundTaskAs(id, o.asEpicUse())
-	}
-	dates, err := a.resolveDates(o)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	anchor, dated, err := a.resolveAnchor(o)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	epic, err := a.resolveEpicOpt(o)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	var (
-		renumbered []core.PriorityChange
-		occurrence *pendingOccurrence
-		report     *RepeatReport
-	)
-	now := a.Clock.Now()
-	forks := a.forkGuardFor(idx, o, []string{id})
-	prose := map[string]string{}
-	// applySet does the whole edit against the task mutateIn hands it (the
-	// stamp is the skeleton's); the occurrence a `--lane done` mints goes in
-	// through the post hook — inserting moves the index's backing array, so it
-	// must wait until every task pointer is dead.
-	// The anchor epic's missing day is refused there too, first: after
-	// not-found and every refusal of the task's own, the
-	// way SetMany refuses it after its loop (resolveAnchorRef).
-	saved, err := a.mutateIn(idx, id, now, func(*core.Task) error {
-		renumbered, occurrence, report, err = a.applySet(idx, id, o, dates, anchor, epic, now, nil, forks, prose)
-		return err
-	}, func(idx *core.Index) (map[string]string, error) {
-		if anchor != "" && !dated {
-			return nil, undatedBoxErr(anchor)
-		}
-		return a.stageSetProse(idx, []*pendingOccurrence{occurrence}, prose)
-	})
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	return saved, renumbered, report, nil
-}
-
 // validateSetOpts checks everything about the OPTIONS that does not need the
-// index — so Set and SetMany reject a bad request identically, before either
-// touches the store.
+// index, so a bad request is refused before the store is touched.
 func (a *App) validateSetOpts(id string, o SetOpts) error {
 	if o.Title != nil {
 		title := core.NormalizeTitle(*o.Title)
@@ -471,9 +396,8 @@ func (a *App) validateSetOpts(id string, o SetOpts) error {
 			return err
 		}
 	}
-	// Bind the date spellings here, not only in applySet: a bulk SetMany must
-	// reject a malformed date before it writes ANY of its tasks (the
-	// all-or-nothing contract), and a single Set must fail before it loads.
+	// Bind the date spellings here too, so that a malformed one is refused
+	// before the board is read.
 	if _, err := a.resolveDates(o); err != nil {
 		return err
 	}
@@ -552,8 +476,8 @@ func (a *App) validateSetOpts(id string, o SetOpts) error {
 // leave after its due, a repeating row under --follows,
 // a follower or a row whose series another task holds under --repeat) are the
 // previewed write's own, named per row by PreviewWrite. The anchor epic's
-// missing day is neither: the apply judges it after every row (Set's post
-// hook, SetMany after its loop), so a preview over rows gets it from the
+// missing day is neither: the apply judges it after every row (setMany, after
+// its loop), so a preview over rows gets it from the
 // write, and an empty selection asks VetAnchorDay.
 func (a *App) VetSet(o SetOpts) error {
 	if err := a.validateSetOpts("", o); err != nil {
@@ -590,7 +514,7 @@ func (a *App) VetSet(o SetOpts) error {
 // VetAnchorDay is the refusal VetSet leaves out: `--follows` naming an epic with
 // no day (undatedBoxErr). Only an empty selection, preview or --yes, asks it,
 // since it reaches no apply; over rows the preview runs the write and --yes
-// applies it, and both leave the epic to Set and SetMany, after every row.
+// applies it, and both leave the epic to setMany, after every row.
 func (a *App) VetAnchorDay(o SetOpts) error {
 	id, dated, err := a.resolveAnchor(o)
 	if err != nil {
@@ -602,127 +526,76 @@ func (a *App) VetAnchorDay(o SetOpts) error {
 	return nil
 }
 
-// SetMany applies the same edits to every id in one write and returns the
-// per-id series reports, one entry per id in the same order — the batch twin
-// of Set, so a bulk `set --lane done` owes the same receipt a single one does. A
-// close is a close whatever the arity.
-func (a *App) SetMany(ids []string, o SetOpts) ([]*core.Task, []*RepeatReport, error) {
-	if err := a.vetSet("", ids, o); err != nil {
-		return nil, nil, err
+// setMany applies o to every task ids name, in one write: the ONE
+// implementation of `set`, whatever the number of ids. A close is a close
+// whatever the arity, so a bulk `set --lane done` returns the series report of
+// each task as moveMany does. Renumbered is the respace a relative placement
+// caused, which one id alone can ask for.
+//
+// One id and several are told apart only in how a refusal reads: one id is the
+// refusal's subject and its miss is the plain not-found, while several are
+// counted, every offender named up front (batchMissingErr, setRowsErr).
+func (a *App) setMany(board boardRead, ids []string, o SetOpts) (WriteResult, error) {
+	one, subject := len(ids) == 1, ""
+	if one {
+		subject = ids[0]
 	}
-	if len(ids) > 1 && (o.Priority != nil || o.Before != "" || o.After != "") {
-		return nil, nil, core.Validationf("", "--priority/--before/--after position ONE task; set them in a separate single-id call")
+	if err := a.vetSet(subject, ids, o); err != nil {
+		return WriteResult{}, err
 	}
-	if len(ids) > 1 && o.Title != nil {
-		return nil, nil, core.Validationf("", "--title names ONE task; set it in a separate single-id call")
+	if !one && (o.Priority != nil || o.Before != "" || o.After != "") {
+		return WriteResult{}, core.Validationf("", "--priority/--before/--after position ONE task; set them in a separate single-id call")
 	}
-	// One instant for the whole batch (see resolveDates): a bulk snooze promises
+	if !one && o.Title != nil {
+		return WriteResult{}, core.Validationf("", "--title names ONE task; set it in a separate single-id call")
+	}
+	idx, err := board()
+	if err != nil {
+		return WriteResult{}, err
+	}
+	ids, o = idx.ResolveIDs(ids), resolveSetRefs(idx, o)
+	if err := a.epicSetErr(idx, ids, o); err != nil {
+		return WriteResult{}, err
+	}
+	// One instant for the whole write (see resolveDates): a bulk snooze promises
 	// every id for the same moment.
 	dates, err := a.resolveDates(o)
 	if err != nil {
-		return nil, nil, err
+		return WriteResult{}, err
 	}
 	anchor, dated, err := a.resolveAnchor(o)
 	if err != nil {
-		return nil, nil, err
+		return WriteResult{}, err
 	}
 	epic, err := a.resolveEpicOpt(o)
 	if err != nil {
-		return nil, nil, err
+		return WriteResult{}, err
 	}
-	idx, err := a.load()
-	if err != nil {
-		return nil, nil, err
-	}
-	ids, o = idx.ResolveIDs(ids), resolveSetRefs(idx, o)
-	if err := a.epicSetLaneErr(idx, ids, o); err != nil {
-		return nil, nil, err
-	}
-	if err := a.epicSetFieldsErr(idx, ids, o); err != nil {
-		return nil, nil, err
+	if one && !idx.Has(ids[0]) {
+		return WriteResult{}, a.notFoundTask(ids[0])
 	}
 	order, err := a.resolveBatch(idx, ids, "set")
 	if err != nil {
-		return nil, nil, err
+		return WriteResult{}, err
 	}
-	if o.DueShift != nil {
-		// All-or-nothing, like a miss: every undated id is named up front so a
-		// selection can be narrowed in one edit, instead of the first one
-		// aborting the write and the second surfacing on the retry.
-		var undated []string
-		for _, id := range order {
-			if t, _ := idx.Find(id); t.Due == nil {
-				undated = append(undated, id)
-			}
-		}
-		if len(undated) > 0 {
-			return nil, nil, undatedShiftErr(undated, len(order))
+	if !one {
+		if err := a.setRowsErr(idx, order, o, dates, anchor); err != nil {
+			return WriteResult{}, err
 		}
 	}
-	if o.movesDates() && len(order) > 1 {
-		// The same up-front scan for the rows the write would leave to begin
-		// after their deadline, read off a copy: the write itself is the loop's.
-		// A row the dates cannot be applied to at all is the loop's to refuse.
-		var inverted []string
-		for _, id := range order {
-			t, _ := idx.Find(id)
-			c := core.CloneTask(*t)
-			if a.applySetDates(&c, o, dates) == nil && c.StartAfterDue() {
-				inverted = append(inverted, id)
-			}
-		}
-		if len(inverted) > 0 {
-			return nil, nil, startAfterDueBatchErr(inverted, len(order))
-		}
-	}
-	if anchor != "" {
-		// The same up-front, all-or-nothing scan for the two states a follower
-		// cannot be in: no date, read off a copy as this write leaves it, and a
-		// repeat rule (unless this write drops it). A row the dates cannot be
-		// applied to at all is the loop's to refuse.
-		var undated, repeating []string
-		for _, id := range order {
-			t, _ := idx.Find(id)
-			c := core.CloneTask(*t)
-			if a.applySetDates(&c, o, dates) == nil && c.Undated() {
-				undated = append(undated, id)
-			}
-			if t.Repeat != "" && !o.ClearRepeat {
-				repeating = append(repeating, id)
-			}
-		}
-		if len(undated) > 0 {
-			return nil, nil, undatedAnchorErr(undated, len(order))
-		}
-		if len(repeating) > 0 {
-			return nil, nil, repeatingAnchorErr(repeating, len(order))
-		}
-	}
-	if o.Repeat != nil && !o.ClearFollows {
-		// The mirror scan: a rule bound onto a follower. The per-task check
-		// below would name --clear-repeat (the rule the caller just asked for)
-		// as the remedy; the pointer is what has to go.
-		var followers []string
-		for _, id := range order {
-			if t, _ := idx.Find(id); t.Follows != "" {
-				followers = append(followers, id)
-			}
-		}
-		if len(followers) > 0 {
-			return nil, nil, anchoredRepeatErr(followers, len(order))
-		}
-	}
-	now := a.Clock.Now() // the batch's one instant: the lane stamps and the updated stamps
+	now := a.Clock.Now() // the write's one instant: the lane stamps and the updated stamps
 	var occurrences []*pendingOccurrence
+	var renumbered []core.PriorityChange
 	reports := map[string]*RepeatReport{}
 	reservedIDs := map[string]bool{}
 	forks := a.forkGuardFor(idx, o, order) // before the first row closes anything
 	prose := map[string]string{}
 	for _, id := range order {
-		_, succ, rep, serr := a.applySet(idx, id, o, dates, anchor, epic, now, reservedIDs, forks, prose)
+		changes, succ, rep, serr := a.applySet(idx, id, o, dates, anchor, epic, now, reservedIDs, forks, prose)
 		if serr != nil {
-			return nil, nil, serr
+			return WriteResult{}, serr
 		}
+		renumbered = append(renumbered, changes...)
 		occurrences = append(occurrences, succ)
 		reports[id] = rep
 	}
@@ -730,19 +603,86 @@ func (a *App) SetMany(ids []string, o SetOpts) ([]*core.Task, []*RepeatReport, e
 	// day being another object's write (resolveAnchorRef).
 	// Nothing has been saved yet.
 	if anchor != "" && !dated {
-		return nil, nil, undatedBoxErr(anchor)
+		return WriteResult{}, undatedBoxErr(anchor)
 	}
 	// Held to the end: inserting moves core.Index's backing array, and the loop
 	// above is holding task pointers into it.
 	bodies, err := a.stageSetProse(idx, occurrences, prose)
 	if err != nil {
-		return nil, nil, err
+		return WriteResult{}, err
 	}
 	if err := a.saveProseAndIndex(idx, bodies); err != nil {
-		return nil, nil, err
+		return WriteResult{}, err
 	}
-	out, reps := collectBatch(idx, order, reports)
-	return out, reps, nil
+	res := collectBatch(idx, order, reports)
+	res.Renumbered = renumbered
+	return res, nil
+}
+
+// Set is setMany for a caller with one task.
+func (a *App) Set(id string, o SetOpts) (*core.Task, []core.PriorityChange, *RepeatReport, error) {
+	res, err := a.setMany(a.load, []string{id}, o)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return res.Tasks[0], res.Renumbered, res.Reports[0], nil
+}
+
+// setRowsErr names, before a `set` of several tasks edits any, every row that
+// cannot take the dates, the pointer or the rule o gives it. The refusal is
+// all-or-nothing, like a miss: with every offender in it a selection is narrowed
+// in one edit, instead of the first one aborting the write and the second
+// surfacing on the retry. applySet refuses each of these too, one row at a time;
+// that is the answer for a set of one id.
+func (a *App) setRowsErr(idx *core.Index, order []string, o SetOpts, dates setDates, anchor string) error {
+	rows := func(refused func(t *core.Task) bool) []string {
+		var ids []string
+		for _, id := range order {
+			if t, _ := idx.Find(id); refused(t) {
+				ids = append(ids, id)
+			}
+		}
+		return ids
+	}
+	// redated judges a copy of the row with the write's dates on it. A row the
+	// dates cannot be applied to at all is the loop's to refuse.
+	redated := func(refused func(t *core.Task) bool) []string {
+		return rows(func(t *core.Task) bool {
+			c := core.CloneTask(*t)
+			return a.applySetDates(&c, o, dates) == nil && refused(&c)
+		})
+	}
+	if o.DueShift != nil {
+		if undated := rows(func(t *core.Task) bool { return t.Due == nil }); len(undated) > 0 {
+			return undatedShiftErr(undated, len(order))
+		}
+	}
+	if o.movesDates() && len(order) > 1 {
+		if inverted := redated((*core.Task).StartAfterDue); len(inverted) > 0 {
+			return startAfterDueBatchErr(inverted, len(order))
+		}
+	}
+	if anchor != "" {
+		// The two states a follower cannot be in: no date, and a repeat rule
+		// (unless this write drops it).
+		if undated := redated((*core.Task).Undated); len(undated) > 0 {
+			return undatedAnchorErr(undated, len(order))
+		}
+		if !o.ClearRepeat {
+			if repeating := rows(func(t *core.Task) bool { return t.Repeat != "" }); len(repeating) > 0 {
+				return repeatingAnchorErr(repeating, len(order))
+			}
+		}
+	}
+	if o.Repeat != nil && !o.ClearFollows {
+		// The mirror: a rule bound onto a follower. applySet's check would name
+		// --clear-repeat (the rule the caller just asked for) as the remedy; the
+		// pointer is what has to go.
+		if followers := rows(func(t *core.Task) bool { return t.Follows != "" }); len(followers) > 0 {
+			return anchoredRepeatErr(followers, len(order))
+		}
+	}
+	return nil
 }
 
 // applySet mutates one task in an ALREADY-LOADED index and returns any respace
@@ -753,11 +693,11 @@ func (a *App) SetMany(ids []string, o SetOpts) ([]*core.Task, []*RepeatReport, e
 // untouched, "" = unfile), both resolved once by the caller (resolveAnchor,
 // resolveEpicOpt) so a batch cannot fan out into N epic reads; now is the
 // write's one instant (the lane's closed stamp, the `created` of the
-// occurrence a close mints and the caller's updated stamp carry it alike).
+// occurrence a close mints and the updated stamp carry it alike).
 // forks is the caller's forkGuardFor over every row of the write, built before
 // any row is applied. prose collects the one body this edit rewrites — the
 // heading a `--title` moves — keyed by id; the caller writes it with the
-// generated occurrences' bodies (flushSetProse), after every refusal, so a
+// generated occurrences' bodies (stageSetProse), after every refusal, so a
 // refused set leaves the heading where the title still is.
 func (a *App) applySet(idx *core.Index, id string, o SetOpts, dates setDates, anchor string, epic *string, now time.Time, reserved map[string]bool, forks *forkGuard, prose map[string]string) ([]core.PriorityChange, *pendingOccurrence, *RepeatReport, error) {
 	t, _ := idx.Find(id)
@@ -918,7 +858,7 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, dates setDates, an
 			return renumbered, nil, nil, err
 		}
 	}
-	if err := a.stampIfChanged(t, before); err != nil {
+	if err := stampIfChanged(t, before, now); err != nil {
 		return renumbered, nil, nil, err
 	}
 	if o.Note != nil {
@@ -1232,8 +1172,8 @@ func (a *App) applySetSeries(t *core.Task, o SetOpts, anchor string, counted dat
 	// the flags in one write is judged the same: a pointer needs a start or a due
 	// to move and cannot sit beside a rule (a series follows its own
 	// repeat_anchor).
-	// The batch path names every offender up front (SetMany); this is the
-	// single-id refusal and the batch's per-task backstop.
+	// A write of several tasks names every offender up front (setRowsErr);
+	// this is the refusal for one id, and the per-task backstop.
 	if t.Follows != "" && t.Undated() {
 		return undatedAnchorErr([]string{id}, 1)
 	}
@@ -1284,8 +1224,7 @@ func (a *App) resolveAnchor(o SetOpts) (id string, dated bool, err error) {
 
 // resolveBatch is the batch mutators' id resolution: the ids deduped to their
 // first occurrence, in input order, every one present — or the all-or-nothing
-// miss (batchMissingErr, verb-worded) with nothing resolved. moveMany and
-// SetMany carried it twice, 15 of 16 lines the same (t-gq4v).
+// miss (batchMissingErr, verb-worded) with nothing resolved.
 func (a *App) resolveBatch(idx *core.Index, ids []string, verb string) ([]string, error) {
 	order, missing := []string{}, []string{}
 	seen := map[string]bool{}
@@ -1333,13 +1272,12 @@ func refusedBatchErr(ids []string, total int, key, what string) *core.Error {
 
 // collectBatch is the batch mutators' result: the saved tasks and their series
 // reports, one per id in order.
-func collectBatch(idx *core.Index, order []string, reports map[string]*RepeatReport) ([]*core.Task, []*RepeatReport) {
-	out := make([]*core.Task, 0, len(order))
-	reps := make([]*RepeatReport, 0, len(order))
+func collectBatch(idx *core.Index, order []string, reports map[string]*RepeatReport) WriteResult {
+	res := WriteResult{Tasks: make([]*core.Task, 0, len(order)), Reports: make([]*RepeatReport, 0, len(order))}
 	for _, id := range order {
 		saved, _ := idx.Find(id)
-		out = append(out, saved)
-		reps = append(reps, reports[id])
+		res.Tasks = append(res.Tasks, saved)
+		res.Reports = append(res.Reports, reports[id])
 	}
-	return out, reps
+	return res
 }

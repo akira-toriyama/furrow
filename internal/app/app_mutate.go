@@ -1,6 +1,7 @@
-// The single-task mutation skeleton (mutateIn) and the mutators built on it.
-// Every task write that edits ONE task goes through the skeleton: find,
-// snapshot, edit, stamp when the shard moved, save.
+// The single-task mutation skeleton (mutateIn: find, snapshot, edit, stamp when
+// the shard moved, save), which a checklist edit and a write of a body go
+// through, and the rules it shares with the writes that take several tasks
+// (moveMany, setMany): the lane, the priority it lands on, the stamp.
 
 package app
 
@@ -14,44 +15,11 @@ import (
 	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
-// moveOne moves one task and returns the series report a close produces when
-// the task carries a repeat rule (nil for every other move) — `apply`'s
-// per-directive close.
-func (a *App) moveOne(id, lane string) (*core.Task, *RepeatReport, error) {
-	if err := a.laneWritable(id, lane); err != nil {
-		return nil, nil, err
-	}
-	idx, err := a.load()
-	if err != nil {
-		return nil, nil, err
-	}
-	var rep *RepeatReport
-	var succ *pendingOccurrence
-	now := a.Clock.Now()
-	saved, err := a.mutateIn(idx, id, now, func(t *core.Task) error {
-		r, s, rerr := a.planRepeat(idx, t, t.Lane, lane, now, nil)
-		if rerr != nil {
-			return rerr
-		}
-		if r != nil {
-			consumeRepeat(t)
-		}
-		rep, succ = r, s
-		a.applyLane(idx, t, lane, now)
-		return nil
-	}, func(ix *core.Index) (map[string]string, error) {
-		return a.stageOccurrences(ix, []*pendingOccurrence{succ}), nil
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	return saved, rep, nil
-}
-
 // applyLane sets t.Lane to lane and keeps Closed consistent: it stamps Closed
 // on entering the done lane (when unset — also backfilling a zombie), clears it
 // on leaving done, and leaves it alone for other terminal lanes (parked ≠
-// closed). Shared by Move and Set so the two can never diverge on the rule.
+// closed). Shared by moveMany and setMany so the two can never diverge on the
+// rule.
 //
 // Priority travels with the task across lanes (a task parked and brought back
 // keeps its place), but priority is only meaningful WITHIN a lane and each
@@ -219,8 +187,7 @@ func namedLabels(cur, remove []string) []string {
 
 // mutateIn is the one write of a single task: it finds id in an index the
 // caller holds, applies fn, stamps Updated with now when the shard moved, and
-// saves. now is the write's instant, so an edit that stamps another clock
-// field inside fn (a close's `closed`) carries the same one.
+// saves. fn can refuse, and nothing is saved then.
 //
 // The index is the caller's because a verb that must VALIDATE against the
 // task before editing it (a checklist index in range, a repo arg resolved
@@ -233,17 +200,9 @@ func namedLabels(cur, remove []string) []string {
 // Validating and applying against one snapshot is what closes that, and
 // halving the read is the free part.
 //
-// fn can refuse: the one edit that reads the store while mutating — a close
-// that has to mint the next occurrence of a repeating task — must leave the
-// index untouched when it fails.
-//
 // post, when given, runs after the edit is stamped and BEFORE the write. It
-// exists for the edit that must also ADD a task — that same close — because
-// core.Index holds tasks by value: appending can move the backing array, so
-// the insert has to happen once every *core.Task pointer this function holds
-// is done being used. post writes nothing. It returns the bodies the edit
-// lands with (the occurrence's prose, a heading a rename moved), and they and
-// the index are one write (saveProseAndIndex).
+// writes nothing: it returns the bodies the edit lands with (mutateProse), and
+// they and the index are one write (saveProseAndIndex).
 func (a *App) mutateIn(idx *core.Index, id string, now time.Time, fn func(*core.Task) error, post func(*core.Index) (map[string]string, error)) (*core.Task, error) {
 	t, i := idx.Find(id)
 	if i < 0 {
@@ -256,7 +215,7 @@ func (a *App) mutateIn(idx *core.Index, id string, now time.Time, fn func(*core.
 	if err := fn(t); err != nil {
 		return nil, err
 	}
-	if err := a.stampIfChangedAt(t, before, now); err != nil {
+	if err := stampIfChanged(t, before, now); err != nil {
 		return nil, err
 	}
 	var prose map[string]string
@@ -272,8 +231,8 @@ func (a *App) mutateIn(idx *core.Index, id string, now time.Time, fn func(*core.
 	return saved, nil
 }
 
-// stampIfChanged advances t.Updated only when the edit actually changed what
-// gets PERSISTED. before is the shard bytes as they stood before the edit — the
+// stampIfChanged advances t.Updated to now, the write's one instant, only when
+// the edit actually changed what gets PERSISTED. before is the shard bytes as they stood before the edit — the
 // very bytes Store.Save would have written — so the question asked is exactly
 // "will this task's shard differ?", canonicalization included: adding a label
 // the task already carries, re-setting a value to its current score, moving to
@@ -298,17 +257,12 @@ func (a *App) mutateIn(idx *core.Index, id string, now time.Time, fn func(*core.
 // the shard, so its bytes can never show up in this comparison. A note always
 // writes; a replacement equal to the stored body writes nothing and so stamps
 // nothing.
-func (a *App) stampIfChanged(t *core.Task, before []byte) error {
-	return a.stampIfChangedAt(t, before, a.Clock.Now())
-}
-
-// stampIfChangedAt is stampIfChanged with the instant chosen by the caller.
-func (a *App) stampIfChangedAt(t *core.Task, before []byte, now time.Time) error {
-	changed, err := shardChanged(t, before)
+func stampIfChanged(t *core.Task, before []byte, now time.Time) error {
+	after, err := core.MarshalTask(t)
 	if err != nil {
 		return err
 	}
-	if changed {
+	if !bytes.Equal(before, after) {
 		t.Updated = now
 	}
 	return nil
@@ -343,17 +297,6 @@ func (a *App) Before(id string) *core.Task {
 	}
 	t := core.CloneTask(*was)
 	return &t
-}
-
-// shardChanged is the comparison itself, for the batch paths: they stamp every
-// task they touched with ONE instant, so they decide the stamp themselves rather
-// than letting each task read the clock a second apart.
-func shardChanged(t *core.Task, before []byte) (bool, error) {
-	after, err := core.MarshalTask(t)
-	if err != nil {
-		return false, err
-	}
-	return !bytes.Equal(before, after), nil
 }
 
 // stampEpicIfChanged is stampIfChanged's epic twin, over an epic's shard bytes.
