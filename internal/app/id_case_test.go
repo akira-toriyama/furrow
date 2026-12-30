@@ -40,9 +40,10 @@ func TestAnIDHeldInTwoLetterCasesIsRefused(t *testing.T) {
 		victim := mustAdd(t, a, "victim", AddOpts{})
 		other := mustAdd(t, a, "other", AddOpts{})
 		rewriteShardID(t, a.Dir, core.TaskPath(other.ID), other.ID, strings.ToUpper(victim.ID))
+		writer := locked(t, openBoard(t, a.Dir))
 		before := storeFiles(t, a.Dir)
 
-		_, err := openBoard(t, a.Dir).Add("third", AddOpts{})
+		_, err := writer.Add("third", AddOpts{})
 		fe := core.AsError(err)
 		if fe == nil || fe.Kind != core.KindValidation || fe.Subject != victim.ID {
 			t.Fatalf("add = %v; want the duplicate-id refusal about %s", err, victim.ID)

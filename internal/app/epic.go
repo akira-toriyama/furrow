@@ -416,9 +416,8 @@ func (a *App) LaneIsStaged(lane string) bool {
 //
 // The third result is the anchor report: nil unless --anchor/--clear-anchor
 // was requested, else what the day change did to the followers (AnchorPlan).
-// A MOVE writes the followers' index and then the epic, and a rename writes the
-// body's heading between the two; the order, and what each failure leaves
-// behind, are reasoned where the writes are made, below.
+// A move writes the followers' index beside the epic, and a rename the body's
+// heading: one write (EpicSetSpliced).
 func (a *App) EpicSet(ref string, o EpicSetOpts) (*core.Epic, *core.Epic, *AnchorPlan, error) {
 	before, after, plan, _, err := a.EpicSetSpliced(ref, o)
 	return before, after, plan, err
@@ -433,15 +432,9 @@ type EpicSplice struct {
 // EpicSetSpliced is EpicSet plus the epic a --splice wrote: nil unless
 // o.Splice handed the edited epic's old successor to the new one.
 //
-// The new successor is written BEFORE the edited epic. If the second save then
-// fails, A→S and B→S both stand — two epics declaring one successor, a state
-// EpicSet allows — and the same command re-run finishes the splice (B already
-// leading to S is not a refusal). The other order would leave A→B with S
-// declared by nobody, the broken chain --splice exists to avoid.
-//
-// Where the store is guarded, the saves of one set are one write (whole): a
-// failure or a stop between two of them is undone, and what the order leaves
-// behind is what an unguarded store still gets.
+// The saves of one set are one write (whole): the followers an anchor moves,
+// the heading a rename moves and the epic a splice hands over to land with the
+// epic, or none of them does.
 func (a *App) EpicSetSpliced(ref string, o EpicSetOpts) (before, after *core.Epic, plan *AnchorPlan, spliced *EpicSplice, err error) {
 	write := func() error {
 		before, after, plan, spliced, err = a.epicSetSpliced(ref, o)
@@ -520,20 +513,7 @@ func (a *App) epicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic,
 			return nil, nil, nil, nil, a.epicRefMiss(*o.Successor, err)
 		}
 	}
-	// The followers' index is written BEFORE the epic (mutateEpicStamping's
-	// beforeSave): a refused index save then leaves the epic's day where it
-	// was, so the same command re-run moves them. An epic save failing after
-	// the followers landed is the one window left; the reverse moves are
-	// applied best-effort so a re-run does not shift them twice.
-	followersSaved := false
-	// A rename's heading sync is the last write before the epic: after the
-	// followers, so a refused follower save leaves the body's heading where
-	// the title still is. The epic save failing after it is the
-	// one window left, and the old body is put back best-effort — under
-	// renameHeading's rule a heading left ahead of its title would read as
-	// hand-written to every later rename.
-	var boxID, titleWas, titleNow, bodyWas string
-	headingSynced := false
+	var boxID, titleWas, titleNow string
 	// --splice: the epic that takes over the old successor, and that successor.
 	var (
 		spliceInto *core.Epic
@@ -590,7 +570,6 @@ func (a *App) epicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic,
 			if err := a.saveIndex(idx); err != nil {
 				return err
 			}
-			followersSaved = true
 		}
 		if titleNow == titleWas {
 			return nil
@@ -603,14 +582,8 @@ func (a *App) epicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic,
 		if !changed {
 			return nil
 		}
-		if err := a.saveBody(boxID, next); err != nil {
-			return err
-		}
-		bodyWas, headingSynced = body, true
-		return nil
+		return a.saveBody(boxID, next)
 	}, func() error {
-		// Last before the epic, so a failure here undoes the two writes above
-		// (the error path below) and leaves no epic changed.
 		if spliceInto == nil {
 			return nil
 		}
@@ -625,13 +598,6 @@ func (a *App) epicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic,
 		return nil
 	}))
 	if err != nil {
-		if headingSynced {
-			_ = a.saveBody(boxID, bodyWas)
-		}
-		if followersSaved {
-			revertAnchorMoves(idx, plan)
-			_ = a.saveIndex(idx)
-		}
 		return nil, nil, nil, nil, err
 	}
 	return before, after, plan, spliced, nil

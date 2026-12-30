@@ -1,12 +1,10 @@
 package app
 
 import (
-	"errors"
 	"strings"
 	"testing"
 
 	"github.com/akira-toriyama/furrow/v12/internal/config"
-	"github.com/akira-toriyama/furrow/v12/internal/core"
 )
 
 // A batch add whose later spec is refused writes NOTHING — not the earlier
@@ -34,24 +32,5 @@ func TestAddManyRefusedSpecWritesNoBody(t *testing.T) {
 	idx, _ := st.Load()
 	if len(idx.Tasks) != 0 {
 		t.Fatalf("tasks written by a refused batch: %d", len(idx.Tasks))
-	}
-}
-
-// refusingIndex is a store whose index save fails after the bodies landed —
-// the duplicate-id and marshal refusals fsstore raises at Save time.
-type refusingIndex struct{ Store }
-
-func (refusingIndex) Save(*core.Index) error { return errors.New("index refused") }
-
-func TestAddTakesBodiesBackWhenTheIndexSaveIsRefused(t *testing.T) {
-	cfg := config.Default()
-	st := newStore(cfg)
-	a := NewWithStore(refusingIndex{st}, cfg, &fixedClock{t: defaultNow})
-	if _, err := a.Add("x", AddOpts{}); err == nil {
-		t.Fatal("the refused index save must surface")
-	}
-	ids, _ := st.ListBodyIDs()
-	if len(ids) != 0 {
-		t.Fatalf("a refused add left bodies behind: %v", ids)
 	}
 }

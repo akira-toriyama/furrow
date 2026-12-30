@@ -454,12 +454,11 @@ func (a *App) noteBodyBefore(id string) {
 }
 
 // settleBodyTouched records the body of id as touched when now differs from
-// what this process found, and as untouched when a write put it back: a
-// command that undoes its own body write when a later save fails
-// (EpicSetSpliced's heading sync) has changed nothing. A body left marked
-// there was committed or journaled with whatever an operator had written
-// into it by hand — a failed command publishing prose that was not its own
-// (t-xcty). bodiesTouched is the set
+// what this process found, and as untouched when a write left it as that: a
+// body marked although the command changed nothing in it was committed or
+// journaled with whatever an operator had written into it by hand — prose
+// that was not the command's own (t-xcty). A write that is put back whole
+// takes its marks with it (App.whole). bodiesTouched is the set
 // AutoCommitFlush passes as SyncOpts.Bodies so autocommit commits the
 // command's OWN body edits even when the file is already tracked.
 func (a *App) settleBodyTouched(id string, now bodyState) {

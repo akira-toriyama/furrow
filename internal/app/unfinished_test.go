@@ -60,6 +60,24 @@ func asProcess(t *testing.T, dir string, cut func(path string) error, write func
 	return false, nil, write(a)
 }
 
+// locked is a holding the board lock until the test ends, as a command that
+// writes holds it from before its first read (LockBoard): only then is a write
+// of several files that fails put back (App.whole). The record of such a write
+// is kept in .local/, which is made here, so that a test comparing the store
+// around the write does not count it.
+func locked(t *testing.T, a *App) *App {
+	t.Helper()
+	if err := ensureLocalDir(a.Dir); err != nil {
+		t.Fatal(err)
+	}
+	unlock, err := a.LockBoard(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(unlock)
+	return a
+}
+
 // beforeFile is a cut that acts just before the n-th file changes.
 func beforeFile(n int, act func() error) func(string) error {
 	seen := 0
@@ -297,6 +315,14 @@ func TestAnchorMoveStoppedPartWayRunsAgain(t *testing.T) {
 		if err == nil && len(plan.Moves) != 5 {
 			t.Errorf("the move moved %d followers, want all 5: a re-run must find the board the first run found", len(plan.Moves))
 		}
+		return err
+	})
+	// With a rename, the heading of the body lands between the followers and
+	// the epic. Failing at any of the seven files leaves all of them as found:
+	// the followers that had moved, and a heading that would otherwise read
+	// as hand-written to every later rename.
+	checkRunsAgain(t, dir, 7, func(a *App) error {
+		_, _, _, err := a.EpicSet(e.ID, EpicSetOpts{Anchor: ptr("2027-01-20"), Title: ptr("relaunch")})
 		return err
 	})
 }

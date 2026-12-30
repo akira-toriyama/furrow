@@ -262,25 +262,6 @@ func applyAnchorMoves(idx *core.Index, plan *AnchorPlan, now time.Time) {
 	}
 }
 
-// revertAnchorMoves puts every moved date back — the best-effort undo of
-// applyAnchorMoves when the epic's own save failed after the followers landed.
-func revertAnchorMoves(idx *core.Index, plan *AnchorPlan) {
-	for _, m := range plan.Moves {
-		t, i := idx.Find(m.ID)
-		if i < 0 {
-			continue
-		}
-		if m.StartMove != nil {
-			from := m.StartMove.From
-			t.Start = &from
-		}
-		if m.DueMove != nil {
-			from := m.DueMove.From
-			t.Due = &from
-		}
-	}
-}
-
 // resolveAnchorRef resolves a task-side `--follows` value: the epic it names,
 // which must exist, and whether it already carries a day (dated). A value
 // that parses as a calendar day is the likeliest slip (the day is what the

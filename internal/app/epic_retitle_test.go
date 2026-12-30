@@ -2,7 +2,7 @@ package app
 
 import (
 	"errors"
-	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -122,12 +122,6 @@ func (b *bodySaves) SaveBody(id, body string) error {
 	return b.Store.SaveBody(id, body)
 }
 
-// refusingBodySave is the body write itself failing (a full disk, a read-only
-// bodies/).
-type refusingBodySave struct{ Store }
-
-func (refusingBodySave) SaveBody(string, string) error { return errors.New("body refused") }
-
 // A refused follower write (the anchor move riding the same call) refuses the
 // rename with it, heading included.
 func TestEpicSetTitleRefusedFollowerSaveLeavesTheHeading(t *testing.T) {
@@ -144,54 +138,30 @@ func TestEpicSetTitleRefusedFollowerSaveLeavesTheHeading(t *testing.T) {
 	}
 }
 
-// A refused heading write refuses the rename — the title stays with the
-// heading — and takes back the followers that had already landed.
-func TestEpicSetTitleRefusedHeadingSaveLeavesTheBox(t *testing.T) {
-	a, _, epic, follower, _, _, _ := anchorFixture(t)
-	wasDue := dueOf(t, a, follower.ID)
-	inner := a.Store
-	a.Store = refusingBodySave{inner}
-	day, title := "2026-11-28", "新会場"
-	if _, _, _, err := a.EpicSet(epic, EpicSetOpts{Anchor: &day, Title: &title}); err == nil {
-		t.Fatal("the refused body save must surface")
-	}
-	a.Store = inner
-	e, _, err := a.Store.LoadEpic(epic)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if e.Title != "会場" || e.Anchor != "2026-11-21" {
-		t.Fatalf("epic landed (title %q, day %s) although its heading was refused", e.Title, e.Anchor)
-	}
-	if got := dueOf(t, a, follower.ID); !got.Equal(wasDue) {
-		t.Fatalf("follower left at %s after the heading was refused (want %s back)", got, wasDue)
-	}
-}
-
-// The epic save failing after the heading landed is the one window left: the
-// old body is put back, so the heading does not run ahead of the title.
+// The epic save failing after the heading landed puts the heading back with
+// the rest of the write, so it does not run ahead of the title, and the body
+// is not counted as one this command changed: committed as its own, it went
+// out with whatever an operator had written into it by hand (t-xcty).
 func TestEpicSetTitleRefusedBoxSavePutsTheHeadingBack(t *testing.T) {
-	seed := newApp()
-	box := mustEpic(t, seed, "old epic", EpicAddOpts{})
-	// A second App on the same store: the one that made the epic has its body
-	// on the books as its own write, and the rename is judged alone.
-	a := NewWithStore(seed.Store, seed.Cfg, seed.Clock)
-	inner := a.Store
-	rec := &bodySaves{Store: inner}
-	a.Store = refusingEpicSave{rec}
-	title := "new epic"
-	if _, _, _, err := a.EpicSet(box, EpicSetOpts{Title: &title}); err == nil {
-		t.Fatal("the refused epic save must surface")
+	t.Parallel()
+	dir, _, epic := proseBoard(t)
+	_, _, err := asProcess(t, dir, beforeFile(2, func() error { return errors.New("disk full") }), func(a *App) error {
+		anHourOn(a)
+		_, _, _, err := a.EpicSet(epic.ID, EpicSetOpts{Title: ptr("next quarter")})
+		if a.TouchedBodies() {
+			t.Errorf("a body written and put back counts as changed: %v", a.bodiesTouched)
+		}
+		return err
+	})
+	if err == nil || !strings.Contains(err.Error(), "disk full") {
+		t.Fatalf("the rename = %v, want the failure of the epic's shard", err)
 	}
-	a.Store = inner
-	if want := []string{"# new epic\n", "# old epic\n"}; !slices.Equal(rec.saved, want) {
-		t.Fatalf("body writes = %q, want %q (the sync, then the way back)", rec.saved, want)
-	}
-	if body, _ := a.Store.LoadBody(box); body != "# old epic\n" {
+	a := openFixed(t, dir)
+	if body, _ := a.Store.LoadBody(epic.ID); body != "# this quarter\n" {
 		t.Fatalf("heading left ahead of the title: %q", body)
 	}
-	if a.TouchedBodies() {
-		t.Errorf("a body written and put back counts as changed: %v", a.bodiesTouched)
+	if e := mustLoadEpic(t, a, epic.ID); e.Title != "this quarter" {
+		t.Fatalf("the refused rename landed: %q", e.Title)
 	}
 }
 
