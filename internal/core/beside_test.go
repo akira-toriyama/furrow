@@ -123,7 +123,7 @@ func TestInsertBesideRefusals(t *testing.T) {
 			}
 			details, _ := fe.Details.(map[string]any)
 			if fe.Code != CodeValidation || fe.Subject != "t-1" || !strings.Contains(fe.Msg, c.msg) || !strings.Contains(fe.Msg, "nothing was written") ||
-				!slices.Equal(fe.Candidates, c.candidates) || details["matches"] != c.matches {
+				!slices.Equal(fe.Candidates, c.candidates) || details["line_matches"] != c.matches {
 				t.Errorf("%+v; want exit 2 saying %q, candidates %q, matches %v", fe, c.msg, c.candidates, c.matches)
 			}
 		})

@@ -532,9 +532,10 @@ func newNoteCmd() *cobra.Command {
 			"  furrow note t-k3m9p --prepend \"2026-10-13 判断: B 案で進める\"\n\n" +
 			"Record progress here, not by a hand edit of the body, which leaves `updated` as\n" +
 			"it was (lint's reconcile-gap reads it).\n\n" +
-			"The text lands as given, as one block set off by a blank line. Only newlines at\n" +
-			"its end are trimmed, and furrow adds no date or heading. A --note on `done`,\n" +
-			"`move` or `set --lane` lands the same way.\n\n" +
+			"The text lands as it was given, with its headings, lists and code fences, as\n" +
+			"one block set off by a blank line. Only the newlines at its end are trimmed,\n" +
+			"and furrow adds no date or heading. A --note on `done`, `move` or `set --lane`\n" +
+			"lands the same way.\n\n" +
 			"--section <heading> puts it at the end of that section, below its subsections.\n" +
 			"Name the heading as `furrow show --section` takes it. The start of one will do,\n" +
 			"so read which it reached: `noted <id> in ## <heading>`, or `section` in JSON. A\n" +
@@ -544,8 +545,8 @@ func newNoteCmd() *cobra.Command {
 			"--before <text> and --after <text> put it beside the one line that holds <text>:\n" +
 			"`noted <id> before \"<line>\"`. No such line, or several, is exit 2, with the near\n" +
 			"ones in candidates. So is a place inside a code fence, an HTML comment, a\n" +
-			"paragraph or a table, and one inside a list item when the note is not indented\n" +
-			"as the item's text is.\n\n" +
+			"paragraph or a table, or inside a list item unless the note is indented to\n" +
+			"match.\n\n" +
 			"A note that leaves a code fence or an HTML comment open ahead of later text, or\n" +
 			"adds a heading after one left open, is exit 2, and the error says how to close\n" +
 			"it.\n\n" +
@@ -644,9 +645,9 @@ func newNoteCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&prepend, "prepend", false, "put the paragraph first, below the # title line")
 	cmd.Flags().StringVar(&file, "file", "", "read the note from this file instead of <text> ('-' reads stdin)")
-	cmd.Flags().StringVar(&before, "before", "", "put the paragraph right before the one line that holds this text")
-	cmd.Flags().StringVar(&after, "after", "", "put the paragraph right after the one line that holds this text")
-	section.register(cmd, "put the paragraph at the end of the section under this heading, or the one that begins so")
+	cmd.Flags().StringVar(&before, "before", "", "put the paragraph right before the line that holds this text")
+	cmd.Flags().StringVar(&after, "after", "", "put the paragraph right after the line that holds this text")
+	section.register(cmd, "put the paragraph at the end of the section under this heading")
 	hintDashText(cmd, 1, "a text starting with '-' needs a `--` separator, or stdin: furrow note <id> -- \"<text>\", or pipe the text to furrow note <id> -")
 	return cmd
 }

@@ -117,7 +117,7 @@ func lineNamed(id, body, ref string) (start int, line string, err error) {
 			e.Candidates = lines[:mostLines]
 			e.Msg += fmt.Sprintf(" (the first %d of %d)", mostLines, len(lines))
 		}
-		e.Details = map[string]any{"matches": len(hits)}
+		e.Details = map[string]any{"line_matches": len(hits)}
 		return 0, "", e
 	}
 	switch {
