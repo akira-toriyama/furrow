@@ -1162,7 +1162,7 @@ func (s *syncRun) autocommit(opts SyncOpts) error {
 	// body they meant stayed pending). The candidates are the modified bodies,
 	// the ones the operator could have meant.
 	if len(opts.Bodies) > 0 {
-		if err := a.guardBodyIDs(s.spec, changes, opts.Bodies); err != nil {
+		if opts.Bodies, err = a.guardBodyIDs(s.spec, changes, opts.Bodies); err != nil {
 			return err
 		}
 	}
@@ -1881,55 +1881,139 @@ func (s *syncRun) upgradeArrived() bool {
 }
 
 // guardBodyIDs refuses a --include-body id that names neither a task on the hot board nor
-// an epic. Both keep their prose in bodies/<id>.md, and refusing an epic's id
-// left --all-bodies, which sweeps a co-located operator's WIP, as the only way
-// to publish a hand-edited epic body (t-8k4t). An id is matched exactly, never
-// resolved by prefix, title or case: partitionSync matches --include-body against
-// bodies/<id>.md by name, so a resolved ref would commit nothing and leave the
-// meant body pending, the silent ignore this guard exists to stop. A record is
-// accepted whatever its body's git state, so the retry of a sync that
-// committed the body and then lost its push runs with the same --include-body. A body no
-// record owns (lint's orphan-body) is refused even when it is dirty: it is to
-// be filed or removed, not published as it stands. Validation (exit 2): the
-// flag is wrong, not the board. Candidates are the ids whose tracked bodies
+// an epic, and returns the ids as their records spell them. Both keep their
+// prose in bodies/<id>.md, and refusing an epic's id left --all-bodies, which
+// sweeps a co-located operator's WIP, as the only way to publish a hand-edited
+// epic body (t-8k4t). An id is taken in any letter case, as every other command
+// takes one (core.Index.ResolveID), and never by prefix or title. The spelling
+// returned is the record's: partitionSync matches --include-body against
+// bodies/<id>.md by name, so the id as typed in another case committed nothing
+// and left the meant body pending, the silent ignore this guard exists to stop.
+// A record is accepted whatever its body's git state, so the retry of a sync
+// that committed the body and then lost its push runs with the same
+// --include-body.
+//
+// A body no record owns (lint's orphan-body) is refused even when it is dirty:
+// it is to be filed or removed, not published as it stands, and the refusal
+// says so (OrphanBodyWayOn). Validation (exit 2): the flag is wrong, not the
+// board. Candidates are the ids --include-body would take whose tracked bodies
 // are modified, the ones furrow wrote included: the ones the operator could
-// have meant.
-func (a *App) guardBodyIDs(spec string, changes []gitrepo.Change, ids []string) error {
-	if err := requireNonBlank("", "--include-body", ids); err != nil {
-		return err
+// have meant. A modified body with no owner is not among them. It was, and the
+// note of the sync before had named it too (cli's pendingBodiesNotes), so the
+// reader was sent from the note to this refusal and back.
+func (a *App) guardBodyIDs(spec string, changes []gitrepo.Change, refs []string) (ids []string, err error) {
+	if err := requireNonBlank("", "--include-body", refs); err != nil {
+		return nil, err
 	}
 	idx, err := a.load()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	var epics map[string]*core.Epic
+	var epics []core.Epic
+	read := false
 	var unknown []string
-	for _, id := range ids {
-		if _, i := idx.Find(id); i >= 0 {
+	for _, ref := range refs {
+		if id := idx.ResolveID(ref); idx.Has(id) {
+			ids = append(ids, id)
 			continue
 		}
-		if epics == nil { // only an id no task answers pays for the epic read
-			loaded, err := a.Store.LoadEpics()
-			if err != nil {
-				return err
+		if !read { // only an id no task answers pays for the epic read
+			if epics, err = a.Store.LoadEpics(); err != nil {
+				return nil, err
 			}
-			epics = core.EpicsByID(loaded)
+			read = true
 		}
-		if epics[id] == nil {
-			unknown = append(unknown, id)
+		if hits := epicsByWholeID(ref, epics); len(hits) == 1 {
+			ids = append(ids, hits[0])
+			continue
 		}
+		unknown = append(unknown, ref)
 	}
 	if len(unknown) == 0 {
-		return nil
+		return ids, nil
+	}
+	have, err := a.Store.ListBodyIDs()
+	if err != nil {
+		return nil, err
+	}
+	// As written: a ref that names a body file in another letter case names
+	// another file, wherever the disk tells the two apart.
+	orphans := slices.DeleteFunc(slices.Clone(unknown), func(ref string) bool { return !slices.Contains(have, ref) })
+	msg := fmt.Sprintf("--include-body names no task or epic on this board: %s — nothing was committed", strings.Join(unknown, ", "))
+	if len(orphans) > 0 {
+		msg += fmt.Sprintf(". %s: --include-body does not take one. %s", orphanBodiesNamed(a.Dir, orphans), OrphanBodyWayOn)
 	}
 	_, _, pending, _ := partitionSync(spec, changes, SyncOpts{})
-	return &core.Error{
+	return nil, &core.Error{
 		Code:       core.CodeValidation,
 		Kind:       core.KindValidation,
 		Subject:    unknown[0],
-		Msg:        fmt.Sprintf("--include-body names no task or epic on this board: %s — nothing was committed", strings.Join(unknown, ", ")),
-		Candidates: pending,
+		Msg:        msg,
+		Candidates: ownedBodies(idx, epics, pending),
 	}
+}
+
+// OrphanBodyWayOn is the way on from a hand-edited body that no task or epic
+// owns, for the refusal of --include-body and for the note of a sync that left
+// one pending. Sync publishes the removal of any body (partitionSync), so both
+// ends such an edit can come to pass through deleting the file.
+const OrphanBodyWayOn = "Delete the file, after `furrow add \"<title>\" --body-file <path>` has filed its text as a task " +
+	"where that text is still wanted: the next furrow sync publishes the removal"
+
+// orphanBodiesNamed names the body files of ids for a message, each by a path
+// that a command can be given, as one shell word.
+func orphanBodiesNamed(dir string, ids []string) string {
+	paths := make([]string, len(ids))
+	for i, id := range ids {
+		paths[i] = core.ShellQuote(filepath.Join(dir, filepath.FromSlash(core.BodyPath(id))))
+	}
+	if len(paths) == 1 {
+		return paths[0] + " is a body that no task or epic owns (lint's orphan-body)"
+	}
+	return strings.Join(paths, ", ") + " are bodies that no task or epic owns (lint's orphan-body)"
+}
+
+// ownedBodies returns those of ids that a task of idx or one of epics holds as
+// its id, in their order; nil for none.
+func ownedBodies(idx *core.Index, epics []core.Epic, ids []string) []string {
+	var owned []string
+	byID := core.EpicsByID(epics)
+	for _, id := range ids {
+		if idx.Has(id) || byID[id] != nil {
+			owned = append(owned, id)
+		}
+	}
+	return owned
+}
+
+// OrphanBodies splits ids, the ids of body files a sync left pending, into the
+// ones a task or an epic of the board owns and the ones none does (lint's
+// orphan-body), each in the order given. named is the clause that names the
+// files of the second list, "" when it is empty. A read that fails says that
+// every body has its owner: the caller words a note, and then words the one it
+// has for any pending body.
+func (a *App) OrphanBodies(ids []string) (owned, orphans []string, named string) {
+	if len(ids) == 0 {
+		return nil, nil, ""
+	}
+	idx, err := a.Store.Load()
+	if err != nil {
+		return ids, nil, ""
+	}
+	epics, err := a.Store.LoadEpics()
+	if err != nil {
+		return ids, nil, ""
+	}
+	owned = ownedBodies(idx, epics, ids)
+	for _, id := range ids {
+		if !slices.Contains(owned, id) {
+			orphans = append(orphans, id)
+		}
+	}
+	if len(orphans) == 0 {
+		return ids, nil, ""
+	}
+	return owned, orphans, orphanBodiesNamed(a.Dir, orphans)
 }
 
 // SyncSummary renders the progress as one terse human line (stdout, non-JSON

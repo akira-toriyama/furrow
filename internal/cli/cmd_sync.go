@@ -30,23 +30,36 @@ func boardScopeRepo(a *app.App) string {
 	return ""
 }
 
-// pendingBodiesNote is the stderr nudge when a sync deliberately left modified
-// bodies uncommitted. It leads with the SAFE option (--include-body <id>, commits only what
-// you name) and attaches --all-bodies' "yours-alone" precondition inline (t-nk62)
-// — furrow must not offer --all-bodies as an equal one-word shortcut an agent
-// reaches for on a shared checkout, sweeping a co-operator's WIP under it.
-func pendingBodiesNote(ids []string) string {
-	return fmt.Sprintf("note: %d body edit(s) left uncommitted — commit yours with `furrow sync --include-body <id>` (%s); --all-bodies commits ALL dirty bodies and is safe only on a checkout that is yours alone",
-		len(ids), strings.Join(ids, ", "))
+// pendingBodiesNotes are the stderr nudges when a sync deliberately left
+// modified bodies uncommitted. The first leads with the SAFE option
+// (--include-body <id>, commits only what you name) and attaches --all-bodies'
+// "yours-alone" precondition inline (t-nk62) — furrow must not offer
+// --all-bodies as an equal one-word shortcut an agent reaches for on a shared
+// checkout, sweeping a co-operator's WIP under it.
+//
+// A body that no task or epic owns has a line of its own: --include-body
+// refuses its id, and the one line named it for that flag all the same.
+func pendingBodiesNotes(a *app.App, ids []string) []string {
+	owned, orphans, named := a.OrphanBodies(ids)
+	var notes []string
+	if len(owned) > 0 {
+		notes = append(notes, fmt.Sprintf("note: %d body edit(s) left uncommitted — commit yours with `furrow sync --include-body <id>` (%s); --all-bodies commits ALL dirty bodies and is safe only on a checkout that is yours alone",
+			len(owned), strings.Join(owned, ", ")))
+	}
+	if len(orphans) > 0 {
+		notes = append(notes, fmt.Sprintf("note: %d body edit(s) left uncommitted that --include-body does not take — %s. %s",
+			len(orphans), named, app.OrphanBodyWayOn))
+	}
+	return notes
 }
 
 // unpublishedNotes are the remedy lines for what a --pull-only sync left in the
 // checkout (progress key `unpublished`), one for each command that publishes a
 // part of it: the plain sync for the commits and the files furrow wrote, and
-// the line a plain sync prints itself for the hand-edited bodies it leaves
-// (pendingBodiesNote). A part that is empty has no line. On a board with no
+// the lines a plain sync prints itself for the hand-edited bodies it leaves
+// (pendingBodiesNotes). A part that is empty has no line. On a board with no
 // remote (local_only) there are only files, and the plain sync commits them.
-func unpublishedNotes(u app.Unpublished, local bool) []string {
+func unpublishedNotes(a *app.App, u app.Unpublished, local bool) []string {
 	var parts, notes []string
 	if u.Commits > 0 {
 		parts = append(parts, fmt.Sprintf("%d commit(s)", u.Commits))
@@ -61,10 +74,7 @@ func unpublishedNotes(u app.Unpublished, local bool) []string {
 			notes = append(notes, fmt.Sprintf("--pull-only published nothing, and this checkout holds %s the remote lacks — a plain `furrow sync` publishes them", held))
 		}
 	}
-	if len(u.PendingBodies) > 0 {
-		notes = append(notes, pendingBodiesNote(u.PendingBodies))
-	}
-	return notes
+	return append(notes, pendingBodiesNotes(a, u.PendingBodies)...)
 }
 
 // syncScope builds the strict repo scope for the JSON's revisit summary: the
@@ -202,7 +212,7 @@ func newSyncCmd() *cobra.Command {
 			"  meta-missing          meta.json is deleted in this checkout\n" +
 			"  body-conflict-marker  a body to commit still carries conflict markers\n" +
 			"  validation            --include-body names no task or epic of the board;\n" +
-			"                        candidates lists the modified bodies\n" +
+			"                        candidates lists their modified bodies\n" +
 			"  a read's kind, exit   the board does not read here, and the sync has\n" +
 			"                        something to send. With nothing to send, or with\n" +
 			"                        --pull-only, it goes on: a repair arrives that way\n" +
@@ -314,11 +324,11 @@ func newSyncCmd() *cobra.Command {
 			if c := prog.ClearedRebase; c != nil {
 				stderrNote(clearedRebaseNote(*c))
 			}
-			if len(prog.PendingBodies) > 0 {
-				stderrNote(pendingBodiesNote(prog.PendingBodies))
+			for _, note := range pendingBodiesNotes(a, prog.PendingBodies) {
+				stderrNote(note)
 			}
 			if prog.Unpublished != nil {
-				for _, note := range unpublishedNotes(*prog.Unpublished, prog.LocalOnly) {
+				for _, note := range unpublishedNotes(a, *prog.Unpublished, prog.LocalOnly) {
 					stderrNote(note)
 				}
 			}
