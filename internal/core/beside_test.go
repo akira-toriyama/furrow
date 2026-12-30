@@ -108,6 +108,7 @@ func TestInsertBesideRefusals(t *testing.T) {
 		{"in a paragraph, from its first line", besideBody, "intro, first", true, "n", "pass that one to --after", []string{"intro, second line"}, nil},
 		{"in an item's paragraph", besideBody, "- item a", true, "n", "in the middle of a paragraph", []string{"  goes on"}, nil},
 		{"in a table", besideBody, "| 1 | 2 |", false, "n", "a paragraph or a table", []string{"| a | b |"}, nil},
+		{"above a line too deep to begin a list", "a\n    - b\n", "a", true, "n", "in the middle of a paragraph", []string{"    - b"}, nil},
 		{"above the underline of a heading", "Title\n---\n", "Title", true, "n", "a paragraph or a table", []string{"---"}, nil},
 		{"between an item and what is below it", besideBody, "  goes on", true, "- n", "by 2 spaces", nil, nil},
 		{"between an item and the rest of it", besideBody, "more of b", false, "  n\n\nn", "by 2 spaces", nil, nil},
