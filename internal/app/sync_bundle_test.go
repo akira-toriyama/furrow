@@ -144,7 +144,7 @@ func TestSyncOnARepoWithNoCommitsNamesTheFirstCommit(t *testing.T) {
 		want := "branch main in " + top + " has no commits yet — nothing to pull from or push to, so nothing was committed. " +
 			"To share this board, " +
 			addRemote + "make the first commit and track a remote branch (`git -C " + top + " commit --allow-empty -m 'first commit'`, then `git -C " + top + " push -u origin main`), " +
-			"then re-run furrow sync. " + keepStandalone
+			"then re-run `furrow sync`. " + keepStandalone
 		if fe.Msg != want {
 			t.Errorf("%s: message =\n%s\nwant\n%s", c.name, fe.Msg, want)
 		}
@@ -181,7 +181,7 @@ func TestSyncAfterTheFirstCommitAndPushOfAnEmptyClone(t *testing.T) {
 	_, err := a.Sync(context.Background(), SyncOpts{})
 	fe := core.AsError(err)
 	want := "branch main in " + top + " tracks no upstream — nothing to pull from or push to, so nothing was committed. " +
-		"To share this board, track a remote branch (`git -C " + top + " push -u origin main`), then re-run furrow sync. " + keepStandalone
+		"To share this board, track a remote branch (`git -C " + top + " push -u origin main`), then re-run `furrow sync`. " + keepStandalone
 	if fe == nil || fe.Kind != core.KindSyncNoUpstream || fe.Msg != want {
 		t.Fatalf("a commit that was never pushed: want sync-no-upstream with\n%s\ngot %+v", want, err)
 	}

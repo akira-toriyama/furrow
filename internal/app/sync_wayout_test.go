@@ -746,8 +746,8 @@ func TestSyncPrintsGitCommandsThatRunInAPathWithASpace(t *testing.T) {
 	})
 
 	for name, msg := range map[string]string{
-		"a foreign rebase":     rebaseBusy("/boards/my board").Msg,
-		"an abort that failed": gitAbortFailed(os.ErrInvalid, os.ErrInvalid, nil, "/boards/my board").Error(),
+		"a foreign rebase":     rebaseBusy("/boards/my board", syncAgain(false)).Msg,
+		"an abort that failed": gitAbortFailed(os.ErrInvalid, os.ErrInvalid, nil, "/boards/my board", syncAgain(false)).Error(),
 	} {
 		if !strings.Contains(msg, "`git -C '/boards/my board' ") {
 			t.Errorf("%s: the command is printed with the path bare: %s", name, msg)
@@ -783,7 +783,7 @@ func TestSyncNamesTheUntrackedFileUpstreamAddedAFileOver(t *testing.T) {
 			t.Errorf("the message says %q of a pull that wrote no file: %s", not, fe.Msg)
 		}
 	}
-	if !strings.HasSuffix(fe.Msg, "then re-run furrow sync") {
+	if !strings.HasSuffix(fe.Msg, "then re-run `furrow sync`") {
 		t.Errorf("the message must end with its way out: %s", fe.Msg)
 	}
 	assertNoPullRecord(t, cloneB)
@@ -822,7 +822,7 @@ func TestSyncNamesTheUntrackedFileAReplayedCommitAdds(t *testing.T) {
 	if fe == nil || fe.Kind != core.KindGitFailed || p.Pulled {
 		t.Fatalf("Sync = %+v, %v; want git-failed", p, err)
 	}
-	if !strings.Contains(fe.Msg, "added my notes.md, and there is an untracked file") || !strings.HasSuffix(fe.Msg, "(or delete it), then re-run furrow sync") {
+	if !strings.Contains(fe.Msg, "added my notes.md, and there is an untracked file") || !strings.HasSuffix(fe.Msg, "(or delete it), then re-run `furrow sync`") {
 		t.Errorf("the message must name the file and end with its way out: %s", fe.Msg)
 	}
 	if got := gittest.RunGit(t, git, cloneB, "rev-parse", "HEAD"); got != head || readFile(t, cloneB, "my notes.md") != "" {
@@ -865,7 +865,7 @@ func TestSyncSaysWhatAPreRebaseHookRefusedAndTheWayOn(t *testing.T) {
 					t.Errorf("the message must say %q: %s", want, fe.Msg)
 				}
 			}
-			if !strings.HasSuffix(fe.Msg, "then re-run furrow sync") {
+			if !strings.HasSuffix(fe.Msg, "then re-run `furrow sync`") {
 				t.Errorf("the message must end with its way on: %s", fe.Msg)
 			}
 			if d, _ := fe.Details.(map[string]any); d["command"] != "git rebase" || !strings.Contains(d["stderr"].(string), said) {
@@ -914,7 +914,7 @@ func TestSyncLeavesWhatIsInTheWayOfUpstreamsFile(t *testing.T) {
 			_, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{})
 			fe := core.AsError(err)
 			if fe == nil || fe.Kind != core.KindGitFailed || !strings.Contains(fe.Msg, "upstream added notes") ||
-				!strings.HasSuffix(fe.Msg, "then re-run furrow sync") || strings.Contains(fe.Msg, "git had begun to write") {
+				!strings.HasSuffix(fe.Msg, "then re-run `furrow sync`") || strings.Contains(fe.Msg, "git had begun to write") {
 				t.Fatalf("Sync = %v; want git-failed that names what is in the way, and nothing about files git wrote", err)
 			}
 			for path, want := range inTheWay {

@@ -95,6 +95,11 @@ type Repo struct {
 	git  string // resolved git binary
 	top  string // absolute path of the work-tree toplevel
 	spec string // the directory Open was given, relative to top (DirSpec)
+
+	// Again is the sync that a message with a way on names as the command to run
+	// again, in backticks: the plain one, unless the sync that opened this Repo
+	// is another (app's syncRun.again).
+	Again string
 }
 
 // Open locates the git repository enclosing dir (typically the .furrow
@@ -124,7 +129,7 @@ func Open(ctx context.Context, dir string) (*Repo, error) {
 	if spec == "" {
 		spec = "."
 	}
-	return &Repo{git: git, top: strings.TrimSpace(top), spec: spec}, nil
+	return &Repo{git: git, top: strings.TrimSpace(top), spec: spec, Again: "`furrow sync`"}, nil
 }
 
 // Toplevel returns the work-tree root the repo was resolved to.
@@ -1005,19 +1010,19 @@ func (r *Repo) RebaseUpstream(ctx context.Context, upstream string, rule *NoLine
 			return gitFailed("git rebase: the index has no %s, and the working tree does (`git rm --cached` leaves that): "+
 				"the rebase sets this checkout's uncommitted files aside first, and git refuses to reset over a file it "+
 				"does not track. Track again what was removed with `git -C %s add -- %s`, or move it out of the working "+
-				"tree, then re-run furrow sync", strings.Join(files, ", "), core.ShellQuote(r.top), shellWords(files))
+				"tree, then re-run %s", strings.Join(files, ", "), core.ShellQuote(r.top), shellWords(files), r.Again)
 		}
 		files := slices.Concat(untrackedUnder(stderr, "checkout"), untrackedUnder(stderr, "merge"), untrackedDirs(stderr))
 		if len(files) > 0 && !unbegun && r.RebaseInProgress(ctx) {
 			// Past the checkout of upstream's tip: what git could not write is
 			// a commit of this checkout's, and one after it removes the file.
-			return stoppedOver(files, fmt.Sprintf("git rebase: a commit of this checkout that upstream lacks added %s, and "+
+			return r.stoppedOver(files, fmt.Sprintf("git rebase: a commit of this checkout that upstream lacks added %s, and "+
 				"there is an untracked file there now, which git refuses to overwrite as it replays that commit",
 				strings.Join(files, ", ")))
 		}
 		if len(files) > 0 {
 			// git's first line ends at the colon, and the names are on the next.
-			return stoppedOver(files, fmt.Sprintf("git rebase: upstream added %s, and this checkout has an untracked file "+
+			return r.stoppedOver(files, fmt.Sprintf("git rebase: upstream added %s, and this checkout has an untracked file "+
 				"there, which git refuses to overwrite: nothing was rebased", strings.Join(files, ", ")))
 		}
 		if words, _, refused := strings.Cut(stderr, hookRefusedRebase); refused {
@@ -1048,10 +1053,10 @@ type untrackedStop struct {
 func (e *untrackedStop) Error() string { return e.failure.Msg }
 func (e *untrackedStop) Unwrap() error { return e.failure }
 
-func stoppedOver(files []string, found string) *untrackedStop {
+func (r *Repo) stoppedOver(files []string, found string) *untrackedStop {
 	it := itOrThem(len(files))
 	return &untrackedStop{files: files, found: found, failure: gitFailed("%s. Move %s out of the working tree (or delete %s), "+
-		"then re-run furrow sync", found, it, it)}
+		"then re-run %s", found, it, it, r.Again)}
 }
 
 // UntrackedWayOn is err with wayOn, a sentence without its full stop, in place

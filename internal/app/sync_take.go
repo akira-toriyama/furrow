@@ -296,10 +296,14 @@ func codeSpan(cmd string) string {
 	return fence + cmd + fence
 }
 
-// again is the sync that stopped, as the command to type: the plain one would
+// again is the sync that stopped, as the command to type: every message that
+// says to run it again names it by this, those of gitrepo too (Repo.Again).
+func (s *syncRun) again() string { return syncAgain(s.pullOnly) }
+
+// syncAgain is syncRun.again for a sync of either mode: the plain one would
 // publish what the operator who passed --pull-only kept back.
-func (s *syncRun) again() string {
-	if s.pullOnly {
+func syncAgain(pullOnly bool) string {
+	if pullOnly {
 		return "`furrow sync --pull-only`"
 	}
 	return "`furrow sync`"

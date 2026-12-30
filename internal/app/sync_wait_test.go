@@ -132,10 +132,13 @@ func TestSyncSaysWhatItWaitsFor(t *testing.T) {
 		git, clone, a, h := waitingBoard(t)
 		gittest.RunGit(t, git, clone, "config", "protocol.ext.allow", "always")
 		gittest.RunGit(t, git, clone, "remote", "set-url", "origin", "ext::sh -c exec% sleep% 30% 2>/dev/null")
+		if _, err := openBoard(t, clone).Sync(context.Background(), SyncOpts{PullOnly: true}); err == nil || !strings.Contains(err.Error(), "Nothing is lost: re-run `furrow sync --pull-only`") {
+			t.Errorf("Sync --pull-only with a remote that never answers = %v, want it to name itself as the sync to run again", err)
+		}
 		p, err := a.Sync(context.Background(), SyncOpts{})
 		fe := core.AsError(err)
 		if !errors.Is(err, gitrepo.ErrStopped) || fe == nil || fe.Kind != core.KindGitFailed || !fe.Retryable ||
-			!strings.HasPrefix(fe.Msg, "git fetch from origin was stopped after 400ms") || !strings.Contains(fe.Msg, "Nothing is lost: re-run 'furrow sync'") || !strings.HasSuffix(fe.Msg, " fetch origin`, with no limit, first") {
+			!strings.HasPrefix(fe.Msg, "git fetch from origin was stopped after 400ms") || !strings.Contains(fe.Msg, "Nothing is lost: re-run `furrow sync`") || !strings.HasSuffix(fe.Msg, " fetch origin`, with no limit, first") {
 			t.Fatalf("Sync with a remote that never answers = %v (%+v), want a retryable git-failed: the fetch stopped, and the way on", err, fe)
 		}
 		if !p.Committed || p.Pulled || p.Pushed {

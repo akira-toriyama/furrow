@@ -107,7 +107,7 @@ func TestSyncPutsBackWhatItsRebaseLeftHalfWritten(t *testing.T) {
 	if fe == nil || fe.Kind != core.KindGitFailed || !p.Committed || p.Pulled || p.Pushed {
 		t.Fatalf("Sync = %+v, %v; want git-failed after the commit", p, err)
 	}
-	for _, want := range []string{"Permission denied", "back as this checkout had", DirName + "/tasks/" + noted + ".json", "re-run furrow sync"} {
+	for _, want := range []string{"Permission denied", "back as this checkout had", DirName + "/tasks/" + noted + ".json", "re-run `furrow sync`"} {
 		if !strings.Contains(fe.Msg, want) {
 			t.Errorf("the message must carry %q: %s", want, fe.Msg)
 		}

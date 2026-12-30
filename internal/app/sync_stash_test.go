@@ -102,7 +102,7 @@ func TestSyncReportsStrandedAutostashOnCleanRebase(t *testing.T) {
 	}
 	top := core.ShellQuote(strings.TrimSpace(gittest.RunGit(t, git, cloneB, "rev-parse", "--show-toplevel")))
 	for _, want := range []string{"which is in the working tree now (notes.md)", "`git -C " + top + " add`",
-		"`git -C " + top + " stash drop 'stash@{0}'`", "then re-run furrow sync", "nothing was pushed"} {
+		"`git -C " + top + " stash drop 'stash@{0}'`", "then re-run `furrow sync`", "nothing was pushed"} {
 		if !strings.Contains(fe.Msg, want) {
 			t.Errorf("the message must carry %q: %s", want, fe.Msg)
 		}
@@ -435,7 +435,7 @@ func TestAStrandedConflictOverAFileOneSideRemovedNamesWhatGoesThrough(t *testing
 					"Resolve the conflict markers in both.md and `git -C " + top + " add` each file",
 					tc.said + ": `git -C " + top + " " + tc.first + " -- notes.md` ",
 					"and `git -C " + top + " " + tc.instead + " -- <path>` ",
-					"After that, drop the copy with `git -C " + top + " stash drop 'stash@{0}'`, then re-run furrow sync",
+					"After that, drop the copy with `git -C " + top + " stash drop 'stash@{0}'`, then re-run `furrow sync`",
 				} {
 					if !strings.Contains(fe.Msg, want) {
 						t.Errorf("the message must carry %q: %s", want, fe.Msg)
