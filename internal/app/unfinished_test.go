@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 
@@ -125,7 +125,7 @@ func boardNow(t *testing.T, dir string, base map[string][]byte) map[string]strin
 			}
 		}
 	}
-	sort.Strings(ids)
+	slices.Sort(ids)
 	// Two tasks minted from one must not fold into one name: that is the
 	// fork a close run twice leaves. Nor two of one title: an add run twice.
 	rename, minted := map[string]string{}, map[string]int{}
@@ -165,7 +165,7 @@ func diffBoards(got, want map[string]string) string {
 			lines = append(lines, "extra "+name+":\n"+got[name])
 		}
 	}
-	sort.Strings(lines)
+	slices.Sort(lines)
 	return strings.Join(lines, "\n")
 }
 

@@ -27,7 +27,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v12/internal/core"
@@ -111,7 +110,7 @@ func mintedSince(ctx context.Context, r *gitrepo.Repo, spec, base, rev string) m
 		}
 	}
 	for _, ids := range minted {
-		sort.Strings(ids)
+		slices.Sort(ids)
 	}
 	return minted
 }
@@ -158,7 +157,7 @@ func forkedFrom(local, upstream map[string][]string) []string {
 			out = append(out, from)
 		}
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out
 }
 
@@ -194,7 +193,7 @@ func endedUpstream(ctx context.Context, r *gitrepo.Repo, spec, base, upstream st
 		}
 		out = append(out, from)
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out
 }
 
@@ -333,7 +332,7 @@ func closeDisputes(ctx context.Context, r *gitrepo.Repo, spec, local, upstream s
 	if len(ds) == 0 {
 		return nil, false
 	}
-	sort.Slice(ds, func(i, j int) bool { return ds[i].Path < ds[j].Path })
+	slices.SortFunc(ds, func(a, b closeDispute) int { return strings.Compare(a.Path, b.Path) })
 
 	base := r.MergeBase(ctx, "HEAD", upstream)
 	if base == "" {

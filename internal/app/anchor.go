@@ -2,7 +2,7 @@ package app
 
 import (
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -208,8 +208,8 @@ func (a *App) moveFollower(t *core.Task, days int) (*TaskMove, error) {
 // both), and lint names them (anchor-undated, anchor-on-repeat) before this
 // does; details carries each list so the fix is one selection.
 func followerRefusalErr(epic string, undated, repeating []string) *core.Error {
-	sort.Strings(undated)
-	sort.Strings(repeating)
+	slices.Sort(undated)
+	slices.Sort(repeating)
 	var parts []string
 	details := map[string]any{}
 	if len(undated) > 0 {

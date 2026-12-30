@@ -1,13 +1,13 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v12/internal/config"
@@ -62,7 +62,7 @@ func doctorCodeList() []string {
 	for c := range doctorCodes {
 		out = append(out, c)
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out
 }
 
@@ -778,13 +778,7 @@ func doctorResolutions(r *DoctorReport, cwd string, assertDirs []string) []core.
 // then message — lint's determinism rule with doctor's third level ranked last.
 func sortDoctorProblems(ps []core.Problem) {
 	rank := map[string]int{core.SevError: 0, core.SevWarn: 1, SevInfo: 2}
-	sort.SliceStable(ps, func(i, j int) bool {
-		if ps[i].Severity != ps[j].Severity {
-			return rank[ps[i].Severity] < rank[ps[j].Severity]
-		}
-		if ps[i].ID != ps[j].ID {
-			return ps[i].ID < ps[j].ID
-		}
-		return ps[i].Msg < ps[j].Msg
+	slices.SortStableFunc(ps, func(a, b core.Problem) int {
+		return cmp.Or(cmp.Compare(rank[a.Severity], rank[b.Severity]), strings.Compare(a.ID, b.ID), strings.Compare(a.Msg, b.Msg))
 	})
 }

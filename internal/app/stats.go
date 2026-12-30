@@ -1,7 +1,9 @@
 package app
 
 import (
-	"sort"
+	"cmp"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/akira-toriyama/furrow/v12/internal/core"
@@ -207,11 +209,8 @@ func (a *App) statsWindow(o QueryOpts, idx, arcIdx *core.Index, arcBody func(str
 	}
 
 	chrono := func(ss []stamp) []string {
-		sort.Slice(ss, func(i, j int) bool {
-			if !ss[i].at.Equal(ss[j].at) {
-				return ss[i].at.Before(ss[j].at)
-			}
-			return ss[i].id < ss[j].id
+		slices.SortFunc(ss, func(a, b stamp) int {
+			return cmp.Or(a.at.Compare(b.at), strings.Compare(a.id, b.id))
 		})
 		out := make([]string, len(ss))
 		for i, s := range ss {
@@ -254,7 +253,7 @@ func laneHistogram(lanes []string, counts map[string]int) []StatCount {
 			extra = append(extra, k)
 		}
 	}
-	sort.Strings(extra)
+	slices.Sort(extra)
 	for _, k := range extra {
 		out = append(out, StatCount{Key: k, Count: counts[k]})
 	}
@@ -268,11 +267,8 @@ func sortedCounts(m map[string]int) []StatCount {
 	for k, v := range m {
 		out = append(out, StatCount{Key: k, Count: v})
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Count != out[j].Count {
-			return out[i].Count > out[j].Count
-		}
-		return out[i].Key < out[j].Key
+	slices.SortFunc(out, func(a, b StatCount) int {
+		return cmp.Or(cmp.Compare(b.Count, a.Count), strings.Compare(a.Key, b.Key))
 	})
 	return out
 }

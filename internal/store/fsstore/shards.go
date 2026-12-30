@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"os"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v12/internal/core"
@@ -141,7 +140,7 @@ func staleShards[T any](s *Store, k core.Shards[T]) ([]string, error) {
 			stale = append(stale, m.stem)
 		}
 	}
-	sort.Strings(stale)
+	slices.Sort(stale)
 	return stale, nil
 }
 

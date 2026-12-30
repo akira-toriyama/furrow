@@ -15,7 +15,7 @@ package app
 
 import (
 	"context"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v12/internal/core"
@@ -463,7 +463,7 @@ func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec s
 			}
 		}
 	}
-	sort.Strings(merged)
+	slices.Sort(merged)
 	return merged, nil, nil
 }
 
@@ -474,7 +474,7 @@ func conflictPaths(cs []shardConflict) []string {
 	for _, c := range cs {
 		paths = append(paths, c.Path)
 	}
-	sort.Strings(paths)
+	slices.Sort(paths)
 	return paths
 }
 

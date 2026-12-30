@@ -22,7 +22,6 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -245,7 +244,7 @@ func (r *Repo) DirtyChanges(ctx context.Context, pathspec string) ([]Change, err
 		path := l[3:]
 		changes = append(changes, Change{Path: filepath.ToSlash(path), Untracked: l[0] == '?' && l[1] == '?', Deleted: l[0] == 'D' || l[1] == 'D'})
 	}
-	sort.Slice(changes, func(i, j int) bool { return changes[i].Path < changes[j].Path })
+	slices.SortFunc(changes, func(a, b Change) int { return strings.Compare(a.Path, b.Path) })
 	return changes, nil
 }
 
@@ -1236,7 +1235,7 @@ func (r *Repo) ConflictedPaths(ctx context.Context) []string {
 			paths = append(paths, p)
 		}
 	}
-	sort.Strings(paths)
+	slices.Sort(paths)
 	return paths
 }
 
@@ -1306,7 +1305,7 @@ func (r *Repo) StashedPaths(ctx context.Context, commit string) []string {
 			paths = append(paths, filepath.ToSlash(l))
 		}
 	}
-	sort.Strings(paths)
+	slices.Sort(paths)
 	return paths
 }
 

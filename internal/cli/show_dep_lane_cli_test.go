@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"testing"
 
@@ -443,7 +442,7 @@ func TestCLIShowNoBodyJSONIsAnLsRowPlusBlocks(t *testing.T) {
 		for k := range r {
 			out = append(out, k)
 		}
-		sort.Strings(out)
+		slices.Sort(out)
 		return out
 	}
 	// ls answers with rows (an array), show with the one object.
@@ -473,7 +472,7 @@ func TestCLIShowNoBodyJSONIsAnLsRowPlusBlocks(t *testing.T) {
 	lsOut, _ := run(t, "--json", "ls")
 	showOut, _ := run(t, "--json", "show", subject, "--no-body")
 	want := append(lsKeys(lsOut), "blocks")
-	sort.Strings(want)
+	slices.Sort(want)
 	if got := showKeys(showOut); !slices.Equal(got, want) {
 		t.Errorf("show --no-body --json is not an ls row plus blocks:\n show %v\n want %v", got, want)
 	}

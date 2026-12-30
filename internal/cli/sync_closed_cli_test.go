@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -206,7 +205,7 @@ func (c *closeBoards) wantSettled(carriers []string, gone ...string) {
 				live = append(live, id)
 			}
 		}
-		sort.Strings(live)
+		slices.Sort(live)
 		want := slices.Sorted(slices.Values(carriers))
 		if !slices.Equal(live, want) {
 			c.t.Errorf("%s: open tasks carrying a series = %v, want %v", name, live, want)

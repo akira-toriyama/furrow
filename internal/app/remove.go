@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v12/internal/core"
@@ -545,7 +544,7 @@ func (a *App) linksInto(targetSet map[string]bool, re *regexp.Regexp) ([]LinkRef
 				hits = append(hits, ref)
 			}
 		}
-		sort.Strings(hits)
+		slices.Sort(hits)
 		for _, ref := range hits {
 			out = append(out, LinkRef{From: bid, To: ref})
 		}

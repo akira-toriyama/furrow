@@ -3,7 +3,6 @@ package core
 import (
 	"fmt"
 	"slices"
-	"sort"
 	"strings"
 )
 
@@ -43,7 +42,7 @@ func CycleRegions(idx *Index) map[string][]string {
 		if !isCyclicSCC(scc, adj) {
 			continue
 		}
-		sort.Strings(scc)
+		slices.Sort(scc)
 		out[scc[0]] = scc
 	}
 	return out
@@ -78,10 +77,10 @@ func buildIDGraph[N any](byID map[string]*N, edges func(*N) []string) (order []s
 				outs = append(outs, d)
 			}
 		}
-		sort.Strings(outs)
+		slices.Sort(outs)
 		adj[id] = outs
 	}
-	sort.Strings(order)
+	slices.Sort(order)
 	return order, adj
 }
 
@@ -97,7 +96,7 @@ func cycleProblemsGraph(order []string, adj map[string][]string, code, label, kn
 		if !isCyclicSCC(scc, adj) {
 			continue // a lone task with no self-edge is not a cycle
 		}
-		sort.Strings(scc)
+		slices.Sort(scc)
 		member := setFromSlice(scc)
 		cyc := representativeCycle(scc[0], adj, member)
 		msg := fmt.Sprintf("%s: %s -> %s", label, strings.Join(cyc, " -> "), cyc[0])

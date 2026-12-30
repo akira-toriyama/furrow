@@ -1,9 +1,9 @@
 package app
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v12/internal/core"
@@ -209,11 +209,8 @@ func (a *App) newLintErrors(before, after boardState) []core.Problem {
 			}
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].ID != out[j].ID {
-			return out[i].ID < out[j].ID
-		}
-		return out[i].Code < out[j].Code
+	slices.SortStableFunc(out, func(a, b core.Problem) int {
+		return cmp.Or(strings.Compare(a.ID, b.ID), strings.Compare(a.Code, b.Code))
 	})
 	return out
 }

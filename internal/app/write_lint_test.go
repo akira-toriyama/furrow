@@ -1,7 +1,7 @@
 package app
 
 import (
-	"sort"
+	"slices"
 	"testing"
 
 	"github.com/akira-toriyama/furrow/v12/internal/core"
@@ -120,6 +120,6 @@ func addSorted(t *testing.T, a *App, n int) []string {
 	for range n {
 		ids = append(ids, mustAdd(t, a, "task", AddOpts{}).ID)
 	}
-	sort.Strings(ids)
+	slices.Sort(ids)
 	return ids
 }

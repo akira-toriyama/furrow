@@ -3,7 +3,6 @@ package core
 import (
 	"reflect"
 	"slices"
-	"sort"
 	"testing"
 	"time"
 )
@@ -143,7 +142,7 @@ func TestTaskOrderIsTotalAndReproducesCanonicalize(t *testing.T) {
 	}
 
 	byOrder := slices.Clone(tasks)
-	sort.SliceStable(byOrder, func(a, b int) bool { return order(&byOrder[a], &byOrder[b]) < 0 })
+	slices.SortStableFunc(byOrder, func(a, b Task) int { return order(&a, &b) })
 	idx := &Index{Tasks: slices.Clone(tasks)}
 	Canonicalize(idx, lanes)
 	if got, want := idsOf(byOrder), idsOf(idx.Tasks); !reflect.DeepEqual(got, want) {

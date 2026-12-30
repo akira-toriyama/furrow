@@ -442,7 +442,7 @@ func TestQueryDueBareDayIsTheOperatorsDay(t *testing.T) {
 // The due band's rows tie constantly: parseDueAt pins a bare-day due to that day's
 // 23:59:59, so every task promised for the same day carries a byte-identical
 // instant. Feeding sortByDate the REVERSE of the canonical order is what makes
-// this an assertion about the TIEBREAK rather than about sort.SliceStable — a
+// this an assertion about the TIEBREAK rather than about SortStableFunc — a
 // stable sort with no tiebreak hands a tied input straight back, so only the
 // canonical comparator can turn the reversed input into the canonical order.
 // Nothing pinned this before, which is how swapping the one sort call for an

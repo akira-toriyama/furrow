@@ -6,7 +6,6 @@ package core
 import (
 	"cmp"
 	"slices"
-	"sort"
 	"strings"
 )
 
@@ -143,7 +142,7 @@ func (idx *Index) SeenStems() []string {
 	for stem := range idx.seen {
 		stems = append(stems, stem)
 	}
-	sort.Strings(stems)
+	slices.Sort(stems)
 	return stems
 }
 
@@ -183,7 +182,7 @@ func (idx *Index) PriorityPeers(lane string, priority int, except string) []stri
 			peers = append(peers, t.ID)
 		}
 	}
-	sort.Strings(peers)
+	slices.Sort(peers)
 	return peers
 }
 

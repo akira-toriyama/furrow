@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -225,7 +224,7 @@ func (k Shards[T]) checkIDs(ids []string, title func(i int) string, held func() 
 			k.Noun, strings.Join(files, ", "), why, hint)
 	}
 	if len(paths) > 0 {
-		sort.Strings(paths)
+		slices.Sort(paths)
 		why := fmt.Sprintf("a save files each %s under %s/<id>.json, which is not a file in %s/ for such an id, so nothing was written", k.Noun, k.Dir, k.Dir)
 		at, err := holding(idNamesPath)
 		if err != nil {
@@ -316,7 +315,7 @@ func (k Shards[T]) duplicateErr(dups []string, at []ShardName, cased bool, taken
 		// A record the save files is one of the two, and no shard holds it
 		// yet: there is no pair of files to name. Lint names the shards that
 		// hold an id twice once the store holds them.
-		sort.Strings(dups)
+		slices.Sort(dups)
 		plural := ""
 		if len(dups) > 1 {
 			plural = "s"
@@ -329,7 +328,7 @@ func (k Shards[T]) duplicateErr(dups []string, at []ShardName, cased bool, taken
 		groups[i].keep = keptShard(groups[i].files)
 		groups[i].id = groups[i].files[groups[i].keep].ID
 	}
-	sort.Slice(groups, func(i, j int) bool { return groups[i].id < groups[j].id })
+	slices.SortFunc(groups, func(a, b group) int { return strings.Compare(a.id, b.id) })
 	var held, copies, own []string
 	for _, g := range groups {
 		keep := g.keep

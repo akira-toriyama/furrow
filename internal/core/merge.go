@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"maps"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 )
@@ -211,7 +210,7 @@ func mergeShard(kind ShardKind, base, ours, theirs []byte, added bool) (merged [
 		}
 	}
 	if len(conflicts) > 0 {
-		sort.Strings(conflicts)
+		slices.Sort(conflicts)
 		return nil, conflicts, nil
 	}
 	if err := foldMeta(out); err != nil {
@@ -353,7 +352,7 @@ func ChangedShardFields(from, to []byte) ([]string, error) {
 			changed = append(changed, k)
 		}
 	}
-	sort.Strings(changed)
+	slices.Sort(changed)
 	return changed, nil
 }
 

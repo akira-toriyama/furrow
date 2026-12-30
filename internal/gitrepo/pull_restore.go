@@ -37,7 +37,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v12/internal/core"
@@ -81,7 +80,7 @@ func (r *Repo) InTheWay(ctx context.Context, head, onto string) ([]string, error
 			there = append(there, p)
 		}
 	}
-	sort.Strings(there)
+	slices.Sort(there)
 	return there, nil
 }
 
@@ -528,7 +527,7 @@ func (r *Repo) RestorePull(ctx context.Context, start PullStart, own ...string) 
 			return done, err
 		}
 		added = slices.DeleteFunc(added, func(p string) bool { return named[p] })
-		sort.Strings(added)
+		slices.Sort(added)
 		holds = r.fileBlobs(ctx, added)
 	}
 	for _, p := range added {
@@ -574,8 +573,8 @@ func (r *Repo) RestorePull(ctx context.Context, start PullStart, own ...string) 
 	for p := range restored {
 		done.Restored = append(done.Restored, p)
 	}
-	sort.Strings(done.Restored)
-	sort.Strings(done.Kept)
+	slices.Sort(done.Restored)
+	slices.Sort(done.Kept)
 	return done, nil
 }
 
@@ -653,7 +652,7 @@ func (r *Repo) differing(ctx context.Context, within map[string][]string, args .
 			paths = append(paths, p)
 		}
 	}
-	sort.Strings(paths)
+	slices.Sort(paths)
 	return paths, nil
 }
 

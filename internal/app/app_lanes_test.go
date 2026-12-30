@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -267,7 +266,7 @@ func TestBoardInfo(t *testing.T) {
 
 func sortedCopy(s []string) []string {
 	out := append([]string(nil), s...)
-	sort.Strings(out)
+	slices.Sort(out)
 	return out
 }
 

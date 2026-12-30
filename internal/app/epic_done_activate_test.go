@@ -2,7 +2,6 @@ package app
 
 import (
 	"slices"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -22,7 +21,7 @@ func epicBoardBytes(t *testing.T, a *App) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sort.Slice(epics, func(i, j int) bool { return epics[i].ID < epics[j].ID })
+	slices.SortFunc(epics, func(a, b core.Epic) int { return strings.Compare(a.ID, b.ID) })
 	var b strings.Builder
 	for i := range epics {
 		shard, err := core.MarshalEpic(&epics[i])

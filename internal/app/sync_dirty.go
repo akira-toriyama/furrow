@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"os"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -100,8 +99,8 @@ func (s *syncRun) dirtyMeetsUpstream() (machine, removed []string, err error) {
 			removed = append(removed, up.Path)
 		}
 	}
-	sort.Strings(machine)
-	sort.Strings(removed)
+	slices.Sort(machine)
+	slices.Sort(removed)
 	return machine, removed, nil
 }
 
@@ -151,7 +150,7 @@ func (s *syncRun) refuseEditOfRemoved(removed []string) error {
 	for at := range s.r.TreeBlobs(s.ctx, s.upstream, archive...) {
 		archived = append(archived, ids[at])
 	}
-	sort.Strings(archived)
+	slices.Sort(archived)
 
 	left := ", and the edit is where you left it"
 	if !s.pullOnly {

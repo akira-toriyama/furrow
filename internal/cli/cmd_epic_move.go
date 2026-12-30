@@ -5,7 +5,7 @@ package cli
 
 import (
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -360,7 +360,7 @@ func heldList(held map[string][]string) string {
 	for repo, ids := range held {
 		parts = append(parts, repo+" by "+strings.Join(ids, " + "))
 	}
-	sort.Strings(parts)
+	slices.Sort(parts)
 	return strings.Join(parts, ", ")
 }
 

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -21,7 +20,7 @@ func codesByID(items []RevisitItem) map[string][]string {
 		for i, r := range it.Reasons {
 			cs[i] = r.Code
 		}
-		sort.Strings(cs)
+		slices.Sort(cs)
 		m[it.Task.ID] = cs
 	}
 	return m
@@ -261,9 +260,9 @@ func TestRevisitSummaryStaleSkipsParkedBoxMembers(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{activeTask, standingTask, closedTask, unfiled}
-	sort.Strings(want)
+	slices.Sort(want)
 	got := slices.Clone(sum.Stale)
-	sort.Strings(got)
+	slices.Sort(got)
 	if !slices.Equal(got, want) {
 		t.Errorf("summary stale = %v, want %v (everything but the parked epic's %s)", got, want, parkedTask)
 	}
@@ -661,8 +660,8 @@ func TestRevisitSummaryCountsParkedLaneMembersOfAnyBox(t *testing.T) {
 // sameIDSet compares two id lists as sets.
 func sameIDSet(got, want []string) bool {
 	g, w := slices.Clone(got), slices.Clone(want)
-	sort.Strings(g)
-	sort.Strings(w)
+	slices.Sort(g)
+	slices.Sort(w)
 	return slices.Equal(g, w)
 }
 

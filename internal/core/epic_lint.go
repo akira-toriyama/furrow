@@ -1,10 +1,10 @@
 package core
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 )
 
@@ -325,7 +325,7 @@ func epicLaneProblems(epics []Epic, lanes EpicLanes) []Problem {
 	}
 	var out []Problem
 	for lane, ids := range unknown {
-		sort.Strings(ids) // by id, not by board position: a reorder must not reword the finding
+		slices.Sort(ids) // by id, not by board position: a reorder must not reword the finding
 		id, subject, put := ids[0], fmt.Sprintf("lane %q", lane), "the epic"
 		if len(ids) > 1 {
 			id, subject, put = "board", fmt.Sprintf("%d epics are in one lane: %q", len(ids), lane), "them"
@@ -338,7 +338,7 @@ func epicLaneProblems(epics []Epic, lanes EpicLanes) []Problem {
 		out = append(out, Problem{SevWarn, "epic-unknown-lane", id, msg})
 	}
 	for lane, ids := range reopened {
-		sort.Strings(ids)
+		slices.Sort(ids)
 		id := ids[0]
 		msg := fmt.Sprintf("epic has a closed timestamp but sits in %q, an open lane, so it reads as open — `furrow epic done %s` closes it again", lane, id)
 		if len(ids) > 1 {
@@ -361,13 +361,8 @@ func epicLaneProblems(epics []Epic, lanes EpicLanes) []Problem {
 // error (due-overdue) and warn (due-today) rows came back interleaved by id
 // (t-2xqp).
 func sortProblems(ps []Problem) {
-	sort.SliceStable(ps, func(a, b int) bool {
-		if ps[a].Severity != ps[b].Severity {
-			return ps[a].Severity < ps[b].Severity // "error" < "warn"
-		}
-		if ps[a].ID != ps[b].ID {
-			return ps[a].ID < ps[b].ID
-		}
-		return ps[a].Msg < ps[b].Msg
+	slices.SortStableFunc(ps, func(a, b Problem) int {
+		// "error" < "warn"
+		return cmp.Or(strings.Compare(a.Severity, b.Severity), strings.Compare(a.ID, b.ID), strings.Compare(a.Msg, b.Msg))
 	})
 }

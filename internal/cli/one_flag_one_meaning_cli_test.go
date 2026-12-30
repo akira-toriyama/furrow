@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"testing"
 
@@ -122,7 +121,7 @@ func TestASharedFlagNameHasOneMeaning(t *testing.T) {
 		for k, cmds := range m {
 			parts = append(parts, "  "+strings.Join(cmds, ", ")+": "+k)
 		}
-		sort.Strings(parts)
+		slices.Sort(parts)
 		return strings.Join(parts, "\n")
 	}
 	for name, us := range by {
@@ -141,7 +140,7 @@ func TestASharedFlagNameHasOneMeaning(t *testing.T) {
 		for typ := range types {
 			have = append(have, typ)
 		}
-		sort.Strings(have)
+		slices.Sort(have)
 		switch ex, excepted := sharedFlagTypes[name]; {
 		case excepted && len(types) == 1:
 			t.Errorf("--%s has one type on every command now; remove it from sharedFlagTypes", name)

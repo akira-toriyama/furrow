@@ -10,7 +10,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -455,7 +455,7 @@ func (s *Store) LoadEpics() ([]core.Epic, error) {
 	}
 	// Stable: two shards of one id stay in the order of their names, the
 	// "later" a lookup falls back to (core.Shards.Misfiled).
-	sort.SliceStable(epics, func(i, j int) bool { return epics[i].ID < epics[j].ID })
+	slices.SortStableFunc(epics, func(a, b core.Epic) int { return strings.Compare(a.ID, b.ID) })
 	return epics, nil
 }
 
@@ -601,7 +601,7 @@ func (s *Store) SaveBodies(bodies map[string]string) error {
 	for id := range bodies {
 		ids = append(ids, id)
 	}
-	sort.Strings(ids)
+	slices.Sort(ids)
 	return s.several(len(ids), func() error {
 		noted := make([]change, 0, len(ids))
 		for _, id := range ids {
@@ -803,7 +803,7 @@ func (s *Store) ListAssets() ([]core.AssetInfo, error) {
 		}
 		assets = append(assets, core.AssetInfo{Name: e.Name(), Size: fi.Size()})
 	}
-	sort.Slice(assets, func(i, j int) bool { return assets[i].Name < assets[j].Name })
+	slices.SortFunc(assets, func(a, b core.AssetInfo) int { return strings.Compare(a.Name, b.Name) })
 	return assets, nil
 }
 
@@ -825,7 +825,7 @@ func (s *Store) listStems(dir, ext string) ([]string, error) {
 		}
 		ids = append(ids, strings.TrimSuffix(e.Name(), ext))
 	}
-	sort.Strings(ids)
+	slices.Sort(ids)
 	return ids, nil
 }
 

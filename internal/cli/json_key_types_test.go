@@ -11,7 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -65,7 +65,7 @@ func TestJSONKeysHaveOneBaseType(t *testing.T) {
 	for k := range byKey {
 		keys = append(keys, k)
 	}
-	sort.Strings(keys)
+	slices.Sort(keys)
 	collisions := 0
 	for _, k := range keys {
 		if len(byKey[k]) < 2 {
@@ -76,10 +76,10 @@ func TestJSONKeysHaveOneBaseType(t *testing.T) {
 		for c := range byKey[k] {
 			classes = append(classes, c)
 		}
-		sort.Strings(classes)
+		slices.Sort(classes)
 		var b strings.Builder
 		for _, c := range classes {
-			sort.Strings(byKey[k][c])
+			slices.Sort(byKey[k][c])
 			b.WriteString("\n    " + c + ": " + strings.Join(byKey[k][c], ", "))
 		}
 		t.Errorf("json key %q has %d base types:%s", k, len(classes), b.String())

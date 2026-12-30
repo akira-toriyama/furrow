@@ -2,7 +2,7 @@ package cli
 
 import (
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 
@@ -163,7 +163,7 @@ func TestRepeatableFlagNotationFrozen(t *testing.T) {
 			problems = append(problems, fmt.Sprintf("expected flag %q no longer exists; remove it from this table", k))
 		}
 	}
-	sort.Strings(problems)
+	slices.Sort(problems)
 	for _, p := range problems {
 		t.Error(p)
 	}

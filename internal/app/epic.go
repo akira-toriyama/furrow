@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v12/internal/core"
@@ -350,7 +349,7 @@ func (a *App) epicDetailIn(idx *core.Index, epics []core.Epic, id string, withBo
 			blocks = append(blocks, epicRefOf(epics[i].ID, byID[epics[i].ID], lanes))
 		}
 	}
-	sort.Slice(blocks, func(i, j int) bool { return blocks[i].ID < blocks[j].ID })
+	slices.SortFunc(blocks, func(a, b EpicRef) int { return strings.Compare(a.ID, b.ID) })
 	doneIDs, now := a.doneSet(idx), a.Clock.Now()
 	members := a.membersIn(idx, epics, now)
 	repos := members.repos
